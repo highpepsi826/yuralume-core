@@ -25,6 +25,11 @@ sources:
   - frontend/src/components/SchedulePanel.vue
   - frontend/src/components/PlayerScheduleCard.vue
 symbols:
+  - src/kokoro_link/application/services/character_freeze_reaper.py::CharacterFreezeReaper
+  - src/kokoro_link/infrastructure/prompt/timing_utils.py::format_gap_duration_label
+  - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_format_history_gap_marker
+  - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_format_history_time_anchor
+  - src/kokoro_link/application/services/chat_service.py::_compute_idle_minutes
   - src/kokoro_link/application/services/chat_service.py::send_message
   - src/kokoro_link/application/services/chat_service.py::send_message_stream
   - src/kokoro_link/application/services/chat_service.py::_send_message_turn
@@ -130,6 +135,24 @@ sequenceDiagram
 - `_resolve_image_trigger` (2253) + `StageNudgeTurn.resolve` (2260) — 剝掉 `/pic`
   標記、解析 stage nudge
 - `_maybe_apply_idle_drift` (2274) — 長期未互動的心情漂移（LLM key `idle_drift`）
+
+#### 長時間空白在聊天中如何呈現（查證於 bb2a588，2026-11-22）
+
+- 空白的三個來源都用**牆鐘時間**，沒有任何一處扣除凍結期間：
+  - `chat_service.py::_compute_idle_minutes` = `now - state.last_active_at`，餵給
+    `_maybe_apply_idle_drift`（超過門檻就讓 LLM 依空白長度調整情緒、好感、`current_intent`）。
+  - `sections/dialogue.py::_format_history_time_anchor`：逐字稿每行超過門檻加 `（約 N 前）`。
+  - `sections/dialogue.py::_format_history_gap_marker`：相鄰兩輪或最後一輪與本次訊息相隔
+    超過 6 小時插入 `——（距離上面這幾句已經隔了…）——`。
+- `timing_utils.py::format_gap_duration_label` 最大單位是「個月」，**沒有「年」**：
+  3 年顯示為「約 36 個月」。
+- 凍結與聊天的關係：`chat_service.py::_maybe_unfreeze_on_interaction` 只在 `frozen_reason` 屬於
+  `CHAT_THAWABLE_FREEZE_REASONS`（`idle` / `None`）時於聊天時自動解凍；`manual` 凍結
+  只停背景工作，聊天照常但不解凍。`frozen_at` 解凍時被清成 `None`，所以解凍後**沒有
+  任何紀錄**可得知凍結了多久。
+- 凍結有自動來源：`character_freeze_reaper.py::CharacterFreezeReaper` 由 proactive
+  scheduler tick 驅動，在 `auto_freeze_enabled` 開啟時，把 `last_active_at`（無則
+  `created_at`）超過閒置門檻的角色以 `idle` 理由凍結；它假設前台聊天會自動解凍。`infrastructure/prompt/` 內沒有任何凍結相關的輸入。
 
 **狀態與短路（18–23）：**
 

@@ -50,7 +50,7 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-06 | Co-presence chat usable on mobile | Co-presence / Mobile | idea | 8 | - | 2026-10-21 |
 | I-10 | Connect local models besides Strata (e.g. SD/ComfyUI, local LLM); assist setup for language/voice/video and analyse where local models fit | Providers / Local | idea | 9 | - | 2026-10-24 |
 | I-14 | Otome-game style interface game mode | Game UI | idea | 10 | - | 2026-10-21 |
-| I-15 | Session/scene boundaries inside one continuous chat thread (場次) | Memory / Telegram | discussing | 1 | - | 2026-10-21 |
+| I-15 | Session/scene boundaries inside one continuous chat thread (場次) | Memory / Telegram | merged → I-20 | - | - | 2026-11-22 |
 | I-01 | Real-time voice conversation | Voice | idea | 11 | - | 2026-10-21 |
 | I-04 | Play games / read books / browse web pages together with a character in real time (gaming/reading companion) | Companion | idea | 12 | - | 2026-10-21 |
 | I-11 | Real-time generated picture-book stories | Media / Story | idea | 13 | - | 2026-10-21 |
@@ -69,6 +69,7 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-30 | NSFW mode has no content-direction prompt: output stays restrained because the system prompt never learns the mode is on | NSFW / Prompt | done | - | `NSFW_INTIMACY_DIRECTION_REFERENCE.md` | 2026-11-21 |
 | I-31 | NSFW mode reroutes every feature to the target, including structural tasks that do not need the transcript; give those a carve-out back to normal routing | NSFW / Routing | done | - | `NSFW_ROUTING_CARVE_OUT_REFERENCE.md` | 2026-11-22 |
 | I-32 | Other NPCs present in a co-presence chat never speak, even when the player addresses them directly; improve without affecting memory | Co-presence / NPC / Prompt | idea | - | - | 2026-11-22 |
+| I-33 | Freeze vs. wall-clock time: on unfreeze player chooses to back-fill the gap as memories (unfreeze only after success) or treat it as going silent | Chat / Memory / Time | idea | - | - | 2026-11-22 |
 
 ## Priority Rationale
 
@@ -301,6 +302,8 @@ Group notes:
 
 ### I-15 場次（session / scene）分界
 
+- **2026-11-22 併入 I-20 一起設計**（模式前綴即最輕量的場次標記）。現象 1、3 已由逐行時間錨與私人 NPC 注入緩解；剩餘的現象 2（proactive 訊息框架）隨 I-20 處理。
+
 - 背景：Telegram 每個 chat 只有一條 conversation，永久接續，沒有 `/new`。
   這是刻意的設計（`messaging_dispatcher._ensure_conversation` 綁定後永久重用），
   不是 Telegram 限制。
@@ -376,6 +379,8 @@ Group notes:
   `PROMISE_DURING_CONVERSATION_REFERENCE.md`（等待 owner 批准）。
 
 ### I-20 開發 APP 前先「用盡」現有大眾通訊 app
+
+- 2026-11-22 吸收 I-15（場次分界）：設計 mode flag 時一併決定場次標記，以及 I-15 現象 2（proactive 訊息只取 3 條、反重複框架）。
 
 - 用戶想法：在考慮轉做 APP 之前，先試試用盡 Telegram（或 WhatsApp）這些現成 app 的
   能力。例如現在要區分「同場」或「電話聊天」，就在訊息前面加 flag 來分辨。
@@ -479,7 +484,7 @@ Group notes:
   - 每日最少一個活動是否寫回 schedule（會影響 I-21 的行程切換行為）。
   - 模擬出的活動要不要通知玩家（每日摘要？還是只在對話中被引用）。
   - 成本：每日一個 LLM 活動 × 角色數，與 I-10 本地模型/離線 fallback 的關係。
-- 相關：I-05、I-21、I-23、I-04。
+- 相關：I-05、I-21、I-23、I-04、I-33（凍結解凍時的空白期間補記憶，可共用生成機制）。
 
 ### I-28 正統 RP 模式
 
@@ -526,6 +531,37 @@ Group notes:
   - 記憶隔離：NPC 台詞在對話歷史中如何標記，讓記憶抽取跳過或只當背景。
   - 觸發條件：玩家點名／提問 NPC 時才發言，避免 NPC 搶話。
 - 相關：I-05、I-28、I-09。
+
+### I-33 凍結與時間感的衝突（解凍時補不補記憶）
+
+- 背景：官方版逐字稿沒有時間，凍結再解凍角色能自然接住對話與情感進度。本 fork 加了
+  逐行時間錨、空白分隔線與 idle-drift，全部以牆鐘計算，凍結期間照樣算進空白，
+  與「凍結」的語義衝突。現況機制見 `docs/atlas/flows/chat-turn.md`「長時間空白在聊天
+  中如何呈現」。
+- 現況（凍結 3 年後解凍）：角色**會**意識到空白——最後一行帶「約 36 個月前」、插入
+  「已經隔了約 36 個月」分隔線、idle-drift 依空白長度改情緒；但沒有任何「這段期間發生
+  了什麼」的內容，也不知道是凍結造成的。
+- **已決定（2026-11-22）**：解凍時只有兩個選項，不做「暫停／當作沒經過」。
+  1. **補上空白**：生成空白期間的記憶後才解凍，時間照實計算；
+  2. **不補＝失聯**：照現狀以牆鐘時間解凍，角色以「突然失聯」看待。
+  - 不做「暫停」的理由：陪伴型玩法下，把凍結期間當成沒發生，之前的回憶與時間錨很容易
+    出現邏輯矛盾。
+- **已決定（2026-11-22）：凍結角色只能由玩家人手解凍。** 未解凍前，web 與 Telegram
+  等 channel 收到的訊息一律不進聊天流程，回覆「角色凍結中，請先解凍」之類的提示。
+  補上／不補的選擇在人手解凍時出現。這會改變現行行為：目前 `idle` 凍結在聊天時自動解凍，
+  `manual` 凍結則可以照常聊天、只是不解凍。
+  - 已決定：**自動凍結同樣適用**（`character_freeze_reaper` 依閒置門檻以 `idle` 凍結的
+    角色，也必須人手解凍並選擇補上／不補）。需同步修改 reaper 的「前台聊天會自動解凍」
+    假設與管理端的自動凍結說明。
+- **硬性要求**：選了「補上」而生成失敗（LLM 錯誤、逾時、輸出無效）時，**角色維持凍結**，
+  不得退化成「不補」直接解凍；空白必須處理完成才開始聊天。需能重試，並明確告知玩家失敗。
+- 待設計：
+  - 需要保留凍結起點（目前 `frozen_at` 解凍即清空），才知道要補多長。
+  - 補上的內容形式：寫入長期記憶、近況摘要，或一則落地在對話串的回顧；對 idle-drift 的影響。
+  - 人手解凍的入口（web 按鈕；Telegram 是否也提供指令）與「凍結中」提示的文案與語言。
+  - 凍結期間積壓在 queued 的約定訊息解凍後如何處理（見 change-map 約定放行段）。
+  - 「年」級別的時間標籤（目前最大單位為月）。
+- 相關：I-27（共用「不在場期間生成經歷」的機制，誰先做誰建）、I-15/I-20、I-18。
 
 ## Change Log
 
@@ -655,4 +691,14 @@ Group notes:
 - 2026-11-22 I-19 → `in-progress`: owner approved design v2 including Part 2.
   (by Claude)
 - 2026-11-22 I-19 implemented and released (`106bf4e`); awaiting owner playtest.
+  (by Claude)
+- 2026-11-22 I-15 merged into I-20 (scene marker designed together with mode
+  flags); I-15 phenomenon 2 carried over. (by Claude)
+- 2026-11-22 Added I-33 (freeze vs. wall-clock gap; unfreeze back-fill choice),
+  linked to I-27. (by Claude)
+- 2026-11-22 I-33 scope decided: only back-fill or go-silent; no pause option.
+  A failed back-fill keeps the character frozen. (by Claude)
+- 2026-11-22 I-33: frozen characters unfreeze only by an explicit player action;
+  channels reply with a frozen notice meanwhile. Auto-freeze scope open. (by Claude)
+- 2026-11-22 I-33: the manual-unfreeze rule also covers reaper auto-freezes.
   (by Claude)
