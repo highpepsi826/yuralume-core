@@ -3,6 +3,25 @@
 Entries are newest first. Work dated before 2026-09-01 is archived in
 `docs/archive/PROGRESS_LOG_ARCHIVE_PRE_2026-09.md`.
 
+### 2026-11-29 - The proactive profiler gets the raw transcript (PF-14 §13.2) (by Claude)
+
+- Status: source complete; checks green.
+- Type: local behavior change (proactive messaging only).
+- `_summarize_recent_dialogue` already loaded up to 40 messages to summarise
+  and then discarded them, so the proactive register profiler saw only the
+  summary plus one line — enough for a character in a cold war to open with a
+  light everyday register. `_RecentDialogue` now carries
+  `recent_turns` (last 10 user/assistant turns, chronological) built from that
+  same sanitised list: no extra query, no new `ProactiveContext` field.
+- Feed composition and character encounters are deliberately not wired: neither
+  holds raw player dialogue (pre-rendered snippets and beat topics
+  respectively), and reconstructing turns from them would fabricate role
+  attribution.
+- Tests: `test_proactive_reunion_framing.py` 47 passed. `test_daily_limit_blocks_after_sent_today`
+  fails, but it fails identically with `proactive_dispatcher.py` checked out at
+  HEAD, so it is pre-existing and unrelated.
+- No migration, no data change.
+
 ### 2026-11-29 - Conflict mode stops licensing tone, overload stops leaving (PF-14 §13.1, §13.3) (by Claude)
 
 - Status: deployed and verified. Commit `174b3d3`; image

@@ -1,7 +1,8 @@
 # 撒嬌爭執的辨識：關係模式（relationship_mode）
 
-**Status:** §10 第 1–6 步已實作（by Claude，2026-11-29），未 commit／未部署；
-待主 session 審查 diff 後決定是否發布。
+**Status:** §10 第 1–6 步與 §13.1／§13.2／§13.3 已實作（by Claude，2026-11-29），
+未 commit／未部署；§13.4（Novelty gate）未動。待主 session 審查 diff 後決定
+是否發布。
 **相關缺陷：** `PENDING_FIXES.md` PF-13（本檔）、PF-11、PF-12
 **建立：** 2026-11-29
 
@@ -298,6 +299,26 @@ source-only、無 migration；commit → push → GHCR digest → Coolify 四角
 **改動（有界）：** **只在該服務原本就持有原始近期訊息時**才填 `recent_turns`；
 不新增查詢、不從摘要反推。若該服務手上只有摘要（貼文組稿用 context_snippets、
 相遇用 beat topics），維持空值，行為不變，並在此註明為已知限制。
+
+**2026-11-29 查證結果（改動前）：**
+
+- **主動訊息（可做，且不需要新查詢）** —
+  `proactive_dispatcher.py::_summarize_recent_dialogue` 已經呼叫
+  `self._conversations.recent_messages_for_character(character.id, limit=40,
+  exclude_tool_only=True)`，把逐字訊息讀進來做摘要，摘要完就丟掉，
+  只回傳 `_RecentDialogue(summary, last_player_text, last_player_at)`。
+  做法是把最後幾則原始訊息一併放進這個 dataclass，沿現有呼叫鏈傳到
+  `_profile_proactive_register`。**沒有新增查詢、沒有新增欄位到
+  `ProactiveContext`。**
+- **貼文組稿（不做）** — `FeedComposerInput.context_snippets` 是呼叫端
+  預先整理好的條列（近期聊天行、beat 摘要、記憶文字），不是原始輪次；
+  逆向還原會製造假的 role 對應。維持空值。
+- **角色相遇（不做）** — 這是角色對角色的相遇，`beats` 只有 topic，
+  整個流程沒有玩家對話。語域剖面在這裡本來就只作場景定調，接玩家訊息
+  反而錯位。維持空值。
+
+因此 §13.2 的實際範圍縮小為「只接主動訊息那條路」。貼文組稿與角色相遇
+列為刻意不做，不是遺漏。
 
 **測試：** 有原始訊息時 context 帶入；沒有時為空 tuple 且輸出與現狀相同。
 

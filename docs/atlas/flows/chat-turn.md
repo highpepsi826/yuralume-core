@@ -6,6 +6,7 @@ verified_at: 2026-11-21
 sources:
   - src/kokoro_link/application/services/chat_service.py
   - src/kokoro_link/application/services/active_llm_provider.py
+  - src/kokoro_link/application/services/proactive_dispatcher.py
   - src/kokoro_link/infrastructure/prompt
   - src/kokoro_link/infrastructure/post_turn/llm_processor.py
   - src/kokoro_link/application/services/busy_defer_policy.py
@@ -25,6 +26,10 @@ sources:
   - frontend/src/components/SchedulePanel.vue
   - frontend/src/components/PlayerScheduleCard.vue
 symbols:
+  - src/kokoro_link/application/services/chat_service.py::_register_recent_turns
+  - src/kokoro_link/application/services/proactive_dispatcher.py::_summarize_recent_dialogue
+  - src/kokoro_link/application/services/proactive_dispatcher.py::_recent_register_turns
+  - src/kokoro_link/application/services/proactive_dispatcher.py::_profile_proactive_register
   - src/kokoro_link/application/services/character_freeze_reaper.py::CharacterFreezeReaper
   - src/kokoro_link/infrastructure/prompt/timing_utils.py::format_gap_duration_label
   - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_format_history_gap_marker
@@ -486,11 +491,19 @@ warm 那組「先承認對方的感受」的行；其餘情況（`profile is Non
 `chat/instructions_footer.txt` 也追加了同向的兩條紀律：「不准跳出戲框」與
 「尊重脆弱 ≠ 尊重分手訊號」。
 
-另外三處 `RegisterProfileContext(` 建構點（`character_encounter_service.py`、
-`feed_composer_service.py`、`proactive_dispatcher.py`）仍帶預設空
-`recent_turns`，行為不變。語域模板與狀態段現在都依同一個
+另外三處 `RegisterProfileContext(` 建構點原本都帶預設空 `recent_turns`。
+PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器：
+`proactive_dispatcher.py::_summarize_recent_dialogue` 已經為摘要載入逐字訊息，
+`_recent_register_turns` 從同一份（已 sanitize 的）清單取最後 10 則
+`user` / `assistant` 非空訊息放進 `_RecentDialogue.recent_turns`，經
+`_profile_proactive_register` 傳入 `RegisterProfileContext`；**沒有額外查詢**，
+沒有 summarizer／沒有訊息／載入失敗時仍是空 tuple。貼文組稿
+（`feed_composer_service.py`）與角色相遇（`character_encounter_service.py`）
+手上只有條列與 topic、沒有原始輪次，維持空值——這是設計稿 §13.2 明列的刻意
+不做，不是遺漏。語域模板與狀態段現在都依同一個
 `RegisterProfile.relationship_mode` 調整；後者只在衝突模式下改寫好感度
 描述，不會改動任何數值。
+（查證於 582df4b 後的工作區，2026-11-29）
 
 ### 已知缺口
 

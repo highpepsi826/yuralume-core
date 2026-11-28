@@ -405,11 +405,20 @@ class _RecentDialogue:
     Empty text with a ``None`` instant is the honest absence — no
     summariser wired, no messages, everything filtered — and every
     consumer already treats it as "this block does not render".
+
+    ``recent_turns`` are the raw ``(role, content)`` pairs the register
+    profiler reads, taken from the same sanitised list this load already
+    holds. They exist because a summary is model output and can wash out
+    the *performed* tone (PF-14 §13.2): 「（桃子已滾走回不到信息）」 carries
+    none by itself, so a character in a cold war could otherwise open
+    with a light everyday register. Same load, no second query; empty
+    for every early return.
     """
 
     summary: str = ""
     last_player_text: str = ""
     last_player_at: datetime | None = None
+    recent_turns: tuple[tuple[str, str], ...] = ()
 
 
 _NO_RECENT_DIALOGUE = _RecentDialogue()
@@ -1513,7 +1522,9 @@ class ProactiveDispatcher:
         # Both cost a model call / query, so they are gathered only once
         # the gate is known to be live — and hoisted out of ``context_for``
         # so the re-review reuses them instead of profiling twice.
-        profile = await self._profile_proactive_register(context, character)
+        profile = await self._profile_proactive_register(
+            context, character, recent_turns=recent_dialogue.recent_turns,
+        )
         diversity = _proactive_diversity_evidence(context)
 
         def context_for(draft: ProactiveDecision) -> NoveltyGateContext:
@@ -1598,6 +1609,7 @@ class ProactiveDispatcher:
         self,
         context: ProactiveContext,
         character: Character,
+        recent_turns: tuple[tuple[str, str], ...] = (),
     ):
         if (
             not self._register_profile_enabled
@@ -1617,6 +1629,7 @@ class ProactiveDispatcher:
                 *context.initial_relationship_lines,
             ]),
             content_tolerance=CONTENT_TOLERANCE_FRONTIER,
+            recent_turns=recent_turns,
         )
         try:
             return await self._register_profiler.profile(
@@ -2897,6 +2910,7 @@ class ProactiveDispatcher:
                 getattr(last_player, "created_at", None)
                 if last_player else None
             ),
+            recent_turns=_recent_register_turns(messages),
         )
 
     async def _has_user_started_interaction(self, character: Character) -> bool:
@@ -3792,6 +3806,40 @@ def _language_for_operator(operator: OperatorProfile | None) -> str:
         return "zh-TW"
     lang = (operator.primary_language or "").strip()
     return lang or "zh-TW"
+
+
+_REGISTER_RECENT_TURN_LIMIT = 10
+"""Raw turns handed to the register profiler; it clips to the same width."""
+
+
+def _recent_register_turns(
+    messages: list[Message],
+) -> tuple[tuple[str, str], ...]:
+    """The newest raw dialogue turns, as ``(role, content)`` pairs.
+
+    PF-14 §13.2: the proactive profiler context used to carry only the
+    compressed summary plus the latest line, so a character in a cold war
+    could still open with a light everyday register. The raw turns were
+    already loaded for the summary — this reads that same sanitised list
+    instead of issuing a second query, and stays empty when the caller has
+    nothing.
+
+    Only ``user`` / ``assistant`` qualify: those are the speaker roles the
+    profiler prompt understands, and a system notice was never something
+    either side said. Empty-content turns are skipped for the same reason
+    ``_last_player_turn`` skips them — an attachment-only turn says nothing
+    about tone.
+    """
+    turns: list[tuple[str, str]] = []
+    for message in messages:
+        role = getattr(message.role, "value", message.role)
+        if role not in ("user", "assistant"):
+            continue
+        content = (message.content or "").strip()
+        if not content:
+            continue
+        turns.append((str(role), content))
+    return tuple(turns[-_REGISTER_RECENT_TURN_LIMIT:])
 
 
 def _last_player_turn(messages: list[Message]) -> Message | None:

@@ -503,6 +503,29 @@ async def _dispatcher_over_one_conversation(
     ``said_at`` and ``last_active_at`` are deliberately independent knobs:
     the whole class of defect here is the two being conflated.
     """
+    return await _dispatcher_over_messages(
+        messages=[
+            Message(
+                role=MessageRole.USER, content="我要回家了", created_at=said_at,
+            ),
+            Message(
+                role=MessageRole.ASSISTANT,
+                content="路上小心",
+                created_at=said_at + timedelta(minutes=1),
+            ),
+        ],
+        last_active_at=last_active_at,
+        summarizer=summarizer,
+    )
+
+
+async def _dispatcher_over_messages(
+    *,
+    messages: list[Message],
+    last_active_at: datetime,
+    summarizer: _Summarizer,
+):
+    """The same wiring, over whatever conversation the test supplies."""
     from kokoro_link.domain.entities.channel_binding import ChannelBinding
     from kokoro_link.domain.entities.conversation import Conversation
     from kokoro_link.domain.value_objects.platform import Platform
@@ -540,18 +563,8 @@ async def _dispatcher_over_one_conversation(
         ),
     )
     convo = Conversation.start(character_id=character.id)
-    convo = convo.append(
-        Message(
-            role=MessageRole.USER, content="我要回家了", created_at=said_at,
-        ),
-    )
-    convo = convo.append(
-        Message(
-            role=MessageRole.ASSISTANT,
-            content="路上小心",
-            created_at=said_at + timedelta(minutes=1),
-        ),
-    )
+    for message in messages:
+        convo = convo.append(message)
     await harness.conversation_repository.save(convo)
 
     dispatcher = ProactiveDispatcher(
@@ -648,3 +661,123 @@ async def test_no_summarizer_yields_no_quote_rather_than_a_second_query() -> Non
     assert dialogue.summary == ""
     assert dialogue.last_player_text == ""
     assert dialogue.last_player_at is None
+    assert dialogue.recent_turns == ()
+
+
+# -- 4. PF-14 §13.2 — the profiler reads the raw turns ---------------------
+
+
+@pytest.mark.asyncio
+async def test_the_profiler_reads_raw_turns_from_the_same_dialogue_load(
+) -> None:
+    """The summary can wash out performed tone; the raw turns cannot.
+
+    Same load as the quote: a second query for the transcript would add a
+    DB round-trip to every tick that already just did one.
+    """
+    now = datetime.now(timezone.utc)
+    said_at = now - timedelta(hours=2)
+    messages = [
+        Message(
+            role=(
+                MessageRole.USER if index % 2 == 0 else MessageRole.ASSISTANT
+            ),
+            content=f"第{index}句",
+            created_at=said_at + timedelta(seconds=index),
+        )
+        for index in range(12)
+    ]
+    # Neither of these is a spoken turn: a system notice and an
+    # attachment-only row must not consume a slot.
+    messages.append(
+        Message(
+            role=MessageRole.SYSTEM,
+            content="系統提示",
+            created_at=said_at + timedelta(seconds=12),
+        ),
+    )
+    messages.append(
+        Message(
+            role=MessageRole.ASSISTANT,
+            content="   ",
+            created_at=said_at + timedelta(seconds=13),
+        ),
+    )
+    dispatcher, character = await _dispatcher_over_messages(
+        messages=messages,
+        last_active_at=said_at,
+        summarizer=_Summarizer(),
+    )
+
+    dialogue = await dispatcher._summarize_recent_dialogue(  # noqa: SLF001
+        character, now=now, local_tz=timezone.utc,
+    )
+
+    assert len(dialogue.recent_turns) == 10
+    assert [content for _, content in dialogue.recent_turns] == [
+        f"第{index}句" for index in range(2, 12)
+    ]
+    assert [role for role, _ in dialogue.recent_turns] == [
+        "user" if index % 2 == 0 else "assistant" for index in range(2, 12)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_no_messages_yields_no_raw_turns() -> None:
+    class _EmptyConversations:
+        async def recent_messages_for_character(self, *args, **kwargs):  # noqa: ANN002, ANN003
+            return []
+
+    dispatcher = ProactiveDispatcher.__new__(ProactiveDispatcher)
+    dispatcher._dialogue_summarizer = _Summarizer()  # noqa: SLF001
+    dispatcher._conversations = _EmptyConversations()  # noqa: SLF001
+
+    dialogue = await dispatcher._summarize_recent_dialogue(  # noqa: SLF001
+        _character(), now=NOW, local_tz=TPE,
+    )
+
+    assert dialogue.recent_turns == ()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_dialogue_load_yields_no_raw_turns() -> None:
+    class _BrokenConversations:
+        async def recent_messages_for_character(self, *args, **kwargs):  # noqa: ANN002, ANN003
+            raise RuntimeError("db down")
+
+    dispatcher = ProactiveDispatcher.__new__(ProactiveDispatcher)
+    dispatcher._dialogue_summarizer = _Summarizer()  # noqa: SLF001
+    dispatcher._conversations = _BrokenConversations()  # noqa: SLF001
+
+    dialogue = await dispatcher._summarize_recent_dialogue(  # noqa: SLF001
+        _character(), now=NOW, local_tz=TPE,
+    )
+
+    assert dialogue.recent_turns == ()
+
+
+class _CapturingProfiler:
+    def __init__(self) -> None:
+        self.contexts = []
+
+    async def profile(self, context, *, character=None):  # noqa: ANN001
+        self.contexts.append(context)
+        return None
+
+
+@pytest.mark.asyncio
+async def test_the_proactive_profile_context_carries_the_raw_turns() -> None:
+    profiler = _CapturingProfiler()
+    dispatcher = ProactiveDispatcher.__new__(ProactiveDispatcher)
+    dispatcher._register_profiler = profiler  # noqa: SLF001
+    dispatcher._register_profile_enabled = True  # noqa: SLF001
+    turns = (("user", "我要回家了"), ("assistant", "路上小心"))
+
+    await dispatcher._profile_proactive_register(  # noqa: SLF001
+        _context(recent_dialogue_summary="摘要"),
+        _character(),
+        recent_turns=turns,
+    )
+
+    assert len(profiler.contexts) == 1
+    assert profiler.contexts[0].recent_turns == turns
