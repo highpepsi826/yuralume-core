@@ -15,7 +15,10 @@ from kokoro_link.contracts.novelty_gate import (
     NoveltyGatePort,
     NoveltyVerdict,
 )
-from kokoro_link.contracts.register_profile import RegisterProfile
+from kokoro_link.contracts.register_profile import (
+    RegisterProfile,
+    normalise_relationship_mode,
+)
 from kokoro_link.contracts.reply_quality import ReplyDiversityEvidence
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.infrastructure.observability.llm_metadata_wrapper import (
@@ -222,9 +225,11 @@ def _render_register_profile(profile: RegisterProfile | None) -> str:
     )
     vulnerable = "true" if profile.vulnerable_disclosure else "false"
     note = _clip(profile.note, 220) or "（無）"
+    mode = normalise_relationship_mode(profile.relationship_mode)
     return "\n".join((
         f"- axes: {axes}",
         f"- confidence={profile.confidence:.2f}",
+        f"- relationship_mode={mode} ({profile.relationship_mode_confidence:.2f})",
         f"- vulnerable_disclosure={vulnerable}",
         f"- note: {note}",
     ))

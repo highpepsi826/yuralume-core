@@ -316,8 +316,9 @@ golden 97 passed、`atlas_check` 0 error。**已於 2026-11-29 部署**
 **設計稿：** `AFFECTIONATE_CONFLICT_REGISTER_REFERENCE.md` §13（含實作順序與
 非目標）。**狀態：** §13.1（狀態段四行在衝突模式下改為裸數字）、§13.2
 （主動訊息那條剖析器改讀同一次載入的原始近期對話；貼文組稿與角色相遇依
-設計稿維持空值）與 §13.3（情緒過載樣式改為訊息介面版）source 與測試完成，
-未 commit／未部署；§13.4（Novelty gate）未動。
+設計稿維持空值）、§13.3（情緒過載樣式改為訊息介面版）與 §13.4（Novelty gate
+的語域剖面帶上 `relationship_mode`，`register_mismatch` 說明補上衝突模式下的
+過暖／說教／退場判準）source 與測試完成，未 commit／未部署。
 
 ---
 

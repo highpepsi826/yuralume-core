@@ -531,6 +531,66 @@ async def test_llm_novelty_gate_parses_the_temporal_axis_as_a_hard_failure() -> 
     assert verdict.fired_axes == ("temporal_inconsistency",)
 
 
+# --------------------------------------------------------------------- #
+# PF-14 §13.4 — the gate could not see ``relationship_mode``, so
+# ``register_mismatch`` had no way to judge "too warm / teaching / giving up"
+# during a fight the character was supposed to perform.
+# --------------------------------------------------------------------- #
+
+
+def test_register_profile_block_renders_relationship_mode_and_confidence() -> None:
+    context = replace(
+        _context(),
+        register_profile=replace(
+            _context().register_profile,
+            relationship_mode="affectionate_conflict",
+            relationship_mode_confidence=0.85,
+        ),
+    )
+
+    prompt = _build_prompt(context)
+
+    assert "relationship_mode=affectionate_conflict (0.85)" in prompt
+
+
+def test_register_profile_block_renders_neutral_mode_by_default() -> None:
+    prompt = _build_prompt(_context())
+
+    assert "relationship_mode=neutral (0.00)" in prompt
+
+
+def test_register_profile_block_normalises_unknown_mode_to_neutral() -> None:
+    context = replace(
+        _context(),
+        register_profile=replace(
+            _context().register_profile,
+            relationship_mode="furious",
+        ),
+    )
+
+    prompt = _build_prompt(context)
+
+    assert "relationship_mode=neutral (0.00)" in prompt
+    assert "relationship_mode=furious" not in prompt
+
+
+def test_register_profile_absent_block_is_unchanged() -> None:
+    prompt = _build_prompt(replace(_context(), register_profile=None))
+    block = prompt.split("本輪語域剖面：", 1)[1].split("統計多樣性證據：", 1)[0]
+
+    assert block.lstrip().startswith("- （未提供；視為中性日常語域）")
+    assert "relationship_mode=" not in block
+
+
+def test_register_mismatch_rubric_names_conflict_modes_and_retreat() -> None:
+    prompt = _build_prompt(_context())
+
+    assert "affectionate_conflict 或 genuine_conflict" in prompt
+    assert "我尊重你的選擇" in prompt
+    assert "我不再傳了" in prompt
+    assert "視為 register_mismatch" in prompt
+
+
 @pytest.mark.asyncio
 async def test_llm_novelty_gate_treats_a_missing_temporal_axis_as_not_fired() -> None:
     """A tuned overlay that has not grown the axis yet omits the key; that

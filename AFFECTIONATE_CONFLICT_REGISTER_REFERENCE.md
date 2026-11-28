@@ -1,8 +1,7 @@
 # 撒嬌爭執的辨識：關係模式（relationship_mode）
 
-**Status:** §10 第 1–6 步與 §13.1／§13.2／§13.3 已實作（by Claude，2026-11-29），
-未 commit／未部署；§13.4（Novelty gate）未動。待主 session 審查 diff 後決定
-是否發布。
+**Status:** §10 第 1–6 步與 §13.1／§13.2／§13.3／§13.4 已實作（by Claude，
+2026-11-29），未 commit／未部署。待主 session 審查 diff 後決定是否發布。
 **相關缺陷：** `PENDING_FIXES.md` PF-13（本檔）、PF-11、PF-12
 **建立：** 2026-11-29
 

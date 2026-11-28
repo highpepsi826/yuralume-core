@@ -19,6 +19,7 @@ sources:
   - src/kokoro_link/domain/value_objects/ongoing_interaction.py
   - src/kokoro_link/data/prompts/busy/decider.txt
   - src/kokoro_link/data/prompts/post_turn/processor.txt
+  - src/kokoro_link/data/prompts/novelty_gate/gate.txt
   - src/kokoro_link/application/services/schedule_memorializer.py
   - src/kokoro_link/domain/services/shared_activity_evidence.py
   - src/kokoro_link/contracts/post_turn.py
@@ -50,6 +51,7 @@ symbols:
   - src/kokoro_link/domain/services/shared_activity_evidence.py::derive_shared_activity_evidence
   - src/kokoro_link/application/services/chat_service.py::_do_post_turn
   - src/kokoro_link/infrastructure/busy/llm_decider.py::_build_prompt
+  - src/kokoro_link/infrastructure/prompt/llm_novelty_gate.py::_render_register_profile
   - src/kokoro_link/infrastructure/prompt/sections/schedule.py::_render_schedule_block
   - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_STAGE_PRESENCE_GUIDANCE
   - src/kokoro_link/domain/value_objects/presence_frame.py::PresenceFrame
@@ -504,6 +506,14 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
 `RegisterProfile.relationship_mode` 調整；後者只在衝突模式下改寫好感度
 描述，不會改動任何數值。
 （查證於 582df4b 後的工作區，2026-11-29）
+
+品質守門也讀得到同一個模式：`infrastructure/prompt/llm_novelty_gate.py::_render_register_profile`
+在「本輪語域剖面」區塊多印一行 `relationship_mode=<mode> (<信心>)`，
+`data/prompts/novelty_gate/gate.txt` 的 `register_mismatch` 因此在
+`affectionate_conflict`／`genuine_conflict` 時，會把明顯過暖、說教、或直接
+放棄／退場（例如「我尊重你的選擇」「我不再傳了」）判為不符。這是第二道防線，
+不影響生成路徑；`profile is None` 時該區塊輸出不變。
+（查證於 5eb5ca9 後的工作區，2026-11-29）
 
 ### 已知缺口
 
