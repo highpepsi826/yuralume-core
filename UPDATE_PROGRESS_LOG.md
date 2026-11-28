@@ -5,7 +5,12 @@ Entries are newest first. Work dated before 2026-09-01 is archived in
 
 ### 2026-11-29 - State block reads the turn's conflict mode (PF-12) (by Claude)
 
-- Status: source complete; checks green.
+- Status: deployed and verified. Commit `749a58d`; image
+  `sha256:a9ebd494…a5a7d82`; Coolify service `yuralume` re-pinned for app /
+  coordinator / worker / connector. Postgres and storage pins unchanged.
+- Verification: all six services `running:healthy` and
+  `GET https://yuralume.tototoproject.com/health` returned `status=ok` on three
+  consecutive polls; a separate check returned HTTP 200 with the same body.
 - Type: local behavior change (prompt assembly).
 - `PromptSectionContext` now carries `turn_register_profile`, and
   `_render_state_behavior_block` suppresses the "可以主動撒嬌、分享、開玩笑"
