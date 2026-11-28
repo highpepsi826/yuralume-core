@@ -5,7 +5,17 @@ Entries are newest first. Work dated before 2026-09-01 is archived in
 
 ### 2026-11-29 - Affectionate-conflict register (PF-13) (by Claude)
 
-- Status: source complete; checks green; not yet deployed.
+- Status: deployed and verified. Commit `bdff13b`; image
+  `sha256:b42c02ba…3061c87`; Coolify service `yuralume` re-pinned for app /
+  coordinator / worker / connector. `POST /deploy` restarts the whole compose
+  stack, so all six services pass through `starting:unknown` and `/health`
+  returns 503 for several minutes — that window is normal, not a bad image.
+- Verification: all six services `running:healthy`; `GET
+  https://yuralume.tototoproject.com/health` returns `{"status":"ok"}` (200) on
+  three consecutive polls. The compose still pins the original postgres
+  (`2358fcba…`) and storage (`e92cd8b2…`) digests.
+- Not yet checked by the assistant: admin login and representative media
+  reads (need an authenticated session).
 - Type: local behavior change (prompt + per-turn profiling).
 - The per-turn register profiler now classifies `relationship_mode`
   (`neutral` / `affectionate_conflict` / `genuine_conflict`) and reads the raw
