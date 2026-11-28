@@ -5,7 +5,12 @@ Entries are newest first. Work dated before 2026-09-01 is archived in
 
 ### 2026-11-29 - Conflict mode stops licensing tone, overload stops leaving (PF-14 §13.1, §13.3) (by Claude)
 
-- Status: source complete; checks green.
+- Status: deployed and verified. Commit `174b3d3`; image
+  `sha256:4805889c…f1b0bd`; Coolify service `yuralume` re-pinned for app /
+  coordinator / worker / connector. Postgres and storage pins unchanged.
+- Verification: all six services `running:healthy` and
+  `GET https://yuralume.tototoproject.com/health` returned `status=ok` on three
+  consecutive polls; a separate check returned HTTP 200 with the same body.
 - Type: local behavior change (prompt text only, no logic branch added).
 - In a conflict turn the state block now prints all four axes as bare
   numbers under 「慢變的長期底色；本輪語氣以上方語域為準」, so no absolute
