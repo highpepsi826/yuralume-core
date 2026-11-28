@@ -5,7 +5,12 @@ Entries are newest first. Work dated before 2026-09-01 is archived in
 
 ### 2026-11-29 - The proactive profiler gets the raw transcript (PF-14 §13.2) (by Claude)
 
-- Status: source complete; checks green.
+- Status: deployed and verified. Commit `123cd98`; image
+  `sha256:cfdb9531…15abc`; Coolify service `yuralume` re-pinned for app /
+  coordinator / worker / connector. Postgres and storage pins unchanged.
+- Verification: all six services `running:healthy` and
+  `GET https://yuralume.tototoproject.com/health` returned `status=ok` on three
+  consecutive polls; a separate check returned HTTP 200 with the same body.
 - Type: local behavior change (proactive messaging only).
 - `_summarize_recent_dialogue` already loaded up to 40 messages to summarise
   and then discarded them, so the proactive register profiler saw only the
