@@ -258,6 +258,15 @@ frontend 目錄下另一個測試設定，需確認是否仍存在並納入常�
 **設計稿：** 已併入 `AFFECTIONATE_CONFLICT_REGISTER_REFERENCE.md` §12
 （PF-13 那份的後半）；`CHARACTER_STATE_TENSION_LAG_REFERENCE.md` 保留為歷史記錄。
 
+**進度（by Claude，2026-11-29）：** source 已完成。
+`PromptSectionContext` 新增頂層 `turn_register_profile`（預設 `None`），
+`infrastructure/prompt/default.py` 傳遞；`sections/state.py` 的
+`_render_state_behavior_block` 在 `affectionate_conflict` /
+`genuine_conflict` 時把好感度行改為中性描述並加情緒張力提示，
+`None`／`neutral` 與 NSFW 分支維持原輸出；`post_turn/processor.txt` 補一類
+關係衝突的負向 delta 指引。新增單元測試與 golden `conflict_state_tension`。
+**未 commit／未部署**，待主 session 審查與發布。
+
 ---
 
 ### PF-13 — 撒嬌爭執沒有被辨識，角色在「當真」與「當玩笑」之間亂跳
@@ -285,7 +294,8 @@ frontend 目錄下另一個測試設定，需確認是否仍存在並納入常�
 「不准跳出戲框」與「尊重脆弱 ≠ 尊重分手訊號」；prompt golden 新增
 `affectionate_conflict_register` case 並重生。目標測試 62 passed、
 golden 97 passed、`atlas_check` 0 error。**未 commit／未部署**，待主 session
-審查。PF-12 的「狀態段接本輪剖面」仍不在本次範圍。
+審查。PF-12 的「狀態段接本輪剖面」已於同日併入同一設計稿 §12 並完成
+source（見 PF-12 進度）；兩者一起待審查與發布。
 
 ---
 

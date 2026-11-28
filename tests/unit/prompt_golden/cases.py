@@ -287,6 +287,27 @@ GOLDEN_CASES: tuple[GoldenCase, ...] = (
         },
     ),
     GoldenCase(
+        name="conflict_state_tension",
+        summary=(
+            "PF-12: a conflict-mode turn at affection 100 withdraws the state "
+            "block's playful licence and points tone at the register section."
+        ),
+        branches=("register_mode.affectionate_conflict",),
+        markers=(
+            MARKER_REGISTER_RETAIN,
+            "好感度 100/100",
+            "本輪語氣以上方語域為準",
+        ),
+        absent_markers=("可以主動撒嬌、分享、開玩笑",),
+        build_kwargs=lambda: {
+            **_required(F.rich_character(), latest="（桃子已滾走回不到信息）"),
+            "pending_state": F.conflict_state(),
+            "now": F.NOW,
+            "today_local": F.TODAY,
+            "turn_register_profile": F.affectionate_conflict_register_profile(),
+        },
+    ),
+    GoldenCase(
         name="material_digest_hit",
         summary="Digest hit: the same turn with five material blocks cleared.",
         branches=("material_digest.hit", "self_reflection.suppressed"),

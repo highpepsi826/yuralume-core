@@ -59,6 +59,9 @@ symbols:
   - src/kokoro_link/domain/value_objects/ongoing_interaction.py::BoundaryCrossing
   - src/kokoro_link/contracts/post_turn.py::PostTurnProcessorPort
   - src/kokoro_link/infrastructure/prompt/register_blocks.py::render_turn_register_block
+  - src/kokoro_link/infrastructure/prompt/sections/context.py::PromptSectionContext
+  - src/kokoro_link/infrastructure/prompt/sections/state.py::_state_behavior
+  - src/kokoro_link/infrastructure/prompt/sections/state.py::_render_state_behavior_block
   - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_render_boundary_crossing_section
   - frontend/src/utils/scheduleParticipants.ts::isSharedWithOperator
 ---
@@ -425,19 +428,35 @@ flowchart LR
 冷卻 6 小時）會在回合後改寫既有記憶內容，這是第二個「記憶與原句不同」的來源。
 
 **兩個時鐘（同一份診斷包，14:34 UTC）**：一個回合的語氣其實由兩個不同時鐘的訊號
-決定，而它們從不互相校正。
+決定，原本互不校正；PF-12 起，狀態段會讀一次快變訊號。
 
 - **慢變**：`affection` / `trust` / `fatigue` / `energy` / `emotion` 只在 post-turn
   依 `affection_delta` 等更新，有上限（好感 100 即頂），整場衝突可能只掉 5 點。
-- **快變**：`RegisterProfile` 每輪重算，但 `register/profiler.txt` 以「最新使用者
-  訊息」為主；14:34 的最新訊息是「（桃子已滾走回不到信息）」這種敘事旁白，
-  剖面因此讀成情緒強度 0.20、幽默容許 0.80。
+- **快變**：`RegisterProfile` 每輪重算。PF-13 之前 `register/profiler.txt` 只看
+  「最新使用者訊息」；14:34 的最新訊息是「（桃子已滾走回不到信息）」這種敘事
+  旁白，剖面因此讀成情緒強度 0.20、幽默容許 0.80。PF-13 之後剖析器改讀原始
+  近期對話，見下一段。
 
-`sections/state.py::_render_state_behavior_block` 只用絕對門檻
-（`infrastructure/prompt/state_tone.py`），**看不到本輪語域剖面**，
-於是「好感 100」永遠被翻譯成「可以主動撒嬌、分享、開玩笑」。
-`PromptSectionContext`（`sections/context.py`）本身也沒有剖面欄位。
-這是 PF-12。
+`sections/state.py::_render_state_behavior_block` 原本只用絕對門檻
+（`infrastructure/prompt/state_tone.py`），看不到本輪語域剖面。PF-12 的
+source 已完成（**未 commit／未部署**）：`PromptSectionContext`
+（`sections/context.py`）新增頂層欄位 `turn_register_profile`（預設
+`None`），`infrastructure/prompt/default.py::_build_context` 把 `build()`
+已收到的剖面原樣放入；`sections/state.py::_state_behavior` 將它傳給
+`_render_state_behavior_block(turn_profile=...)`。一般模式下，當
+`relationship_mode` 是 `affectionate_conflict` 或 `genuine_conflict`，
+好感度那行改成中性描述（不再輸出「可以主動撒嬌、分享、開玩笑」），並在
+互動界線之前加一行「這是情緒張力較高的回合：好感度高是長期底色，不代表
+此刻可以開玩笑；本輪語氣以上方語域為準。」`turn_profile is None`、
+`neutral` 與未知模式仍走 `state_tone.py` 的絕對門檻；NSFW 分支完全不看
+剖面，輸出與接線前相同。
+
+同一項也補了 post-turn 的寫入側：`data/prompts/post_turn/processor.txt`
+的 state 段新增一類負向指引——玩家反覆表達要離開、說討厭你、威脅拉黑，
+或整段對話在升溫，屬於關係衝突而不是閒聊，`affection_delta` 與
+`trust_delta` 應為負值，`emotion` 不應維持「開心」。這只影響 LLM 對
+delta 的判斷，不改任何數值語意。
+（查證於 f445232 後的工作區，2026-11-29）
 
 **表演性的不滿 vs 真實受傷**（查證於 5a12e33 後的工作區，2026-11-29）：PF-13 已接線。
 `RegisterProfile.relationship_mode`（`neutral` / `affectionate_conflict` /
@@ -462,8 +481,9 @@ warm 那組「先承認對方的感受」的行；其餘情況（`profile is Non
 
 另外三處 `RegisterProfileContext(` 建構點（`character_encounter_service.py`、
 `feed_composer_service.py`、`proactive_dispatcher.py`）仍帶預設空
-`recent_turns`，行為不變。`sections/state.py` 的狀態段仍不看本輪剖面（PF-12），
-所以語域模板之外，「好感 100」那條慢變翻譯不會跟著模式改變。
+`recent_turns`，行為不變。語域模板與狀態段現在都依同一個
+`RegisterProfile.relationship_mode` 調整；後者只在衝突模式下改寫好感度
+描述，不會改動任何數值。
 
 ### 已知缺口
 

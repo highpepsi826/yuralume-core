@@ -6,10 +6,13 @@ Also verifies that ``character.boundaries`` is wired to explicit
 cross-boundary guidance rather than being rendered as a dead field.
 """
 
+import pytest
+
 from kokoro_link.application.services.nsfw_mode import (
     CONTENT_MODE_NORMAL,
     CONTENT_MODE_NSFW,
 )
+from kokoro_link.contracts.register_profile import RegisterProfile
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.entities.conversation import Conversation
 from kokoro_link.domain.value_objects.character_state import CharacterState
@@ -46,6 +49,7 @@ def _build(
     character: Character | None = None,
     *,
     content_mode: str = CONTENT_MODE_NORMAL,
+    turn_register_profile: RegisterProfile | None = None,
 ) -> str:
     builder = DefaultPromptContextBuilder()
     character = character or _character()
@@ -58,6 +62,7 @@ def _build(
         pending_state=state,
         latest_user_message="嗨",
         content_mode=content_mode,
+        turn_register_profile=turn_register_profile,
     )
 
 
@@ -196,4 +201,80 @@ def test_nsfw_state_behavior_end_to_end_on_the_builder() -> None:
     assert _NSFW_PUSHBACK not in prompt_nsfw
     # 禁忌 is character configuration, not mode configuration.
     assert "不談論政治" in prompt_nsfw
+
+
+# --- PF-12: the state block reads this turn's relationship mode ---------
+
+_PLAYFUL_AFFECTION = "可以主動撒嬌、分享、開玩笑"
+_CONFLICT_TENSION = "本輪語氣以上方語域為準"
+
+
+def _turn_profile(mode: str) -> RegisterProfile:
+    return RegisterProfile(
+        relationship_mode=mode,
+        relationship_mode_confidence=0.9,
+    )
+
+
+def test_no_turn_profile_keeps_the_current_state_block() -> None:
+    """Regression guard: absent profile (or explicit ``None``) is unchanged."""
+    without = _render_state_behavior_block(
+        state=_state(affection=100), boundaries=[],
+    )
+    explicit_none = _render_state_behavior_block(
+        state=_state(affection=100), boundaries=[], turn_profile=None,
+    )
+    assert explicit_none == without
+    text = "\n".join(without)
+    assert f"好感度 100/100：非常親近，{_PLAYFUL_AFFECTION}" in text
+    assert _CONFLICT_TENSION not in text
+
+
+@pytest.mark.parametrize("mode", ["affectionate_conflict", "genuine_conflict"])
+def test_conflict_mode_withdraws_the_playful_affection_licence(mode: str) -> None:
+    text = "\n".join(_render_state_behavior_block(
+        state=_state(affection=100),
+        boundaries=[],
+        turn_profile=_turn_profile(mode),
+    ))
+    assert _PLAYFUL_AFFECTION not in text
+    assert _CONFLICT_TENSION in text
+    assert "情緒張力較高的回合" in text
+    # The axis itself is still disclosed to the model; only the licence moved.
+    assert "好感度 100/100" in text
+
+
+@pytest.mark.parametrize("mode", ["neutral", "unrecognised_mode"])
+def test_non_conflict_modes_keep_the_current_state_block(mode: str) -> None:
+    text = "\n".join(_render_state_behavior_block(
+        state=_state(affection=100),
+        boundaries=[],
+        turn_profile=_turn_profile(mode),
+    ))
+    assert f"好感度 100/100：非常親近，{_PLAYFUL_AFFECTION}" in text
+    assert _CONFLICT_TENSION not in text
+
+
+@pytest.mark.parametrize("mode", ["affectionate_conflict", "genuine_conflict"])
+def test_nsfw_state_block_ignores_the_turn_profile(mode: str) -> None:
+    """The NSFW branch is a separate register; PF-12 must not touch it."""
+    without = _render_state_behavior_block(
+        state=_state(affection=100), boundaries=[], content_mode=CONTENT_MODE_NSFW,
+    )
+    with_profile = _render_state_behavior_block(
+        state=_state(affection=100),
+        boundaries=[],
+        content_mode=CONTENT_MODE_NSFW,
+        turn_profile=_turn_profile(mode),
+    )
+    assert with_profile == without
+
+
+def test_builder_passes_the_turn_profile_into_the_state_section() -> None:
+    prompt = _build(
+        _state(affection=100),
+        turn_register_profile=_turn_profile("affectionate_conflict"),
+    )
+    assert _CONFLICT_TENSION in prompt
+    assert _PLAYFUL_AFFECTION not in prompt
 

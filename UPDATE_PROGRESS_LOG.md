@@ -3,6 +3,24 @@
 Entries are newest first. Work dated before 2026-09-01 is archived in
 `docs/archive/PROGRESS_LOG_ARCHIVE_PRE_2026-09.md`.
 
+### 2026-11-29 - State block reads the turn's conflict mode (PF-12) (by Claude)
+
+- Status: source complete; checks green.
+- Type: local behavior change (prompt assembly).
+- `PromptSectionContext` now carries `turn_register_profile`, and
+  `_render_state_behavior_block` suppresses the "可以主動撒嬌、分享、開玩笑"
+  wording (plus adds a tension line) when the turn's mode is
+  `affectionate_conflict` or `genuine_conflict`. `None`, `neutral`, unknown
+  modes and the NSFW branch render exactly as before.
+- `post_turn/processor.txt` gains a negative-delta class for relationship
+  conflict (repeated "I'm leaving", "I hate you", blocking threats).
+- This is §12 of the PF-13 design; PF-12 is folded in and no longer has a
+  reference of its own.
+- Tests: `test_prompt_builder_state_behavior.py` 18 passed,
+  `prompt_golden` 101 passed, broad `-k "prompt or state or register"`
+  1142 passed with the same 5 pre-existing failures.
+- No migration, no data change.
+
 ### 2026-11-29 - Affectionate-conflict register (PF-13) (by Claude)
 
 - Status: deployed and verified. Commit `bdff13b`; image

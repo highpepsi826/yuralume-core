@@ -235,3 +235,8 @@ class PromptSectionContext:
     tools: ToolsContext
     vision: VisionContext
     rails: RailsContext
+    turn_register_profile: RegisterProfile | None = None
+    """This turn's register profile, at the top level so state-zone
+    sections can read it without depending on the dialogue grouping
+    (PF-12: the state block must see conflict mode). ``None`` renders
+    exactly as before the field existed."""

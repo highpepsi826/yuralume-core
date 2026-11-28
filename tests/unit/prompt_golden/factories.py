@@ -164,6 +164,20 @@ def base_state() -> CharacterState:
     )
 
 
+def conflict_state() -> CharacterState:
+    """A long, warm relationship in the middle of a performed fight.
+
+    Deliberately affection 100: PF-12 is about the *number* still saying
+    "close enough to joke" while this turn's register says otherwise.
+    """
+    return replace(
+        base_state(),
+        emotion="hurt",
+        affection=100,
+        trust=90,
+    )
+
+
 def pending_state() -> CharacterState:
     return CharacterState(
         emotion="restless",

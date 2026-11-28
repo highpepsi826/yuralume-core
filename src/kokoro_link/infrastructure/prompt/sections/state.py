@@ -8,6 +8,7 @@ from kokoro_link.application.services.nsfw_mode import (
     CONTENT_MODE_NORMAL,
     CONTENT_MODE_NSFW,
 )
+from kokoro_link.contracts.register_profile import RegisterProfile
 from kokoro_link.domain.entities.character_goal import CharacterGoal
 from kokoro_link.domain.entities.emotion_event import EmotionEvent
 from kokoro_link.domain.entities.memory_item import MemoryItem
@@ -58,6 +59,15 @@ _NSFW_BOUNDARY_LINE = (
     "並且直接表達不滿。除此之外——強勢、命令式語氣、粗魯用詞——在親密場景裡是"
     "氣氛的一部分，不是冒犯。不要因為對方強勢就冷淡退開；依你的性格決定要順著、"
     "要反過來壓回去，還是嘴上不肯身體老實。"
+)
+
+_CONFLICT_RELATIONSHIP_MODES = frozenset(
+    {"affectionate_conflict", "genuine_conflict"}
+)
+
+_CONFLICT_STATE_TENSION_LINE = (
+    "這是情緒張力較高的回合：好感度高是長期底色，不代表此刻可以開玩笑；"
+    "本輪語氣以上方語域為準。"
 )
 
 
@@ -253,6 +263,7 @@ def _render_state_behavior_block(
     state: CharacterState,
     boundaries: list[str],
     content_mode: str = CONTENT_MODE_NORMAL,
+    turn_profile: RegisterProfile | None = None,
 ) -> list[str]:
     """Translate raw 0-100 state numbers into a tone / behaviour guide.
 
@@ -262,11 +273,19 @@ def _render_state_behavior_block(
     behaviour hint (and boundary-crossing guidance) lets the model make
     negative responses legitimate instead of defaulting to warmth.
 
+    ``turn_profile`` is this turn's fast signal. In a conflict mode
+    (``affectionate_conflict`` / ``genuine_conflict``) the slow affection
+    number is still disclosed, but it no longer licenses joking: the
+    affection line loses its playful wording and the block gains the
+    tension line. ``None`` and every non-conflict mode render exactly as
+    before (PF-12).
+
     In NSFW mode the 互動界線 line switches variant: 強勢 and 粗魯語氣 are
     genre-register inside an intimate scene, not boundary crossings, and
     the displayed state numbers would push the model toward sterility.
     The 禁忌 line (the character's own ``boundaries``) is the same in
     both modes — that is character configuration, not mode configuration.
+    The NSFW branch deliberately ignores ``turn_profile``.
     """
     if content_mode == CONTENT_MODE_NSFW:
         lines = [
@@ -279,13 +298,28 @@ def _render_state_behavior_block(
         ]
         lines.append(_NSFW_BOUNDARY_LINE)
         return lines
+    conflict_turn = (
+        turn_profile is not None
+        and turn_profile.relationship_mode in _CONFLICT_RELATIONSHIP_MODES
+    )
+    if conflict_turn:
+        affection_line = (
+            f"- 好感度 {state.affection}/100："
+            "關係的長期底色仍在，但本輪語氣另依上方語域調整"
+        )
+    else:
+        affection_line = (
+            f"- 好感度 {state.affection}/100：{_affection_tone(state.affection)}"
+        )
     lines: list[str] = [
         "狀態對照（請依此調整回覆語氣與互動界線，不要把這些文字複述出來）：",
-        f"- 好感度 {state.affection}/100：{_affection_tone(state.affection)}",
+        affection_line,
         f"- 信任度 {state.trust}/100：{_trust_tone(state.trust)}",
         f"- 疲勞度 {state.fatigue}/100：{_fatigue_tone(state.fatigue)}",
         f"- 精力 {state.energy}/100：{_energy_tone(state.energy)}",
     ]
+    if conflict_turn:
+        lines.append(_CONFLICT_STATE_TENSION_LINE)
     if boundaries:
         lines.append(
             "互動界線：使用者若越界、觸碰上方「禁忌」、使用粗魯或冒犯語氣，"
@@ -514,6 +548,7 @@ def _state_behavior(ctx: PromptSectionContext) -> list[str]:
         state=ctx.state.pending_state,
         boundaries=ctx.identity.character.boundaries,
         content_mode=ctx.rails.content_mode,
+        turn_profile=ctx.turn_register_profile,
     )
 
 
