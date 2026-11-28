@@ -1,6 +1,10 @@
 # 角色狀態數值沒有跟上對話張力
 
-**Status:** 設計稿，等待 owner 確認。未動任何 source。
+> **已被取代（2026-11-29）：** 本檔的設計已併入
+> `AFFECTIONATE_CONFLICT_REGISTER_REFERENCE.md` §12「合併進來的 PF-12」。
+> 實作以該檔為準；本檔保留作為問題描述與成因的歷史記錄，不再更新。
+
+**Status:** superseded，保留備查。未動任何 source。
 **相關缺陷：** `PENDING_FIXES.md` PF-12（本檔）、PF-11（離開訊號）
 **機制描述：** `docs/atlas/flows/chat-turn.md` §8
 **建立：** 2026-11-29

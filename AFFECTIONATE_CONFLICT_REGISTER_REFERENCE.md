@@ -198,7 +198,63 @@ source-only、無 migration；commit → push → GHCR digest → Coolify 四角
 
 ## 11. 與 PF-11 / PF-12 的關係
 
-- PF-11 的 `leave_signal` → 降為本模式的輔助欄位。
-- PF-12 的 `conflict_escalation` → 由 `relationship_mode` 取代；
-  PF-12 只保留「狀態段要接本輪剖面」那一項。
-- 三者共用同一個 `RegisterProfile` 擴充，建議一次實作。
+- PF-11 的 `leave_signal` → 降為本模式的輔助欄位，不獨立實作。
+- PF-12 的 `conflict_escalation` → 由 `relationship_mode` 取代。
+- 2026-11-29 owner 指示把 PF-12 併入本檔：PF-12 剩下的部分寫在 §12，
+  `CHARACTER_STATE_TENSION_LAG_REFERENCE.md` 自此只是歷史記錄。
+
+## 12. 合併進來的 PF-12：狀態段要讀本輪模式
+
+### 12.1 問題
+
+`sections/state.py::_render_state_behavior_block` 只用絕對門檻
+（`infrastructure/prompt/state_tone.py`），看不到本輪語域剖面。
+14:34 那一輪的實際輸出是：
+
+> 好感度 100/100：非常親近，可以主動撒嬌、分享、**開玩笑**
+
+而同一輪剖析器給的是情緒強度 0.20、幽默容許 0.80。也就是說，**慢變的數字
+在衝突升溫時仍然授權玩笑**，這是 PF-12 的核心。
+
+### 12.2 改動
+
+1. `sections/context.py::PromptSectionContext` 增加本輪剖面
+   （`turn_register_profile: RegisterProfile | None`），由
+   `infrastructure/prompt/default.py` 傳入它已經收到的 `turn_register_profile`。
+2. `_render_state_behavior_block` 新增可選的 `turn_profile` 參數：
+   - `turn_profile is None` → **輸出與現在完全相同**（回歸不變）。
+   - `relationship_mode` 為 `affectionate_conflict` 或 `genuine_conflict`
+     → 好感度那行不再輸出「可以主動撒嬌、分享、開玩笑」，改成中性描述，
+     並加一段：「這是情緒張力較高的回合：好感度高是長期底色，不代表此刻可以
+     開玩笑；本輪語氣以上方語域為準。」
+   - 其餘情況 → 現狀。
+3. `data/prompts/post_turn/processor.txt` 的 state 段補一類負向指引
+   （現有只列粗魯、冒犯、敵意、羞辱、操縱、越界）：
+
+   > 玩家反覆表達要離開、說討厭你、威脅拉黑，或整段對話在升溫，
+   > 屬於關係衝突而不是閒聊：`affection_delta` 與 `trust_delta` 應為負值，
+   > `emotion` 應反映受傷、不安或緊繃，不應維持「開心」。
+
+不改任何數值語意，也不做關鍵字比對；delta 仍由 post-turn 的 LLM 判斷。
+
+### 12.3 非目標
+
+- 不調低好感數字。好感是慢變的關係底色，一次撒嬌爭執不該讓它從 100 掉到 60；
+  問題在語氣描述只讀數字、不讀當下張力。
+- 不改 NSFW 分支的狀態段。
+
+### 12.4 測試
+
+- `turn_profile=None` → 與現在 byte-identical。
+- `affectionate_conflict` + 好感 100 → 不出現「可以主動撒嬌、分享、開玩笑」，
+  且出現「本輪語氣以上方語域為準」。
+- `genuine_conflict` + 好感 100 → 同上。
+- `neutral` + 好感 100 → 維持現狀。
+- prompt golden 新增「衝突升溫中、好感 100」案例。
+
+### 12.5 實作順序（接在 §10 之後）
+
+7. `PromptSectionContext` 增加剖面欄位，`default.py` 傳遞。
+8. `_render_state_behavior_block` 的條件與新段落。
+9. `post_turn/processor.txt` 的衝突 delta 指引。
+10. golden 重生並逐條讀 diff。

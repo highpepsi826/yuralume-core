@@ -255,7 +255,8 @@ frontend 目錄下另一個測試設定，需確認是否仍存在並納入常�
 
 **後果：** 角色在衝突升溫時仍拿到玩笑授權，說出輕佻台詞。
 
-**設計稿：** `CHARACTER_STATE_TENSION_LAG_REFERENCE.md`（等待確認）。
+**設計稿：** 已併入 `AFFECTIONATE_CONFLICT_REGISTER_REFERENCE.md` §12
+（PF-13 那份的後半）；`CHARACTER_STATE_TENSION_LAG_REFERENCE.md` 保留為歷史記錄。
 
 ---
 
