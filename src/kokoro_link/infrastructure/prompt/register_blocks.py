@@ -13,6 +13,11 @@ from kokoro_link.contracts.register_profile import RegisterProfile
 from kokoro_link.contracts.reply_quality import ReplyDiversityEvidence
 from kokoro_link.infrastructure.prompts import get_default_loader
 
+AFFECTIONATE_CONFLICT_MIN_CONFIDENCE = 0.5
+"""Below this mode confidence the turn falls back to the neutral/warm rail."""
+
+AFFECTIONATE_CONFLICT_MODE = "affectionate_conflict"
+
 
 def _clip(value: str, limit: int) -> str:
     text = " ".join((value or "").strip().split())
@@ -30,6 +35,29 @@ def render_turn_register_block(profile: RegisterProfile | None) -> list[str]:
             *loader.render_lines("chat/register_guidance_neutral"),
             "- 語域剖面：未提供；以中性日常處理。",
         ]
+    axes = (
+        f"情緒強度 {profile.emotional_intensity:.2f}；"
+        f"嚴肅度 {profile.seriousness:.2f}；"
+        f"親密度 {profile.intimacy:.2f}；"
+        f"幽默容許 {profile.humor_latitude:.2f}；"
+        f"求助性 {profile.help_seeking:.2f}；"
+        f"脆弱揭露 {'是' if profile.vulnerable_disclosure else '否'}；"
+        f"信心 {profile.confidence:.2f}"
+    )
+    note = _clip(profile.note, 180) or "（無）"
+    if (
+        profile.relationship_mode == AFFECTIONATE_CONFLICT_MODE
+        and profile.relationship_mode_confidence
+        >= AFFECTIONATE_CONFLICT_MIN_CONFIDENCE
+    ):
+        # A playful, performed fight replaces the warmth increment outright:
+        # no warm line is allowed to sit next to the retain rail.
+        return [
+            *base_lines,
+            *loader.render_lines("chat/register_guidance_retain"),
+            f"- 語域剖面：{axes}",
+            f"- 語域備註：{note}",
+        ]
     warmth_earned = (
         profile.vulnerable_disclosure
         or profile.emotional_intensity >= 0.65
@@ -41,16 +69,6 @@ def render_turn_register_block(profile: RegisterProfile | None) -> list[str]:
         if warmth_earned
         else "chat/register_guidance_neutral"
     )
-    axes = (
-        f"情緒強度 {profile.emotional_intensity:.2f}；"
-        f"嚴肅度 {profile.seriousness:.2f}；"
-        f"親密度 {profile.intimacy:.2f}；"
-        f"幽默容許 {profile.humor_latitude:.2f}；"
-        f"求助性 {profile.help_seeking:.2f}；"
-        f"脆弱揭露 {'是' if profile.vulnerable_disclosure else '否'}；"
-        f"信心 {profile.confidence:.2f}"
-    )
-    note = _clip(profile.note, 180) or "（無）"
     return [
         *base_lines,
         *loader.render_lines(increment_template),

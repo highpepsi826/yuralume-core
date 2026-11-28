@@ -13,6 +13,8 @@ from kokoro_link.contracts.register_profile import (
     RegisterProfileContext,
     RegisterProfilePort,
     normalise_axes,
+    normalise_relationship_mode,
+    normalise_relationship_mode_confidence,
 )
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.infrastructure.observability.llm_metadata_wrapper import (
@@ -26,6 +28,10 @@ _LOGGER = logging.getLogger(__name__)
 _MAX_MESSAGE_CHARS = 1000
 _MAX_SUMMARY_CHARS = 900
 _MAX_NOTE_CHARS = 180
+_MAX_RECENT_TURNS = 10
+_MAX_RECENT_TURNS_CHARS = 2000
+
+_ROLE_LABELS = {"user": "使用者", "assistant": "角色"}
 
 
 class LLMRegisterProfiler(RegisterProfilePort):
@@ -92,6 +98,7 @@ def _build_prompt(context: RegisterProfileContext) -> str:
     return get_default_loader().render(
         "register/profiler",
         content_tolerance=context.content_tolerance,
+        recent_turns=_render_recent_turns(context.recent_turns),
         latest_user_message=_clip(context.latest_user_message, _MAX_MESSAGE_CHARS) or "（無）",
         recent_dialogue_summary=_clip(
             context.recent_dialogue_summary,
@@ -123,6 +130,10 @@ def _parse_profile(raw: str) -> RegisterProfile | None:
         confidence=confidence,
         note=_clip(note if isinstance(note, str) else "", _MAX_NOTE_CHARS),
         vulnerable_disclosure=vulnerable if isinstance(vulnerable, bool) else False,
+        relationship_mode=normalise_relationship_mode(obj.get("relationship_mode")),
+        relationship_mode_confidence=normalise_relationship_mode_confidence(
+            obj.get("relationship_mode_confidence", 0.0),
+        ),
     )
 
 
@@ -137,6 +148,8 @@ def _with_metadata(
         confidence=profile.confidence,
         note=profile.note,
         vulnerable_disclosure=profile.vulnerable_disclosure,
+        relationship_mode=profile.relationship_mode,
+        relationship_mode_confidence=profile.relationship_mode_confidence,
         metadata={
             "enabled": True,
             "provider_id": provider_id,
@@ -147,6 +160,39 @@ def _with_metadata(
             "error": metadata.error,
         },
     )
+
+
+def _render_recent_turns(turns: tuple[tuple[str, str], ...]) -> str:
+    """Render the most recent raw turns, newest evidence last.
+
+    Keeps at most ``_MAX_RECENT_TURNS`` messages and a total budget of
+    ``_MAX_RECENT_TURNS_CHARS`` characters. Newest turns win when the
+    budget is tight, then the kept lines are restored to chronological
+    order for the model.
+    """
+    recent = list(turns)[-_MAX_RECENT_TURNS:]
+    lines: list[str] = []
+    budget = _MAX_RECENT_TURNS_CHARS
+    for role, content in reversed(recent):
+        key = str(role).strip().lower()
+        label = _ROLE_LABELS.get(key) or str(role).strip() or "未知"
+        text = _clip(content, _MAX_MESSAGE_CHARS)
+        if not text:
+            continue
+        separator = 1 if lines else 0
+        available = budget - separator
+        if available <= 0:
+            break
+        line = f"{label}：{text}"
+        if len(line) > available:
+            line = line[: available - 1].rstrip() + "…" if available > 1 else "…"
+        lines.append(line)
+        budget -= separator + len(line)
+        if budget <= 0:
+            break
+    if not lines:
+        return "（無）"
+    return "\n".join(reversed(lines))
 
 
 def _render_lines(lines: tuple[str, ...]) -> str:

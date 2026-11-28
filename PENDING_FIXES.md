@@ -212,6 +212,82 @@ frontend 目錄下另一個測試設定，需確認是否仍存在並納入常�
 
 ---
 
+### PF-11 — 「離開／拉黑」訊號被角色當成要尊重的要求，而不是要挽留的話
+
+**證據（2026-11-28 診斷包 `yuralume-diagnostic-full-20261128T161714Z.zip`）：**
+玩家連續鬧著要走、最後說「我要拉黑你」，角色回「好，那我不再傳了……我要去刷牙
+睡覺了。妳不用回」。同一段對話的前幾輪本來還有吃醋、挽留。
+
+**成因（prompt 側，已逐條對照當輪組裝出的 prompt）：**
+
+1. 語域基底「若對方有脆弱揭露，先保護安全感與尊重」——`register_guidance_base.txt`。
+2. 語域剖析器把「我要拉黑你」判成脆弱揭露（`vulnerable_disclosure=true`、
+   嚴肅度 0.80），於是注入 warm 增量「先承認對方的感受」。
+3. 上一輪 post-turn 寫下的 `current_intent` 已是「…也尊重她需要空間的選擇」，
+   下一輪原樣印進 prompt 的「當下意圖」段。
+4. 「情緒過載模式」把「直接離開對話／不再回」列為授權樣式。
+5. 全庫 prompt 沒有任何一句把離開／拉黑定義成撒嬌或需要挽留的訊號。
+
+**後果：** 陪伴／乙女向產品的核心體驗失效；所有角色共用同一套 prompt，不是單一
+角色卡的設定問題。
+
+**狀態：** 2026-11-29 曾在 `124234c` 於 `instructions_footer.txt` 加了一段「尊重
+的澄清」（只擋「我尊重你的選擇」這類句型），但該 commit 只存在於
+`origin/local/customizations`，本地 HEAD 已 reset 回 `5a12e33`，且 production
+仍跑 `106bf4e`。**該修法未涵蓋上方第 1–4 點**，重開時應從語域與意圖兩側處理。
+2026-11-29 owner 決定丟棄該 commit（遠端已 force-push 回 `5a12e33`）。
+設計稿：`CHARACTER_LEAVE_SIGNAL_RESISTANCE_REFERENCE.md`（等待確認）。
+
+---
+
+### PF-12 — 狀態數值沒有跟上對話張力，反而授權角色開玩笑
+
+**證據（同一份診斷包，14:34 UTC）：** 玩家已從 14:29 起在鬧，該輪 prompt 卻是
+語域剖面「情緒強度 0.20、幽默容許 0.80」、狀態「情緒 開心、好感 100」，
+狀態對照因而輸出「好感度 100/100：非常親近，可以主動撒嬌、分享、開玩笑」。
+
+**成因：** 兩個訊號時鐘不同且從不互相校正。
+
+- 狀態數值只在 post-turn 更新，慢變、有上限。
+- 語域剖面每輪重算，但只看最新一則訊息；敘事旁白會讓它讀成輕鬆。
+- `sections/state.py::_render_state_behavior_block` 只用絕對門檻
+  （`prompt/state_tone.py`），看不到本輪語域剖面。
+
+**後果：** 角色在衝突升溫時仍拿到玩笑授權，說出輕佻台詞。
+
+**設計稿：** `CHARACTER_STATE_TENSION_LAG_REFERENCE.md`（等待確認）。
+
+---
+
+### PF-13 — 撒嬌爭執沒有被辨識，角色在「當真」與「當玩笑」之間亂跳
+
+**證據（同一份診斷包）：** 14:34 的語域剖面把玩家的旁白讀成情緒強度 0.20、
+幽默容許 0.80（當玩笑）；14:56 又讀成脆弱揭露（當真）。兩次都不是「撒嬌爭執」，
+中間沒有第三個選項，玩家只能自己圓戲。
+
+**成因：** `RegisterProfile` 的所有欄位都在回答「這句話有多嚴重」，
+沒有任何一個在問「這是不是表演、而且是衝著你來的」。
+更關鍵的是 `RegisterProfileContext` 只帶原文的最新一則＋LLM 壓縮摘要；
+`（桃子已滾走回不到信息）` 這種旁白本身沒有情緒訊號，摘要又把語氣洗掉。
+
+**後果：** 角色認不出撒嬌，回覆落在「尊重地退場」或「輕鬆帶過」，
+玩家必須自己補戲。
+
+**設計稿：** `AFFECTIONATE_CONFLICT_REGISTER_REFERENCE.md`（等待確認）。
+含 replay 驗證計畫：14:29 那一輪就必須判成 `affectionate_conflict`。
+
+**進度：** 資料層（契約欄位、`recent_turns`、剖析器 prompt／解析、單元測試）
+已於 2026-11-29 實作（by Claude）。接線與行為層（同日晚間）：`chat_service.py`
+把原始近期訊息傳進剖析器；`register_blocks.py` 依
+`affectionate_conflict`（信心 ≥ 0.5）選用新模板
+`chat/register_guidance_retain.txt`；`instructions_footer.txt` 追加
+「不准跳出戲框」與「尊重脆弱 ≠ 尊重分手訊號」；prompt golden 新增
+`affectionate_conflict_register` case 並重生。目標測試 62 passed、
+golden 97 passed、`atlas_check` 0 error。**未 commit／未部署**，待主 session
+審查。PF-12 的「狀態段接本輪剖面」仍不在本次範圍。
+
+---
+
 ## 與 Atlas 的關係
 
 上述每一項在 atlas 對應頁面的「已知缺口」章節都有一份描述：
@@ -224,6 +300,9 @@ frontend 目錄下另一個測試設定，需確認是否仍存在並納入常�
 | PF-06, PF-07 | `docs/atlas/layers.md` §已知缺口 |
 | PF-08, PF-09 | `docs/atlas/domains/nsfw.md` §已知缺口 |
 | PF-10 | `docs/atlas/change-map.md` #6「約定改期與提早履行時，哪些東西會動」 |
+| PF-11 | `docs/atlas/flows/chat-turn.md` §8「離開／拉黑訊號在 prompt 裡被怎麼對待」 |
+| PF-12 | `docs/atlas/flows/chat-turn.md` §8「兩個時鐘：狀態數值與語域剖面」 |
+| PF-13 | `docs/atlas/flows/chat-turn.md` §8「表演性的不滿 vs 真實受傷」 |
 
 本檔是**可執行**的版本（有優先序、有建議修法）；atlas 是**描述**的版本
 （說明現況）。兩邊都要在同一個 commit 更新。

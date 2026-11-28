@@ -58,6 +58,74 @@ def test_vulnerable_disclosure_earns_warm_increment() -> None:
     assert warm_by_flag.splitlines()[:-2] == warm_by_axis.splitlines()[:-2]
 
 
+def _mode_profile(
+    mode: str,
+    mode_confidence: float,
+    **axes: float,
+) -> RegisterProfile:
+    """A profile with a relationship mode, otherwise shaped like ``_profile``."""
+    base = _profile(**axes)
+    return RegisterProfile(
+        axes=dict(base.axes),
+        confidence=base.confidence,
+        note=base.note,
+        vulnerable_disclosure=base.vulnerable_disclosure,
+        relationship_mode=mode,
+        relationship_mode_confidence=mode_confidence,
+    )
+
+
+RETAIN_MARKER = "本輪語域增量（撒嬌爭執"
+WARM_MARKER = "本輪語域增量（高情緒 / 脆弱揭露）"
+NEUTRAL_MARKER = "本輪語域增量（中性 / 低情緒）"
+
+
+def test_affectionate_conflict_selects_retain_increment() -> None:
+    text = "\n".join(
+        render_turn_register_block(
+            _mode_profile("affectionate_conflict", 0.85),
+        ),
+    )
+    assert RETAIN_MARKER in text
+    assert WARM_MARKER not in text
+    assert NEUTRAL_MARKER not in text
+
+
+def test_affectionate_conflict_wins_over_warm_axes() -> None:
+    """A playful fight can carry high intensity and still take the retain rail."""
+    text = "\n".join(
+        render_turn_register_block(
+            _mode_profile(
+                "affectionate_conflict", 0.9,
+                emotional_intensity=0.9, vulnerable_disclosure=True,
+            ),
+        ),
+    )
+    assert RETAIN_MARKER in text
+    assert WARM_MARKER not in text
+
+
+def test_affectionate_conflict_below_threshold_is_byte_identical() -> None:
+    with_mode = _mode_profile("affectionate_conflict", 0.49)
+    without = _mode_profile("neutral", 0.0)
+    assert (
+        render_turn_register_block(with_mode)
+        == render_turn_register_block(without)
+    )
+
+
+def test_genuine_conflict_keeps_existing_warm_selection() -> None:
+    text = "\n".join(
+        render_turn_register_block(
+            _mode_profile(
+                "genuine_conflict", 0.9, emotional_intensity=0.9,
+            ),
+        ),
+    )
+    assert WARM_MARKER in text
+    assert RETAIN_MARKER not in text
+
+
 def test_diversity_block_none_renders_empty() -> None:
     assert render_diversity_evidence_block(None) == []
 

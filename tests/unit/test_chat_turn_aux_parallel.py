@@ -204,11 +204,13 @@ class _StubLoaders:
         recent_dialogue_summary,  # noqa: ANN001
         relationship_context,  # noqa: ANN001
         content_tolerance,  # noqa: ANN001
+        recent_messages=(),  # noqa: ANN001
     ):
         self.seen["register_profile"] = {
             "latest_user_message": latest_user_message,
             "relationship_context": tuple(relationship_context),
             "content_tolerance": content_tolerance,
+            "recent_messages": tuple(recent_messages),
         }
         return await self._step("register_profile", self.register_profile)
 
@@ -247,6 +249,7 @@ async def _load(
     load_operator_persona: bool = True,
     persona_enabled: bool = True,
     diversity_messages: list[Message] | None = None,
+    register_recent_messages: list[Message] | None = None,
 ):
     return await load_turn_aux_context(
         loaders,
@@ -263,6 +266,7 @@ async def _load(
         latest_user_message="今天想聊天",
         recent_dialogue_summary="前情提要",
         diversity_messages=diversity_messages or [],
+        register_recent_messages=register_recent_messages or (),
         self_repetition_hint=None,
         embedder=embedder,
         script_mix_decorator=_with_script_mix_evidence,
@@ -727,3 +731,24 @@ async def test_stream_path_loads_the_aux_context_in_parallel() -> None:
     assert rig.prompt_builder.last_kwargs["material_digest"] is None
     assert await _budgeted_digest(rig, created.id) == rig.digester.result
     assert rig.novelty_gate.calls == []
+
+
+@pytest.mark.asyncio
+async def test_register_profile_gets_the_raw_recent_messages() -> None:
+    """The profiler must see the transcript, not just the compressed summary.
+
+    PF-13: the tone of a turn like「（桃子已滾走回不到信息）」lives in the
+    preceding exchange; the summary is what washes it out, so the same raw
+    list the caller already loaded reaches the register profile context.
+    """
+    loaders = _StubLoaders()
+    messages = [
+        Message(role="user", content="Jc不要桃子，桃子自己滾走好了"),
+        Message(role="assistant", content="我才沒有鬧"),
+    ]
+
+    await _load(loaders, register_recent_messages=messages)
+
+    seen = loaders.seen["register_profile"]
+    assert seen["latest_user_message"] == "今天想聊天"
+    assert seen["recent_messages"] == tuple(messages)

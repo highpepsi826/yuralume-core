@@ -3,6 +3,25 @@
 Entries are newest first. Work dated before 2026-09-01 is archived in
 `docs/archive/PROGRESS_LOG_ARCHIVE_PRE_2026-09.md`.
 
+### 2026-11-29 - Affectionate-conflict register (PF-13) (by Claude)
+
+- Status: source complete; checks green; not yet deployed.
+- Type: local behavior change (prompt + per-turn profiling).
+- The per-turn register profiler now classifies `relationship_mode`
+  (`neutral` / `affectionate_conflict` / `genuine_conflict`) and reads the raw
+  recent transcript instead of only the LLM-compressed summary. When the mode
+  is `affectionate_conflict` with confidence ≥ 0.5, the chat prompt swaps the
+  warm/neutral register increment for a new retain rail and the footer gains
+  two disciplines (no leaving the roleplay frame; respecting vulnerability is
+  not the same as respecting a breakup signal).
+- Motivation: on 2026-11-28 a character answered a performed tantrum first as a
+  joke (14:34) and then as vulnerability (14:56), ending with "I won't message
+  you again". A replay of that conversation through the new profiler classified
+  15/15 turns correctly, flipping at 14:23.
+- Tests: `tests/unit -k "register or prompt"` → 1027 passed, 5 pre-existing
+  failures unrelated to this change. `atlas_check` 0 error, `fork_delta_check` OK.
+- No migration, no data change.
+
 ### 2026-10-25 - Documentation consolidation and feature manual (by Claude)
 
 - Status: completed. Documentation only; no code, migration, data, or

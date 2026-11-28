@@ -466,3 +466,33 @@ post-turn 看得到角色未發的約定並可輸出 `promise_updates`（已履�
 | 「在對話中履行」標記 | `src/kokoro_link/domain/entities/pending_follow_up.py` |
 
 **相關 reference：** `PROMISE_DURING_CONVERSATION_REFERENCE.md`
+
+### F-18 — 撒嬌爭執的辨識（relationship_mode，PF-13）
+
+**類型：** feature
+**狀態：** WIP（source 完成，未部署）
+
+每輪聊天在組 prompt 之前會多一次輕量剖析，判斷玩家這一輪是
+`neutral` / `affectionate_conflict`（表演性的不滿、撒嬌、關係測試）/
+`genuine_conflict`（真實受傷）。剖析器現在同時收到**原始**近期對話
+（最多 10 則）與既有的最新訊息，因為單看最後一則常常沒有語氣訊號。
+判成 `affectionate_conflict` 且信心 ≥ 0.5 時，語域增量換成
+`chat/register_guidance_retain`（陪演、挽留、不准跳出戲框），不再注入
+warm／neutral 增量；其餘模式行為不變。
+
+無 migration、無新資料表；剖析失敗或信心不足時落回原本行為。
+上游合併時的衝突點：`contracts/register_profile.py` 的欄位、
+`register/profiler.txt` 的模式判準、`infrastructure/prompt/register_blocks.py`
+的模板選擇、`chat_service.py::_load_register_profile` 的參數。
+
+| 項目 | 位置 |
+|---|---|
+| 契約欄位與正規化 | `src/kokoro_link/contracts/register_profile.py` |
+| 剖析器 prompt | `src/kokoro_link/data/prompts/register/profiler.txt` |
+| 剖析器實作與近期對話渲染 | `src/kokoro_link/infrastructure/register/llm_register_profiler.py` |
+| 模板選擇 | `src/kokoro_link/infrastructure/prompt/register_blocks.py` |
+| 挽留模板 | `src/kokoro_link/data/prompts/chat/register_guidance_retain.txt` |
+| 「不准跳出戲框」footer | `src/kokoro_link/data/prompts/chat/instructions_footer.txt` |
+| 呼叫端接線 | `src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/application/services/chat_turn_aux.py` |
+
+**相關 reference：** `AFFECTIONATE_CONFLICT_REGISTER_REFERENCE.md`

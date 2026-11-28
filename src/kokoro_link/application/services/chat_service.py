@@ -15,7 +15,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from inspect import signature
@@ -3195,6 +3195,7 @@ class ChatService:
             latest_user_message=turn_text,
             recent_dialogue_summary=older_dialogue_summary or "",
             diversity_messages=prompt_messages_for_model,
+            register_recent_messages=recent_messages,
             self_repetition_hint=self_repetition_hint,
             embedder=self._embedder,
             script_mix_decorator=_with_script_mix_evidence,
@@ -4767,6 +4768,7 @@ class ChatService:
             latest_user_message=latest_user_message,
             recent_dialogue_summary=older_dialogue_summary or "",
             diversity_messages=recent_messages,
+            register_recent_messages=recent_messages,
             self_repetition_hint=self_repetition_hint,
             embedder=self._embedder,
             script_mix_decorator=_with_script_mix_evidence,
@@ -7039,6 +7041,7 @@ class ChatService:
         recent_dialogue_summary: str,
         relationship_context: tuple[str, ...],
         content_tolerance: str,
+        recent_messages: Sequence[Message] = (),
     ) -> RegisterProfile | None:
         if (
             not self._register_profile_enabled
@@ -7057,6 +7060,7 @@ class ChatService:
             recent_dialogue_summary=recent_dialogue_summary,
             relationship_context=relationship_context,
             content_tolerance=content_tolerance,
+            recent_turns=_register_recent_turns(recent_messages),
         )
         try:
             return await self._register_profiler.profile(
@@ -9542,6 +9546,33 @@ def _novelty_persona_context(
         f"說話風格：{character.speaking_style}",
         *initial_relationship_lines,
     )
+
+
+_REGISTER_RECENT_TURN_LIMIT = 10
+"""Raw turns the register profiler reads; it clips to 10 and 2000 chars too."""
+
+
+def _register_recent_turns(
+    messages: Sequence[Message],
+) -> tuple[tuple[str, str], ...]:
+    """The newest raw dialogue turns, as ``(role, content)`` pairs.
+
+    PF-13: the profiler needs the *performed* tone of the preceding exchange
+    —「（桃子已滾走回不到信息）」carries none by itself — so it gets the
+    transcript rather than only the LLM-compressed summary. System rows and
+    attachment-only turns are skipped; ``assistant`` / ``user`` are the only
+    speaker roles the prompt understands.
+    """
+    turns: list[tuple[str, str]] = []
+    for message in messages:
+        role = getattr(message.role, "value", message.role)
+        if role not in ("user", "assistant"):
+            continue
+        content = (message.content or "").strip()
+        if not content:
+            continue
+        turns.append((str(role), content))
+    return tuple(turns[-_REGISTER_RECENT_TURN_LIMIT:])
 
 
 def _recent_assistant_texts(messages: list[Message], *, limit: int) -> list[str]:

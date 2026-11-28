@@ -725,6 +725,24 @@ def turn_register_profile() -> RegisterProfile:
     )
 
 
+def affectionate_conflict_register_profile() -> RegisterProfile:
+    """A performed fight: high intensity, no real wound, mode confidence 0.9."""
+    return RegisterProfile(
+        axes={
+            "emotional_intensity": 0.85,
+            "seriousness": 0.2,
+            "intimacy": 0.7,
+            "humor_latitude": 0.7,
+            "help_seeking": 0.1,
+        },
+        confidence=0.8,
+        note="對方在演、在鬧，明著要人追；不是真的要走。",
+        vulnerable_disclosure=False,
+        relationship_mode="affectionate_conflict",
+        relationship_mode_confidence=0.9,
+    )
+
+
 def reply_diversity_evidence() -> ReplyDiversityEvidence:
     return ReplyDiversityEvidence(
         assistant_line_count=12,

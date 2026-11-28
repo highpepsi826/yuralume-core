@@ -85,6 +85,7 @@ BRANCH_PAIRS: tuple[tuple[str, str], ...] = (
     ("history_gap.marker", "history_gap.none"),
     ("persona_curiosity.present", "persona_curiosity.absent"),
     ("schedule.present", "schedule.absent"),
+    ("register_mode.affectionate_conflict", "register_mode.standard"),
 )
 
 MARKER_STORY_SCENE = "【劇情場景進行中】"
@@ -114,6 +115,9 @@ MARKER_SUBJECTIVE_TIME = (
     "主觀時間（話題層事實，與情緒層 idle drift 分離；話題選擇參考用，請勿照字面覆述）："
 )
 MARKER_INTIMACY = "親密場景取向（本輪適用，請內化，不要複述本段）："
+MARKER_REGISTER_RETAIN = "本輪語域增量（撒嬌爭執 / 表演性不滿）："
+MARKER_REGISTER_WARM = "本輪語域增量（高情緒 / 脆弱揭露）："
+MARKER_REGISTER_NEUTRAL = "本輪語域增量（中性 / 低情緒）："
 MARKER_NSFW_BOUNDARY = "在親密場景裡是氣氛的一部分，不是冒犯"
 MARKER_NORMAL_BOUNDARY = "不要因為對方強勢就退讓"
 
@@ -258,12 +262,29 @@ GOLDEN_CASES: tuple[GoldenCase, ...] = (
             "persona_curiosity.present",
             "schedule.present",
             "history_gap.none",
+            "register_mode.standard",
         ),
         markers=(*_MATERIAL_BLOCK_MARKERS, MARKER_TODAY_SCENE, MARKER_SCHEDULE,
                  MARKER_OPERATOR_IDENTITY, MARKER_PERSONA_CURIOSITY,
                  MARKER_BODY_STATE),
         absent_markers=(MARKER_DIGEST, MARKER_STORY_SCENE),
         build_kwargs=lambda: _material_rich(),
+    ),
+    GoldenCase(
+        name="affectionate_conflict_register",
+        summary=(
+            "PF-13: a performed fight swaps the warm/neutral increment for the "
+            "retain rail — the playful mode wins over warmth-earning axes."
+        ),
+        branches=("register_mode.affectionate_conflict",),
+        markers=(MARKER_REGISTER_RETAIN, "不要跳出戲框用第三人稱分析她"),
+        absent_markers=(MARKER_REGISTER_WARM, MARKER_REGISTER_NEUTRAL),
+        build_kwargs=lambda: {
+            **_required(F.rich_character(), latest="我要拉黑你！不要再見你了！"),
+            "now": F.NOW,
+            "today_local": F.TODAY,
+            "turn_register_profile": F.affectionate_conflict_register_profile(),
+        },
     ),
     GoldenCase(
         name="material_digest_hit",

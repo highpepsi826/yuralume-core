@@ -16,6 +16,13 @@ _AXIS_NAMES: tuple[str, ...] = (
     "help_seeking",
 )
 
+RELATIONSHIP_MODES: tuple[str, ...] = (
+    "neutral",
+    "affectionate_conflict",
+    "genuine_conflict",
+)
+DEFAULT_RELATIONSHIP_MODE = "neutral"
+
 
 @dataclass(frozen=True, slots=True)
 class RegisterProfileContext:
@@ -25,6 +32,7 @@ class RegisterProfileContext:
     recent_dialogue_summary: str = ""
     relationship_context: tuple[str, ...] = ()
     content_tolerance: str = "frontier"
+    recent_turns: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +41,8 @@ class RegisterProfile:
     confidence: float = 0.0
     note: str = ""
     vulnerable_disclosure: bool = False
+    relationship_mode: str = DEFAULT_RELATIONSHIP_MODE
+    relationship_mode_confidence: float = 0.0
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def axis(self, name: str, default: float = 0.0) -> float:
@@ -66,6 +76,8 @@ class RegisterProfile:
             confidence=0.0,
             note=reason,
             vulnerable_disclosure=False,
+            relationship_mode=DEFAULT_RELATIONSHIP_MODE,
+            relationship_mode_confidence=0.0,
             metadata={"fallback": True, "reason": reason} if reason else {"fallback": True},
         )
 
@@ -87,6 +99,19 @@ def normalise_axes(raw: object) -> dict[str, float]:
         name: _clamp01(raw.get(name, 0.0))
         for name in _AXIS_NAMES
     }
+
+
+def normalise_relationship_mode(raw: object) -> str:
+    """Return one of :data:`RELATIONSHIP_MODES`; unknown values fall back to neutral."""
+    if not isinstance(raw, str):
+        return DEFAULT_RELATIONSHIP_MODE
+    value = raw.strip().lower()
+    return value if value in RELATIONSHIP_MODES else DEFAULT_RELATIONSHIP_MODE
+
+
+def normalise_relationship_mode_confidence(raw: object) -> float:
+    """Clamp the relationship-mode confidence to the 0.0–1.0 interval."""
+    return _clamp01(raw)
 
 
 def _clamp01(value: object) -> float:

@@ -197,6 +197,7 @@ class TurnAuxLoaders(Protocol):
         recent_dialogue_summary: str,
         relationship_context: tuple[str, ...],
         content_tolerance: str,
+        recent_messages: Sequence[Message] = (),
     ) -> RegisterProfile | None: ...
 
 
@@ -255,6 +256,7 @@ async def load_turn_aux_context(
     self_repetition_hint: str | None,
     embedder: EmbedderPort | None,
     script_mix_decorator: ScriptMixDecorator,
+    register_recent_messages: Sequence[Message] = (),
 ) -> TurnAuxContext:
     """Load one turn's auxiliary prompt context in two parallel waves.
 
@@ -350,6 +352,7 @@ async def load_turn_aux_context(
                 ],
             ),
             content_tolerance=content_tolerance,
+            recent_messages=register_recent_messages,
         ),
     )
 

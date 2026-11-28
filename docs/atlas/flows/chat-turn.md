@@ -58,6 +58,7 @@ symbols:
   - src/kokoro_link/application/services/chat_service.py::run_post_turn_for_record
   - src/kokoro_link/domain/value_objects/ongoing_interaction.py::BoundaryCrossing
   - src/kokoro_link/contracts/post_turn.py::PostTurnProcessorPort
+  - src/kokoro_link/infrastructure/prompt/register_blocks.py::render_turn_register_block
   - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_render_boundary_crossing_section
   - frontend/src/utils/scheduleParticipants.ts::isSharedWithOperator
 ---
@@ -379,6 +380,90 @@ flowchart LR
 - 回合之外：dispatcher 在對話進行中不放行約定。
 - 完整機制、閘門與檔案位置在 [change-map.md](../change-map.md) #6
   「I-19 之後的約定流程」。
+
+### 8. 「離開／拉黑」訊號在 prompt 裡被怎麼對待（查證於 5a12e33，2026-11-29）
+
+一個回合的組裝裡，與「玩家鬧要走」直接相關的段落只有四處，全部偏向**尊重／留白**，
+沒有任何一處要求角色抗拒或挽留：
+
+- **語域基底**（`data/prompts/chat/register_guidance_base.txt`，由
+  `infrastructure/prompt/register_blocks.py::render_turn_register_block` 注入）：
+  「最高原則：若對方有脆弱揭露，先保護安全感與尊重」。
+- **語域增量**：`register_blocks.py` 的 `warmth_earned` 只要
+  `vulnerable_disclosure` 為真、或 `emotional_intensity >= 0.65`、
+  `help_seeking >= 0.65`、`seriousness >= 0.75` 任一成立，就換成
+  `register_guidance_warm.txt`——內容是「先承認對方的感受」。
+  「我要拉黑你」很容易被 `data/prompts/register/profiler.txt`（LLM 剖析器，
+  提示「寧可保守保留 true」）判成脆弱揭露，於是走溫和路線。
+- **當下意圖**（`infrastructure/prompt/sections/state.py` §當下意圖，約 490 行）：
+  這裡印的是 `CharacterState.current_intent` 原文，而它由上一輪的
+  `data/prompts/post_turn/processor.txt` 產生（欄位說明：一句話、第一人稱、
+  玩家可見）。若 post-turn 寫出「…也尊重她需要空間的選擇」，下一輪就會照著執行。
+  意圖是**資料**，不是靜態 prompt，但影響力等同指令。
+- **情緒過載模式**（`sections/state.py` 約 171 行）：授權的樣式包含
+  「直接離開對話／逃跑／掛電話」「只回一個字或一個動作」——被錯誤觸發時，
+  「不再傳訊息」在 prompt 裡是**合法**輸出。
+
+反面：非 NSFW 的互動界線（`sections/state.py` 約 289–294 行）只說
+「越界、粗魯時請冷淡、反問、拒絕繼續」，指向的是拉開距離；
+「在明確的停止訊號之後真的停下來」那句只存在於 NSFW 版本的
+`_NSFW_BOUNDARY_LINE`（約 56 行），本場景不適用。
+`src/kokoro_link/data/prompts/` 全庫搜「尊重」只有語域基底那一行，
+沒有任何一句把「離開／拉黑」定義成撒嬌、測試或需要被挽留的訊號。
+
+結論：這是**全域 prompt 的取向缺口**（所有角色都一樣），不是某個角色卡設定造成的；
+每輪的 `current_intent` 與語域剖面是放大器。
+
+**記憶側（同一份診斷包）**：post-turn 每回合各寫一筆記憶，內容由
+`data/prompts/post_turn/processor.txt` 依「本輪使用者訊息＋本輪角色回覆」摘要，
+`created_at` 是寫入時間（`_payload_to_item` 不傳時間，`MemoryItem.create` 用 now），
+**不存來源訊息 id**。因此相鄰兩回合若立場相反，記憶只會留下其中一筆，
+讀者無從判斷它對應哪一句。2026-11-28 那一段就是如此：14:34 說「自己滾回來喔，
+我不會去撿」，14:36 說「我會忍不住想去撈人」，而被引用的記憶逐字對應 14:36。
+記憶沒有記錯，是角色跨回合漂移。另外 `AutoConsolidationTrigger`
+（`application/services/auto_consolidation_trigger.py`，門檻 200 筆、
+冷卻 6 小時）會在回合後改寫既有記憶內容，這是第二個「記憶與原句不同」的來源。
+
+**兩個時鐘（同一份診斷包，14:34 UTC）**：一個回合的語氣其實由兩個不同時鐘的訊號
+決定，而它們從不互相校正。
+
+- **慢變**：`affection` / `trust` / `fatigue` / `energy` / `emotion` 只在 post-turn
+  依 `affection_delta` 等更新，有上限（好感 100 即頂），整場衝突可能只掉 5 點。
+- **快變**：`RegisterProfile` 每輪重算，但 `register/profiler.txt` 以「最新使用者
+  訊息」為主；14:34 的最新訊息是「（桃子已滾走回不到信息）」這種敘事旁白，
+  剖面因此讀成情緒強度 0.20、幽默容許 0.80。
+
+`sections/state.py::_render_state_behavior_block` 只用絕對門檻
+（`infrastructure/prompt/state_tone.py`），**看不到本輪語域剖面**，
+於是「好感 100」永遠被翻譯成「可以主動撒嬌、分享、開玩笑」。
+`PromptSectionContext`（`sections/context.py`）本身也沒有剖面欄位。
+這是 PF-12。
+
+**表演性的不滿 vs 真實受傷**（查證於 5a12e33 後的工作區，2026-11-29）：PF-13 已接線。
+`RegisterProfile.relationship_mode`（`neutral` / `affectionate_conflict` /
+`genuine_conflict`）由 `register/profiler.txt` 每輪判定；剖析器的輸入現在包含
+**原始**近期對話：`chat_service.py::_send_message_turn` 與工具回合把
+`_load_unified_recent_messages` 已載入的清單（不含本輪新訊息）經
+`chat_turn_aux.load_turn_aux_context(register_recent_messages=...)` 傳進
+`ChatService._load_register_profile`，由 `_register_recent_turns` 只保留
+`user` / `assistant`、取最後 10 則，寫入 `RegisterProfileContext.recent_turns`。
+像「（桃子已滾走回不到信息）」這種本身沒有情緒訊號的旁白，因此能靠前幾輪的
+語氣被判成 `affectionate_conflict`，而不是被 LLM 摘要洗掉。
+
+`infrastructure/prompt/register_blocks.py::render_turn_register_block` 依模式選模板：
+`relationship_mode == "affectionate_conflict"` 且
+`relationship_mode_confidence >= AFFECTIONATE_CONFLICT_MIN_CONFIDENCE`（0.5）時，
+用 `chat/register_guidance_retain.txt` 取代 warm／neutral 增量，**不輸出**
+warm 那組「先承認對方的感受」的行；其餘情況（`profile is None`、`neutral`、
+`genuine_conflict`、信心不足 0.5）與接線前 byte-identical。retain 模板要求
+「用表演接住表演」、不准說教／心理諮商化／用第三人稱分析，且不能靠沉默結束。
+`chat/instructions_footer.txt` 也追加了同向的兩條紀律：「不准跳出戲框」與
+「尊重脆弱 ≠ 尊重分手訊號」。
+
+另外三處 `RegisterProfileContext(` 建構點（`character_encounter_service.py`、
+`feed_composer_service.py`、`proactive_dispatcher.py`）仍帶預設空
+`recent_turns`，行為不變。`sections/state.py` 的狀態段仍不看本輪剖面（PF-12），
+所以語域模板之外，「好感 100」那條慢變翻譯不會跟著模式改變。
 
 ### 已知缺口
 
