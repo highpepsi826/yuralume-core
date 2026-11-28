@@ -3,6 +3,24 @@
 Entries are newest first. Work dated before 2026-09-01 is archived in
 `docs/archive/PROGRESS_LOG_ARCHIVE_PRE_2026-09.md`.
 
+### 2026-11-29 - Conflict mode stops licensing tone, overload stops leaving (PF-14 §13.1, §13.3) (by Claude)
+
+- Status: source complete; checks green.
+- Type: local behavior change (prompt text only, no logic branch added).
+- In a conflict turn the state block now prints all four axes as bare
+  numbers under 「慢變的長期底色；本輪語氣以上方語域為準」, so no absolute
+  threshold (notably 精力 「語氣可以活潑、主動開話題」) can contradict the
+  register block. Non-conflict and NSFW paths are byte-identical.
+- The emotional-overload rail no longer authorises 「直接離開對話／逃跑／掛電話」
+  — that reads as "I won't message again" in a messaging interface — and
+  lists message-shaped equivalents instead (shorter messages, one-character
+  replies, broken or trailing-off sentences, delayed replies).
+- Tests: `test_prompt_builder_state_behavior.py` 25 passed, `prompt_golden`
+  101 passed, broad `-k "prompt or state or register"` 1148 passed with the
+  same 5 pre-existing failures. 24 golden snapshots changed: one line each
+  for the overload bullet, plus the state block in the two conflict cases.
+- No migration, no data change.
+
 ### 2026-11-29 - State block reads the turn's conflict mode (PF-12) (by Claude)
 
 - Status: deployed and verified. Commit `749a58d`; image

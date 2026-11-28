@@ -314,7 +314,9 @@ golden 97 passed、`atlas_check` 0 error。**已於 2026-11-29 部署**
    抓不到「衝突中過度溫柔或直接退場」。
 
 **設計稿：** `AFFECTIONATE_CONFLICT_REGISTER_REFERENCE.md` §13（含實作順序與
-非目標）。**狀態：** 設計完成，等待 owner 確認。
+非目標）。**狀態：** §13.1（狀態段四行在衝突模式下改為裸數字）與 §13.3
+（情緒過載樣式改為訊息介面版）source 與測試完成，未 commit／未部署；
+§13.2（三處剖析器近期對話）與 §13.4（Novelty gate）未動。
 
 ---
 

@@ -18,6 +18,7 @@ from kokoro_link.domain.entities.conversation import Conversation
 from kokoro_link.domain.value_objects.character_state import CharacterState
 from kokoro_link.infrastructure.prompt.default import DefaultPromptContextBuilder
 from kokoro_link.infrastructure.prompt.sections.state import (
+    _render_emotional_overload_block,
     _render_state_behavior_block,
 )
 
@@ -277,4 +278,93 @@ def test_builder_passes_the_turn_profile_into_the_state_section() -> None:
     )
     assert _CONFLICT_TENSION in prompt
     assert _PLAYFUL_AFFECTION not in prompt
+
+
+# --- PF-14 §13.1: all four state rows go bare in a conflict turn --------
+
+_CONFLICT_STATE_HEADER = (
+    "狀態對照（慢變的長期底色；本輪語氣以上方語域為準，"
+    "不要把這些數字複述出來）："
+)
+_CURRENT_STATE_HEADER = (
+    "狀態對照（請依此調整回覆語氣與互動界線，不要把這些文字複述出來）："
+)
+
+
+@pytest.mark.parametrize("mode", ["affectionate_conflict", "genuine_conflict"])
+def test_conflict_mode_prints_all_four_state_rows_as_bare_numbers(mode: str) -> None:
+    """§13.1: with a conflict register, every axis is a number with no tone
+    phrase, so none of the four lines can contradict the tension line."""
+    rows = _render_state_behavior_block(
+        state=CharacterState(
+            emotion="hurt", affection=100, fatigue=31, trust=71, energy=48,
+        ),
+        boundaries=[],
+        turn_profile=_turn_profile(mode),
+    )
+    assert rows[0] == _CONFLICT_STATE_HEADER
+    assert rows[1:5] == [
+        "- 好感度 100/100",
+        "- 信任度 71/100",
+        "- 疲勞度 31/100",
+        "- 精力 48/100",
+    ]
+    text = "\n".join(rows)
+    assert _CONFLICT_TENSION in text
+    # No state_tone.py quote leaks into a conflict turn.
+    for phrase in (
+        "非常親近，可以主動撒嬌、分享、開玩笑",
+        "有一定信任，能坦率交流，但私密話題仍會挑對象",
+        "狀態輕鬆，不需表現疲態",
+        "普通，平穩回應即可",
+    ):
+        assert phrase not in text
+
+
+@pytest.mark.parametrize("mode", [None, "neutral", "unrecognised_mode"])
+def test_non_conflict_state_block_stays_byte_identical(mode: str | None) -> None:
+    """§13.1: ``None``, ``neutral`` and unknown modes keep the exact rows."""
+    turn_profile = None if mode is None else _turn_profile(mode)
+    rows = _render_state_behavior_block(
+        state=CharacterState(
+            emotion="neutral", affection=100, fatigue=31, trust=71, energy=48,
+        ),
+        boundaries=[],
+        turn_profile=turn_profile,
+    )
+    assert rows == [
+        _CURRENT_STATE_HEADER,
+        "- 好感度 100/100：非常親近，可以主動撒嬌、分享、開玩笑",
+        "- 信任度 71/100：有一定信任，能坦率交流，但私密話題仍會挑對象",
+        "- 疲勞度 31/100：狀態輕鬆，不需表現疲態",
+        "- 精力 48/100：普通，平穩回應即可",
+        _NORMAL_BOUNDARY_WITHOUT_BOUNDARIES,
+    ]
+
+
+# --- PF-14 §13.3: overload styles fit a message interface ---------------
+
+
+def test_emotional_overload_no_longer_authorises_leaving_the_chat() -> None:
+    """§13.3: chat is a message surface, so "walk away / hang up" is not a
+    usable breakdown style — it would mean "I stop sending messages"."""
+    text = "\n".join(_render_emotional_overload_block(
+        personality=["溫吞"],
+        state=_state(affection=50, trust=50),
+    ))
+    for retired in (
+        "直接離開對話", "逃跑", "掛電話", "轉身離開",
+        "把手機扔在桌上走掉",
+    ):
+        assert retired not in text
+    # Replacement: breakdown expressed inside the message interface.
+    assert "訊息突然變短" in text
+    assert "只回一個字或一個音" in text
+    assert "句子破碎或寫一半停住" in text
+    assert "明顯延遲才回" in text
+    # The other licensed styles survive.
+    assert "語無倫次" in text
+    assert "長串省略號或沉默" in text
+    assert "哽咽" in text
+    assert "只回一個字、一個音、或一個動作描寫" in text
 

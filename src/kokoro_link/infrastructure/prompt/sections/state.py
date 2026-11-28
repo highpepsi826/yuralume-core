@@ -165,7 +165,7 @@ def _render_emotional_overload_block(
     (cold / question / refuse) — no matter how brutal the trigger, it
     produces coherent sad prose instead of genuine breakdown. This
     section gives the model a licensed set of disorderly formats
-    (broken sentences, long ellipses, action narration, walking away,
+    (broken sentences, long ellipses, action narration, delayed replies,
     crying) gated by severity × personality, plus an explicit
     "don't stay there every turn" exit clause to avoid melodrama.
 
@@ -191,7 +191,7 @@ def _render_emotional_overload_block(
         "  • 語無倫次、句子破碎或寫一半斷掉（例：「我……不，我不知道……你為什麼要……」）；",
         "  • 長串省略號或沉默（例：「……」、「…………」）；",
         "  • 哽咽、哭泣、說不出完整的話（可用 *哽咽*、*泛淚* 等動作旁白）；",
-        "  • 直接離開對話 / 逃跑 / 掛電話（例：*轉身離開*、*把手機扔在桌上走掉*）；",
+        "  • 訊息突然變短、只回一個字或一個音、句子破碎或寫一半停住、明顯延遲才回；",
         "  • 只回一個字、一個音、或一個動作描寫。",
         "- 收斂與退出：情緒過載是**單次爆發**，不是常態。"
         "若近期對話顯示上一輪或前兩輪已經出現過載，這一輪請開始漸漸平復"
@@ -274,11 +274,11 @@ def _render_state_behavior_block(
     negative responses legitimate instead of defaulting to warmth.
 
     ``turn_profile`` is this turn's fast signal. In a conflict mode
-    (``affectionate_conflict`` / ``genuine_conflict``) the slow affection
-    number is still disclosed, but it no longer licenses joking: the
-    affection line loses its playful wording and the block gains the
-    tension line. ``None`` and every non-conflict mode render exactly as
-    before (PF-12).
+    (``affectionate_conflict`` / ``genuine_conflict``) the slow numbers
+    are still disclosed, but only as bare values: no tone phrase on any
+    axis licenses a register that would contradict the register block,
+    and the block gains the tension line (PF-14 §13.1). ``None`` and
+    every non-conflict mode render exactly as before (PF-12).
 
     In NSFW mode the 互動界線 line switches variant: 強勢 and 粗魯語氣 are
     genre-register inside an intimate scene, not boundary crossings, and
@@ -303,21 +303,26 @@ def _render_state_behavior_block(
         and turn_profile.relationship_mode in _CONFLICT_RELATIONSHIP_MODES
     )
     if conflict_turn:
-        affection_line = (
-            f"- 好感度 {state.affection}/100："
-            "關係的長期底色仍在，但本輪語氣另依上方語域調整"
-        )
+        # A conflict register overrides every absolute tone threshold for
+        # this turn: the slow numbers stay disclosed as reference, but no
+        # axis licenses a tone that would contradict the register block
+        # (PF-14 §13.1).
+        lines: list[str] = [
+            "狀態對照（慢變的長期底色；本輪語氣以上方語域為準，"
+            "不要把這些數字複述出來）：",
+            f"- 好感度 {state.affection}/100",
+            f"- 信任度 {state.trust}/100",
+            f"- 疲勞度 {state.fatigue}/100",
+            f"- 精力 {state.energy}/100",
+        ]
     else:
-        affection_line = (
-            f"- 好感度 {state.affection}/100：{_affection_tone(state.affection)}"
-        )
-    lines: list[str] = [
-        "狀態對照（請依此調整回覆語氣與互動界線，不要把這些文字複述出來）：",
-        affection_line,
-        f"- 信任度 {state.trust}/100：{_trust_tone(state.trust)}",
-        f"- 疲勞度 {state.fatigue}/100：{_fatigue_tone(state.fatigue)}",
-        f"- 精力 {state.energy}/100：{_energy_tone(state.energy)}",
-    ]
+        lines = [
+            "狀態對照（請依此調整回覆語氣與互動界線，不要把這些文字複述出來）：",
+            f"- 好感度 {state.affection}/100：{_affection_tone(state.affection)}",
+            f"- 信任度 {state.trust}/100：{_trust_tone(state.trust)}",
+            f"- 疲勞度 {state.fatigue}/100：{_fatigue_tone(state.fatigue)}",
+            f"- 精力 {state.energy}/100：{_energy_tone(state.energy)}",
+        ]
     if conflict_turn:
         lines.append(_CONFLICT_STATE_TENSION_LINE)
     if boundaries:
