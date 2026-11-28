@@ -293,9 +293,28 @@ frontend 目錄下另一個測試設定，需確認是否仍存在並納入常�
 `chat/register_guidance_retain.txt`；`instructions_footer.txt` 追加
 「不准跳出戲框」與「尊重脆弱 ≠ 尊重分手訊號」；prompt golden 新增
 `affectionate_conflict_register` case 並重生。目標測試 62 passed、
-golden 97 passed、`atlas_check` 0 error。**未 commit／未部署**，待主 session
-審查。PF-12 的「狀態段接本輪剖面」已於同日併入同一設計稿 §12 並完成
-source（見 PF-12 進度）；兩者一起待審查與發布。
+golden 97 passed、`atlas_check` 0 error。**已於 2026-11-29 部署**
+（commit `bdff13b`、image `sha256:b42c02ba…`），PF-12 同日以 `749a58d` 部署
+（image `sha256:a9ebd494…`）。
+
+---
+
+### PF-14 — 語域訊號沒有傳到所有該讀它的地方（PF-13 的四個後續）
+
+2026-11-29 掃描後確認，同一類缺陷還有四處，依風險由低到高：
+
+1. **狀態段其餘三行未降級。** §12 只改了「好感度」；「精力 93/100：語氣可以
+   活潑、主動開話題」在衝突模式下仍會授權，與新加的張力提示互相打架。
+2. **三處剖析器沒有近期對話。** `proactive_dispatcher.py:1602`、
+   `feed_composer_service.py:1300`、`character_encounter_service.py:1031`
+   仍只帶最新一則＋摘要；主動訊息最痛——冷戰中角色可能照樣輕鬆開口。
+3. **情緒過載仍授權「直接離開對話／逃跑／掛電話」**（`sections/state.py`），
+   在訊息介面等於「我不再傳了」。
+4. **Novelty gate 看不到 `relationship_mode`**，`register_mismatch`
+   抓不到「衝突中過度溫柔或直接退場」。
+
+**設計稿：** `AFFECTIONATE_CONFLICT_REGISTER_REFERENCE.md` §13（含實作順序與
+非目標）。**狀態：** 設計完成，等待 owner 確認。
 
 ---
 
