@@ -3,6 +3,22 @@
 Entries are newest first. Work dated before 2026-09-01 is archived in
 `docs/archive/PROGRESS_LOG_ARCHIVE_PRE_2026-09.md`.
 
+### 2026-11-29 - The reply gate sees the relationship mode (PF-14 §13.4) (by Claude)
+
+- Status: deployed and verified. Commit `77fc83b`; image
+  `sha256:0aca74d1…477e97`; Coolify service `yuralume` re-pinned for app /
+  coordinator / worker / connector. Postgres and storage pins unchanged.
+- Type: local behavior change (quality gate only; generation untouched).
+- `_render_register_profile` now prints `relationship_mode` with its
+  confidence, and `novelty_gate/gate.txt` treats an over-warm, lecturing or
+  conceding reply as `register_mismatch` when the mode is
+  `affectionate_conflict` or `genuine_conflict`. `profile is None` renders
+  exactly as before.
+- Verification: all six services `running:healthy`;
+  `GET https://yuralume.tototoproject.com/health` returned `status=ok` on three
+  consecutive polls plus an independent 200.
+- This closes PF-14 (§13.1, §13.3, §13.2, §13.4 all shipped).
+
 ### 2026-11-29 - The proactive profiler gets the raw transcript (PF-14 §13.2) (by Claude)
 
 - Status: deployed and verified. Commit `123cd98`; image
