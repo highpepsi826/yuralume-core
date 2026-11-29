@@ -1604,3 +1604,13 @@ database rows.
   `yuralume-20261129T074416960866Z.dump`（273,258,283 bytes，SHA256
   `12906024...`，retained 7）；manifest 與 `pg_restore --list` 驗證通過；
   `wait_for_container` 對運行中與缺失容器都測過。
+
+## 2026-11-29 — PF-16 收緊聯絡欠帳門檻 (by Claude)
+
+- Owner 定案：24 小時沉默已是玩家考慮棄遊的極限，門檻改為
+  gentle 24h／standard 12h／intense 6h（原 36／24／12）。
+- 新增 `effective_threshold_hours(character)`：以上述門檻與玩家的
+  `proactive_max_silence_hours` 取較大值，讓「最長沉默」承諾優先。
+- §6 的「一天最多一次」改由追求強度門檻與每日上限共同決定。
+- 檢查：`test_proactive_contact_debt` 等四檔 87 passed；`atlas_check` 0 error；
+  `fork_delta_check` OK。無 migration。

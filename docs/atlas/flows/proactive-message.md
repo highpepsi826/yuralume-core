@@ -113,7 +113,8 @@ hosted overlay 不需要新增同步的佔位。
   浮現，不額外塞鬧鐘（額外鬧鐘會每次繞過冷卻）。`safety` 且無動機時不建立。
 - **聯絡欠帳**：`proactive_contact_debt.evaluate_contact_debt` 以
   剩餘額度、安靜時段、玩家是否已互動、最後一次**實際送出**（沒有則用角色
-  `created_at`）與追求強度門檻（gentle 36h／standard 24h／intense 12h）
+  `created_at`）與追求強度門檻（gentle 24h／standard 12h／intense 6h，
+  以玩家設定的最長沉默為下限）
   計算。欠帳到期且判斷層的 `hold_reason != "safety"` 時，dispatcher 越過
   skip 進入 decider，並在 prompt 尾端加一段低壓指令；decider 仍可選擇不說。
 - **追求強度**：角色欄位 `proactive_pursuit_strength`（`auto` 時由既有的

@@ -87,9 +87,9 @@ def test_unknown_values_collapse_to_auto_then_standard() -> None:
 
 
 def test_thresholds_are_the_descent_speed_of_each_strength() -> None:
-    assert debt_threshold_hours("gentle") == 36.0
-    assert debt_threshold_hours("standard") == 24.0
-    assert debt_threshold_hours("intense") == 12.0
+    assert debt_threshold_hours("gentle") == 24.0
+    assert debt_threshold_hours("standard") == 12.0
+    assert debt_threshold_hours("intense") == 6.0
     assert set(DEBT_THRESHOLD_HOURS) == {"gentle", "standard", "intense"}
 
 
@@ -110,26 +110,51 @@ def test_no_debt_when_the_daily_quota_is_spent() -> None:
 
 def test_debt_becomes_due_at_the_standard_threshold() -> None:
     just_before = _evaluate(
-        _character(), last_contact_at=_NOW - timedelta(hours=23),
+        _character(), last_contact_at=_NOW - timedelta(hours=11),
     )
     at_the_line = _evaluate(
-        _character(), last_contact_at=_NOW - timedelta(hours=24),
+        _character(), last_contact_at=_NOW - timedelta(hours=12),
     )
     assert just_before.due is False
     assert at_the_line.due is True
-    assert at_the_line.hours_since_last_contact == 24.0
+    assert at_the_line.hours_since_last_contact == 12.0
 
 
 def test_gentle_tolerates_longer_silence() -> None:
     gentle = _character(proactive_pursuit_strength="gentle")
-    assert _evaluate(gentle, last_contact_at=_NOW - timedelta(hours=30)).due is False
-    assert _evaluate(gentle, last_contact_at=_NOW - timedelta(hours=36)).due is True
+    assert _evaluate(gentle, last_contact_at=_NOW - timedelta(hours=18)).due is False
+    assert _evaluate(gentle, last_contact_at=_NOW - timedelta(hours=24)).due is True
 
 
 def test_intense_reaches_out_sooner() -> None:
     intense = _character(proactive_pursuit_strength="intense")
-    assert _evaluate(intense, last_contact_at=_NOW - timedelta(hours=11)).due is False
-    assert _evaluate(intense, last_contact_at=_NOW - timedelta(hours=12)).due is True
+    assert _evaluate(intense, last_contact_at=_NOW - timedelta(hours=5)).due is False
+    assert _evaluate(intense, last_contact_at=_NOW - timedelta(hours=6)).due is True
+
+
+def test_max_silence_floors_a_shorter_pursuit_threshold() -> None:
+    """The player's maximum silence is a promise; ``intense`` must not
+    break it by reaching out earlier."""
+    promised = _character(
+        proactive_pursuit_strength="intense",
+        proactive_max_silence_hours=12,
+    )
+    assert _evaluate(
+        promised, last_contact_at=_NOW - timedelta(hours=8),
+    ).due is False
+    assert _evaluate(
+        promised, last_contact_at=_NOW - timedelta(hours=12),
+    ).due is True
+
+
+def test_a_long_max_silence_also_stretches_a_short_tier() -> None:
+    patient = _character(
+        proactive_pursuit_strength="gentle",
+        proactive_max_silence_hours=48,
+    )
+    debt = _evaluate(patient, last_contact_at=_NOW - timedelta(hours=30))
+    assert debt.threshold_hours == 48.0
+    assert debt.due is False
 
 
 def test_never_sent_anchors_on_the_character_creation_instant() -> None:

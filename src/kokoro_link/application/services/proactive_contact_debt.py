@@ -33,13 +33,16 @@ from datetime import datetime
 from kokoro_link.domain.entities.character import Character
 
 #: Hours since the last actual send before the debt is due, by resolved
-#: pursuit strength. These are "how long the character is willing to stay
+#: pursuit strength. Owner decision 2026-11-29: a full day of silence is
+#: already the point where a player considers leaving, so ``standard``
+#: reaches out at 12h rather than 24h, and every tier moved down by the
+#: same factor. These are "how long the character is willing to stay
 #: quiet on its own", not a legal limit: the decider still writes the
 #: message, and the safety red lines still veto.
 DEBT_THRESHOLD_HOURS: dict[str, float] = {
-    "gentle": 36.0,
-    "standard": 24.0,
-    "intense": 12.0,
+    "gentle": 24.0,
+    "standard": 12.0,
+    "intense": 6.0,
 }
 
 _PURSUIT_VALUES = frozenset({"auto", "gentle", "standard", "intense"})
@@ -91,6 +94,22 @@ def debt_threshold_hours(strength: str) -> float:
     )
 
 
+def effective_threshold_hours(character: Character) -> float:
+    """The debt threshold, floored by the player's maximum silence.
+
+    Owner decision 2026-11-29: the player's ``proactive_max_silence_hours``
+    is a promise that the character may stay quiet that long. A shorter
+    pursuit threshold must not turn it into a broken promise, so the
+    larger of the two wins — ``intense`` (6h) with a 12h maximum silence
+    still waits 12h.
+    """
+    strength = resolve_pursuit_strength(character)
+    max_silence = float(
+        getattr(character, "proactive_max_silence_hours", 6) or 6,
+    )
+    return max(debt_threshold_hours(strength), max_silence)
+
+
 def evaluate_contact_debt(
     *,
     character: Character,
@@ -112,7 +131,7 @@ def evaluate_contact_debt(
     governs instead, so ``player_has_spoken=False`` is never a debt.
     """
     strength = resolve_pursuit_strength(character)
-    threshold = debt_threshold_hours(strength)
+    threshold = effective_threshold_hours(character)
     remaining = max(0, character.proactive_daily_limit - sent_today)
     if not player_has_spoken or in_quiet_hours or remaining <= 0:
         return ContactDebt(

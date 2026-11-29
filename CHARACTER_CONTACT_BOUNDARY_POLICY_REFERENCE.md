@@ -134,11 +134,16 @@ prompt 新增條文（草案）：
 |---|---|
 | 第一次氣話 | 哄、留人、加碼、耍賴（依性格） |
 | 同一次互動內反覆 | 更用力，但不連發；換角度而不是重複同一句 |
-| 跨日、對方完全沒回 | 一則低壓試探（關心、道歉、分享生活），一天最多一次 |
-| 連續多日冷淡 | 頻率降到每 24–48 小時一次，仍不放棄 |
+| 對方完全沒回、超過追求強度門檻 | 一則低壓試探（關心、道歉、分享生活） |
+| 連續多日冷淡 | 仍依同一個門檻節奏靠近，不放棄 |
 | 玩家關掉開關 | 完全不主動 |
 
-現有的每日上限、冷卻、安靜時段**全部不動**——它們防的是騷擾，不是防靠近。
+門檻（owner 2026-11-29 定案）：**gentle 24h／standard 12h／intense 6h**，
+並以玩家的「最長沉默」為下限（`max(門檻, max_silence)`）。24 小時的沉默
+已經是玩家考慮棄遊的極限，所以一般強度在 12 小時就該低壓靠近，而不是等
+滿一天。原本「一天最多一次」的上限改由追求強度門檻與每日上限共同決定。
+
+每日上限、冷卻、安靜時段**全部不動**——它們防的是騷擾，不是防靠近。
 
 ## 7. 風險與覆蓋
 
@@ -348,7 +353,9 @@ intense、其餘 standard），玩家可在角色設定明確覆寫。
 
 - `resolve_pursuit_strength(character)`：明確值優先，`auto` 依
   `operator_pace_preference` 推導。
-- `debt_threshold_hours(strength)`：gentle 36、standard 24、intense 12。
+- `debt_threshold_hours(strength)`：gentle 24、standard 12、intense 6。
+- `effective_threshold_hours(character)`：`max(門檻, proactive_max_silence_hours)`。
+  玩家的最長沉默是承諾，較短的追求門檻不能提前打破它。
 - `evaluate_contact_debt(...)`：以下全部成立才 `due`：
   1. 玩家已開始互動（pre-message 窗由既有 budget 管，不套欠帳）。
   2. `sent_today < proactive_daily_limit`（還有今日額度）。
