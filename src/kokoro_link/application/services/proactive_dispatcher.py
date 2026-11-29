@@ -3032,6 +3032,12 @@ class ProactiveDispatcher:
         )
         if not messages:
             return _NO_RECENT_DIALOGUE
+        # PF-17 — one composed push fans out to every sink, so the merged
+        # cross-source timeline holds the same outbound line once per
+        # channel. The judge reads that timeline and counts "two identical
+        # apologies" where the player received one, then refuses the next
+        # opener as repetition. Collapse the fan-out copies back to one.
+        messages = _collapse_fanout_duplicates(messages)
         try:
             summary = await self._dialogue_summarizer.summarize(
                 character=character,
@@ -4062,14 +4068,51 @@ def _recent_register_turns(
     return tuple(turns[-_REGISTER_RECENT_TURN_LIMIT:])
 
 
-_BOUNDARY_PHRASES = (
-    "拉黑", "封鎖", "屏蔽", "黑名單",
+_BOUNDARY_PHRASES = (    "拉黑", "封鎖", "屏蔽", "黑名單",
     "不要再聯絡", "別再聯絡", "不要聯絡我", "不要再找我", "別再找我",
     "不想聯絡", "不想再聯絡", "需要空間", "給我空間", "想一個人",
     "分手", "我要走了", "我走了", "再見了",
     "block me", "blocked you", "don't contact", "do not contact",
     "leave me alone", "stop messaging", "stop contacting",
 )
+
+
+def _collapse_fanout_duplicates(
+    messages: list[Message],
+    *,
+    window: timedelta = timedelta(minutes=10),
+) -> list[Message]:
+    """Drop the extra channel copies of one fanned-out outbound line.
+
+    PF-17: a single composed push is delivered to every enabled sink, and
+    each delivery appends its own assistant row to that channel's
+    conversation. ``recent_messages_for_character`` merges the channels,
+    so the same sentence reached the judge twice and read as "two
+    identical apologies in half an hour" — the player had received one.
+
+    Only assistant turns are collapsed: an identical player line twice is
+    real behaviour and must survive. Matching is exact on the stripped
+    content within ``window``, and keeps the earliest copy so the
+    transcript's ordering and time anchors stay the older, true instant.
+    """
+    kept: list[Message] = []
+    seen: list[tuple[str, datetime]] = []
+    for message in messages:
+        role = getattr(message.role, "value", message.role)
+        content = (message.content or "").strip()
+        created = getattr(message, "created_at", None)
+        if role == "assistant" and content and created is not None:
+            stamp = ensure_utc(created)
+            duplicate = any(
+                text == content and abs((stamp - when).total_seconds())
+                <= window.total_seconds()
+                for text, when in seen
+            )
+            if duplicate:
+                continue
+            seen.append((content, stamp))
+        kept.append(message)
+    return kept
 
 
 def _boundary_signal(

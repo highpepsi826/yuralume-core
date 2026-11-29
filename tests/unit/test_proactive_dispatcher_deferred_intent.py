@@ -1076,3 +1076,37 @@ async def test_player_speaking_voids_a_carry_over() -> None:
     assert [row.status for row in repo.snapshot() if row.id == parked.id] == [
         STATUS_CONSUMED,
     ]
+
+
+def test_fanout_copies_collapse_to_one_assistant_line() -> None:
+    """PF-17 — one push fanned out to two channels must reach the judge
+    as one line, not as a repeat the judge then refuses to repeat."""
+    from datetime import datetime, timezone
+
+    from kokoro_link.application.services.proactive_dispatcher import (
+        _collapse_fanout_duplicates,
+    )
+    from kokoro_link.domain.entities.conversation import Message, MessageRole
+
+    base = datetime(2026, 11, 29, 9, 15, tzinfo=timezone.utc)
+    text = "桃桃，對不起。這次我不替自己找理由。"
+
+    def _msg(role, content, minutes):
+        return Message(
+            role=role,
+            content=content,
+            created_at=base + timedelta(minutes=minutes),
+        )
+
+    messages = [
+        _msg(MessageRole.ASSISTANT, text, 0),
+        _msg(MessageRole.ASSISTANT, text, 3),
+        _msg(MessageRole.USER, "嗯", 4),
+        _msg(MessageRole.USER, "嗯", 5),
+    ]
+
+    kept = _collapse_fanout_duplicates(messages)
+
+    assert [m.content for m in kept] == [text, "嗯", "嗯"]
+    # The earliest copy is the one kept, so its time anchor stays true.
+    assert kept[0].created_at == base
