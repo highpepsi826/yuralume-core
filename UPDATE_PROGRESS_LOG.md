@@ -1614,3 +1614,12 @@ database rows.
 - §6 的「一天最多一次」改由追求強度門檻與每日上限共同決定。
 - 檢查：`test_proactive_contact_debt` 等四檔 87 passed；`atlas_check` 0 error；
   `fork_delta_check` OK。無 migration。
+- 部署：source `a57babe`，immutable digest
+  `sha256:91563833f5548d38a4d1e2d9d3fa272218c79f81d4263294fff58d2815c205ac`。
+  部署前 compose 備份於 `C:\Entertainment\yuralume\backups\coolify-compose-pre-a57babe.yml`。
+- 事故與處置：Coolify deploy 把六個容器都停在 `Created`、舊 connector 獨自運行，
+  公網 `/health` 回 503。處置：停掉舊 connector，依序 `docker start`
+  postgresql/storage → app → coordinator/worker/connector；六服務轉 healthy，
+  `/health` 200。**沒有回滾、沒有動資料**。
+- 驗證：version commit `a57babe`、Alembic head `p16c0n7act10063`、四個角色
+  錯誤 0、Telegram 1 enabled／1 lease／0 errors、媒體 200、未授權 401。
