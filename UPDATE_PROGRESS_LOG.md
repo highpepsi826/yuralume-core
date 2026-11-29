@@ -5,7 +5,9 @@ Entries are newest first. Work dated before 2026-09-01 is archived in
 
 ### 2026-11-29 - Editable current intent; review threshold 12h → 6h (PF-15) (by Claude)
 
-- Status: source complete; checks green.
+- Status: deployed and verified. Commit `a1c68a1`; image `sha256:45ef2dde…ebb4`;
+  Coolify re-pinned for app / coordinator / worker / connector; six services
+  `running:healthy`, `/health` ok on three consecutive polls plus independent 200.
 - Admin can now edit a character's 當下意圖 in `CharacterEditPanel.vue`
   (new textarea; i18n keys `characterEdit.state.currentIntent` and
   `currentIntentHint` in all three locales). The form only posts text, so
