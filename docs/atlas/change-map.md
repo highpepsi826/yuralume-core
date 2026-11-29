@@ -174,8 +174,9 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 **層：** `application` + `infrastructure`
 
 （PF-16 於 2026-11-29 更新：新增 `proactive_contact_debt.py`、判斷層
-`hold_reason`／訊號年齡、玩家安靜時段與 carry-over；見
-`flows/proactive-message.md` 的 PF-16 段。）
+`hold_reason`／訊號年齡、玩家安靜時段與 carry-over、關係衝突姿態
+`conflict_response_style`（`register_blocks.py` 的「關係衝突時的行為」）；
+見 `flows/proactive-message.md` 的 PF-16 段。）
 
 **檔案：**
 - `application/services/proactive_dispatcher.py`（90 天內 8 次）
@@ -183,6 +184,7 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 - `infrastructure/proactive/llm_decider.py`
 - `infrastructure/proactive/llm_intention_judge.py`
 - `infrastructure/proactive/heuristic_gate.py`
+- `infrastructure/prompt/register_blocks.py`（衝突姿態）
 - `data/prompts/proactive/intention_judge.txt`、`decider_instructions.txt`
 - `contracts/proactive.py`
 - 相關 feature key：`FEATURE_PROACTIVE_INTENTION`、`FEATURE_PROACTIVE_MESSAGE`

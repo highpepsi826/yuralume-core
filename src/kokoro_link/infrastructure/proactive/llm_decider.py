@@ -65,6 +65,9 @@ from kokoro_link.infrastructure.prompt.proactive_beat_invitation import (
 from kokoro_link.infrastructure.prompt.proactive_streak import (
     render_unanswered_streak_lines,
 )
+from kokoro_link.infrastructure.prompt.register_blocks import (
+    render_conflict_response_line,
+)
 from kokoro_link.infrastructure.prompt.role_boundary import (
     render_role_knowledge_boundary_lines,
 )
@@ -252,6 +255,9 @@ def _build_prompt(context: ProactiveContext) -> str:
     # 該不該主動開口的判斷傾向（但**仍然走 LLM 判斷、不做硬閘**）。
     identity.extend(character.disposition.to_prompt_lines())
     identity.extend(character.personality_type.to_prompt_lines())
+    identity.append(
+        render_conflict_response_line(character.conflict_response_style),
+    )
     sections.append("角色設定：\n" + "\n".join(identity))
 
     sections.append("\n".join(render_role_knowledge_boundary_lines()))

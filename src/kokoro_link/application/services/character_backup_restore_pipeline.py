@@ -59,6 +59,7 @@ from kokoro_link.domain.entities.character import (
     clamp_daily_limit,
     clamp_feed_daily_limit,
     clamp_proactive_max_silence,
+    normalise_conflict_response_style,
     normalise_proactive_pursuit_strength,
 )
 from kokoro_link.domain.entities.pending_follow_up import (
@@ -601,6 +602,12 @@ class CharacterRestorePipeline:
                 kwargs["proactive_pursuit_strength"] = (
                     normalise_proactive_pursuit_strength(
                         kwargs["proactive_pursuit_strength"],
+                    )
+                )
+            if "conflict_response_style" in kwargs:
+                kwargs["conflict_response_style"] = (
+                    normalise_conflict_response_style(
+                        kwargs["conflict_response_style"],
                     )
                 )
 

@@ -1384,6 +1384,32 @@ export const messages = {
       quietHoursSaved: '已儲存安靜時段',
       quietHoursFailed: '安靜時段儲存失敗',
     },
+    conflictResponse: {
+      sectionTitle: '關係衝突時的角色反應',
+      sectionHint: '決定角色在你們真的吵架時，先哄、先強勢，還是先冷靜。',
+      label: '衝突時的姿態',
+      hint: '不論選哪一種，角色都不會消失；最長沉默時間仍是上限。',
+      saveFailed: '衝突姿態設定失敗',
+      saveFailedHint: '請稍後再試',
+      options: {
+        auto: {
+          label: '依角色性格',
+          hint: '讓角色依個性與當下情境自然反應。',
+        },
+        soothe: {
+          label: '先哄',
+          hint: '安撫、接住情緒、先留住人。',
+        },
+        assertive: {
+          label: '強勢',
+          hint: '直接說清楚、不退讓，但不辱罵、不消失。',
+        },
+        cool: {
+          label: '先冷靜',
+          hint: '拉開距離、短句回應，時間到了會自己回來。',
+        },
+      },
+    },
     errors: {
       reloadProvidersFailed: '無法載入 provider 清單',
       reloadModelsFailed: '無法載入模型清單',

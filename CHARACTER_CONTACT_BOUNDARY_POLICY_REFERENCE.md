@@ -282,7 +282,7 @@ owner 原本的順序是「玩家設定 → 安全規則」。實務上兩者幾
 | 每日次數／冷卻 | 已有 | 保持 |
 | 安靜時段 | 系統預設 | 開放玩家設定 |
 | 追求強度（欠帳門檻） | 無 | 開放（依角色性格給預設值） |
-| 關係衝突時的行為（哄／強勢／冷處理） | 寫死在 prompt | 開放為選項，角色卡給預設 |
+| 關係衝突時的行為（哄／強勢／冷處理） | 寫死在 prompt | 已開放 `conflict_response_style`（auto／soothe／assertive／cool）；角色卡可帶預設，聊天與主動兩層都讀 |
 | 額度用完是否待回覆 | 無 | 開放（預設開） |
 | 角色生氣時的最長沉默時間 | 無上限 | 開放，**預設 6 小時**（與現行重審門檻一致）；玩家主動說話即作廢 |
 
@@ -321,7 +321,7 @@ owner 原本的順序是「玩家設定 → 安全規則」。實務上兩者幾
 | 每日次數／冷卻 | 已有玩家三檔節奏 `proactive_rhythm` → `proactive_daily_limit` / `proactive_cooldown_minutes` | 不動 |
 | 安靜時段 | `QuietHoursService` 有使用者覆寫，但**只有夢境排程在用**；主動訊息走 `HeuristicProactiveGate` 寫死的 00:00–07:00 | 把使用者的安靜時段接進主動閘門；玩家 UI 可改 |
 | 追求強度 | 不存在 | 新欄位 `proactive_pursuit_strength` |
-| 衝突時行為 | 寫死在 prompt；`relationship_mode` 是模型推斷 | 本次**不做**（需要同時改聊天回覆層，另開參考） |
+| 衝突時行為 | 寫死在 prompt；`relationship_mode` 是模型推斷 | 已新增 `conflict_response_style`，聊天與主動兩層都讀；角色卡可帶預設 |
 | 額度用完待回覆 | 不存在；額度用完的 tick 不進判斷層 | 新欄位 `proactive_carry_over_enabled` |
 | 最長沉默 | 不存在；6 小時是 `CurrentIntentReconciler._AUTO_REVIEW_MIN_AGE` | 新欄位 `proactive_max_silence_hours`，預設 6 |
 
@@ -431,3 +431,20 @@ prompt 必須明文：產品安全紅線（自傷、醫療危機、未成年、�
 6. 欄位 clamp、create/update 映射、備份 round-trip。
 7. 前端：`vue-tsc`、`vite build`、既有 vitest。
 8. golden 重生並逐條讀 diff。
+
+### 15.11 關係衝突時的行為（§14.4 最後一項）
+
+- 角色欄位 `conflict_response_style`：`auto` / `soothe` / `assertive` /
+  `cool`，預設 `auto`。`auto` **不在程式端用 disposition 推導**——那會違反
+  LLM-first 紅線；它把選擇交給角色性格與當下情境。
+- 角色卡 `CharacterCardProfile.conflict_response_style` 可帶預設，匯入時寫進
+  角色；舊卡沒有這個欄位時落回 `auto`。
+- 聊天 prompt：`render_turn_register_block` 在每個語域分支都加一行
+  「關係衝突時的行為」；`register_guidance_retain.txt` 不再固定要求
+  「追問、加碼」，改由這一行決定姿態；footer 同步改寫。
+- 主動訊息：`ProactiveContext.conflict_response_style` 進入判斷層與組稿層
+  的角色設定提示。
+- 四種姿態都保留同一條紅線：可以受傷、冷處理、強勢，但不能永久退場；
+  最長沉默仍是上限。
+- 玩家 UI：角色設定新增「關係衝突時的角色反應」。
+- Migration `p16c0n7act10063`（新增欄位，待部署）。

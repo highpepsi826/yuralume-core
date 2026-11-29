@@ -520,6 +520,7 @@ class CharacterService:
             proactive_pursuit_strength=payload.proactive_pursuit_strength,
             proactive_max_silence_hours=payload.proactive_max_silence_hours,
             proactive_carry_over_enabled=payload.proactive_carry_over_enabled,
+            conflict_response_style=payload.conflict_response_style,
             feed_daily_limit=payload.feed_daily_limit,
             world_awareness_enabled=world_awareness_enabled,
             world_topics=tuple(payload.world_topics),
@@ -1058,6 +1059,7 @@ class CharacterService:
             proactive_pursuit_strength=payload.proactive_pursuit_strength,
             proactive_max_silence_hours=payload.proactive_max_silence_hours,
             proactive_carry_over_enabled=payload.proactive_carry_over_enabled,
+            conflict_response_style=payload.conflict_response_style,
             feed_daily_limit=payload.feed_daily_limit,
             world_awareness_enabled=payload.world_awareness_enabled,
             world_topics=(

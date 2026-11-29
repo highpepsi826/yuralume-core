@@ -1555,3 +1555,21 @@ database rows.
 - 部署：未部署。新 migration 需先做 PostgreSQL 備份、確認 Coolify 六服務、
   取得 owner 明確同意；之後再更新四個應用角色並做健康／登入／媒體／
   Telegram polling 檢查。
+
+## 2026-11-29 — PF-16 補完 §14.4 關係衝突姿態 (by Claude)
+
+- Source：`local/customizations` 本回合 commit；設計：
+  `CHARACTER_CONTACT_BOUNDARY_POLICY_REFERENCE.md` §14.4／§15.11。
+- 內容：新增角色欄位 `conflict_response_style`（auto／soothe／assertive／
+  cool），角色卡 `CharacterCardProfile` 可帶預設；聊天 prompt 的每個語域
+  分支都帶入「關係衝突時的行為」，挽留模板與 footer 同步改成服從它；
+  主動訊息判斷層與組稿層也讀同一個值。玩家 UI 新增「關係衝突時的角色反應」。
+  新增 migration `p16c0n7act10063`。
+- 檢查：`tests/unit -k "register or prompt or intent or proactive or conflict or
+  character_proactive"` 2589 passed，5 個既有失敗（cold-start ×2、backup
+  registry、feed composer、chat footer language）；24 個 golden 重生且 diff
+  只含預期變更；`vue-tsc`、`vite build`、`vitest`（1 個既有 flaky 單獨重跑
+  通過）；`atlas_check` 0 error；`fork_delta_check` 0 missing anchor；
+  `alembic heads` 只有 `p16c0n7act10063`。
+- 部署：未部署。`p16c0n7act10062` 與 `p16c0n7act10063` 需先做 PostgreSQL
+  備份、確認 Coolify 六服務、取得 owner 明確同意，再更新四個應用角色。

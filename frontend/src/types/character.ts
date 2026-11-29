@@ -130,6 +130,11 @@ export type ProactiveRhythm = 'quiet' | 'balanced' | 'lively'
  * debt threshold explicitly (gentle 36h / standard 24h / intense 12h). */
 export type ProactivePursuitStrength = 'auto' | 'gentle' | 'standard' | 'intense'
 
+/** How the character behaves inside a real relationship conflict.
+ * ``auto`` leaves the choice to the persona; every other value still
+ * forbids permanent withdrawal. */
+export type ConflictResponseStyle = 'auto' | 'soothe' | 'assertive' | 'cool'
+
 export type CharacterPersonalityTypeCode =
   | ''
   | 'INTJ' | 'INTP' | 'ENTJ' | 'ENTP'
@@ -238,6 +243,7 @@ export interface Character {
   proactive_pursuit_strength: ProactivePursuitStrength
   proactive_max_silence_hours: number
   proactive_carry_over_enabled: boolean
+  conflict_response_style: ConflictResponseStyle
   proactive_rhythm: ProactiveRhythm
   feed_daily_limit: number
   world_awareness_enabled: boolean
@@ -327,6 +333,7 @@ export interface CreateCharacterRequest {
   proactive_pursuit_strength?: ProactivePursuitStrength
   proactive_max_silence_hours?: number
   proactive_carry_over_enabled?: boolean
+  conflict_response_style?: ConflictResponseStyle
   feed_daily_limit?: number
   world_awareness_enabled?: boolean
   world_topics?: string[]
@@ -374,6 +381,7 @@ export interface UpdateCharacterRequest {
   proactive_pursuit_strength?: ProactivePursuitStrength | null
   proactive_max_silence_hours?: number | null
   proactive_carry_over_enabled?: boolean | null
+  conflict_response_style?: ConflictResponseStyle | null
   feed_daily_limit?: number | null
   world_awareness_enabled?: boolean | null
   world_topics?: string[] | null

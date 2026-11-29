@@ -153,3 +153,31 @@ def test_default_builder_uses_shared_helpers() -> None:
         default_mod._render_diversity_evidence_block
         is render_diversity_evidence_block
     )
+
+
+def test_conflict_response_style_line_is_rendered_for_every_style() -> None:
+    cases = {
+        "auto": "留著回來的方向",
+        "soothe": "先哄",
+        "assertive": "強勢",
+        "cool": "冷處理",
+    }
+    for style, phrase in cases.items():
+        lines = render_turn_register_block(
+            _profile(), conflict_response_style=style,
+        )
+        assert any(
+            "關係衝突時的行為" in line and phrase in line for line in lines
+        ), style
+
+
+def test_retain_rail_still_defers_to_the_conflict_style() -> None:
+    lines = render_turn_register_block(
+        _mode_profile("affectionate_conflict", 0.9),
+        conflict_response_style="cool",
+    )
+    text = "\n".join(lines)
+    assert "關係衝突時的行為" in text
+    assert "冷處理" in text
+    # The retain rail no longer prescribes one fixed posture.
+    assert "追問、加碼、耍賴、不放人走" not in text

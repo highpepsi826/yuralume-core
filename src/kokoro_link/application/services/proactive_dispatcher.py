@@ -1238,6 +1238,9 @@ class ProactiveDispatcher:
             hours_since_last_contact=hours_since_last_contact,
             pursuit_strength=pursuit_strength,
             max_silence_hours=max_silence_hours,
+            conflict_response_style=getattr(
+                character, "conflict_response_style", "auto",
+            ),
         )
         if self._intention_judge is not None:
             try:

@@ -130,6 +130,11 @@ hosted overlay 不需要新增同步的佔位。
 - **最長沉默**：`CurrentIntentReconciler` 的自我封口到期改用
   `character.proactive_max_silence_hours`（1–168，預設 6）；
   `auto_review_min_age` 只保留為「多久才值得再問一次」的節流，不是沉默上限。
+- **關係衝突姿態**：角色欄位 `conflict_response_style`
+  （`auto` / `soothe` / `assertive` / `cool`）由玩家設定或角色卡預設；
+  判斷層的 `interaction_block` 與組稿層的角色設定都會帶入
+  `render_conflict_response_line` 的一行「關係衝突時的行為」。四種姿態都
+  不能永久退場；它只決定「怎麼靠近」，不決定「能不能」。
 
 ## 相關
 

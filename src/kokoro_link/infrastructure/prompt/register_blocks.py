@@ -26,13 +26,51 @@ def _clip(value: str, limit: int) -> str:
     return text[:limit].rstrip() + "…"
 
 
-def render_turn_register_block(profile: RegisterProfile | None) -> list[str]:
+CONFLICT_RESPONSE_PHRASES: dict[str, str] = {
+    "auto": (
+        "依角色性格與當下情境決定：可以哄、可以強勢、也可以先冷靜，"
+        "但都要留著回來的方向。"
+    ),
+    "soothe": (
+        "先哄、先安撫、先接住對方的情緒；可以低姿態，但不卑微、不消失。"
+    ),
+    "assertive": (
+        "強勢、直接、不退讓，把界線與在意說清楚；可以生氣，但不辱罵、不消失。"
+    ),
+    "cool": (
+        "先拉開距離、用短句冷靜；可以冷處理，但有上限（最長沉默），"
+        "時間到了要自己回來。"
+    ),
+}
+
+
+def render_conflict_response_line(style: object = "auto") -> str:
+    """One fact-layer line for how this character handles a real conflict.
+
+    PF-16 §14.4 — the player chooses the posture (or leaves it to the
+    persona). Every value still carries the same hard edge: the character
+    may be hurt, cold or confrontational, but may not disappear.
+    """
+    cleaned = style.strip().lower() if isinstance(style, str) else "auto"
+    phrase = CONFLICT_RESPONSE_PHRASES.get(
+        cleaned, CONFLICT_RESPONSE_PHRASES["auto"],
+    )
+    return f"- 關係衝突時的行為：{phrase}"
+
+
+def render_turn_register_block(
+    profile: RegisterProfile | None,
+    *,
+    conflict_response_style: str = "auto",
+) -> list[str]:
     loader = get_default_loader()
     base_lines = loader.render_lines("chat/register_guidance_base")
+    style_line = render_conflict_response_line(conflict_response_style)
     if profile is None:
         return [
             *base_lines,
             *loader.render_lines("chat/register_guidance_neutral"),
+            style_line,
             "- 語域剖面：未提供；以中性日常處理。",
         ]
     axes = (
@@ -55,6 +93,7 @@ def render_turn_register_block(profile: RegisterProfile | None) -> list[str]:
         return [
             *base_lines,
             *loader.render_lines("chat/register_guidance_retain"),
+            style_line,
             f"- 語域剖面：{axes}",
             f"- 語域備註：{note}",
         ]
@@ -72,6 +111,7 @@ def render_turn_register_block(profile: RegisterProfile | None) -> list[str]:
     return [
         *base_lines,
         *loader.render_lines(increment_template),
+        style_line,
         f"- 語域剖面：{axes}",
         f"- 語域備註：{note}",
     ]

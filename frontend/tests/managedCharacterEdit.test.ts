@@ -208,6 +208,7 @@ function character(overrides: Partial<Character> = {}): Character {
     proactive_pursuit_strength: 'auto',
     proactive_max_silence_hours: 6,
     proactive_carry_over_enabled: true,
+    conflict_response_style: 'auto',
     proactive_rhythm: 'balanced',
     feed_daily_limit: 3,
     world_awareness_enabled: false,

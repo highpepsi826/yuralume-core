@@ -798,3 +798,24 @@ async def test_upcoming_day_row_disappears_when_every_block_expired() -> None:
 
     assert "共享工作室" not in prompt
     assert _TOMORROW.isoformat() not in prompt
+
+
+@pytest.mark.asyncio
+async def test_prompt_surfaces_conflict_response_style() -> None:
+    """PF-16 §14.4 — the judge sees the posture the player chose, so a
+    conflict-time approach matches the chat layer instead of pulling the
+    other way."""
+    model = _StubModel(
+        '{"should_consume_slot": false, "inner_motive": "", '
+        '"conversation_purpose": "", "expected_reply": "", '
+        '"risk": "", "best_timing": "later", "reason": ""}',
+    )
+    judge = LLMProactiveIntentionJudge(model=model)
+
+    await judge.judge(
+        replace(_context(), conflict_response_style="cool"),
+    )
+
+    prompt = model.captured_prompt or ""
+    assert "關係衝突時的行為" in prompt
+    assert "冷處理" in prompt

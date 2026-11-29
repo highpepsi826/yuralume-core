@@ -554,6 +554,7 @@ class CreateCharacterRequest(BaseModel):
     proactive_pursuit_strength: str = Field(default="auto", pattern="^(auto|gentle|standard|intense)$")
     proactive_max_silence_hours: int = Field(default=6, ge=1, le=168)
     proactive_carry_over_enabled: bool = True
+    conflict_response_style: str = Field(default="auto", pattern="^(auto|soothe|assertive|cool)$")
     feed_daily_limit: int = Field(default=3, ge=0, le=50)
     """Daily cap on autonomous feed-wall posts. ``0`` disables the
     feed for this character entirely (the composer's ``_is_feed_enabled``
@@ -645,6 +646,7 @@ class UpdateCharacterRequest(BaseModel):
     proactive_pursuit_strength: str | None = Field(default=None, pattern="^(auto|gentle|standard|intense)$")
     proactive_max_silence_hours: int | None = Field(default=None, ge=1, le=168)
     proactive_carry_over_enabled: bool | None = None
+    conflict_response_style: str | None = Field(default=None, pattern="^(auto|soothe|assertive|cool)$")
     feed_daily_limit: int | None = Field(default=None, ge=0, le=50)
     world_awareness_enabled: bool | None = None
     world_topics: list[str] | None = None
@@ -719,6 +721,7 @@ class CharacterResponse(BaseModel):
     proactive_pursuit_strength: str
     proactive_max_silence_hours: int
     proactive_carry_over_enabled: bool
+    conflict_response_style: str
     proactive_rhythm: ProactiveRhythm
     feed_daily_limit: int
     world_awareness_enabled: bool
@@ -798,6 +801,7 @@ class CharacterResponse(BaseModel):
             proactive_pursuit_strength=character.proactive_pursuit_strength,
             proactive_max_silence_hours=character.proactive_max_silence_hours,
             proactive_carry_over_enabled=character.proactive_carry_over_enabled,
+            conflict_response_style=character.conflict_response_style,
             proactive_rhythm=proactive_rhythm_from_values(
                 daily_limit=character.proactive_daily_limit,
                 cooldown_minutes=character.proactive_cooldown_minutes,

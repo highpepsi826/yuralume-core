@@ -1385,6 +1385,32 @@ export const messages: MessageSchema = {
       quietHoursSaved: 'Quiet hours saved',
       quietHoursFailed: 'Could not save quiet hours',
     },
+    conflictResponse: {
+      sectionTitle: 'How the character handles a real conflict',
+      sectionHint: 'Decide whether the character soothes, stands firm, or cools off when you actually fight.',
+      label: 'Conflict posture',
+      hint: 'Whichever you choose, the character never disappears; the maximum silence still applies.',
+      saveFailed: 'Could not save the conflict posture',
+      saveFailedHint: 'Please try again later',
+      options: {
+        auto: {
+          label: 'Follow personality',
+          hint: 'Let the persona and the moment decide.',
+        },
+        soothe: {
+          label: 'Soothe first',
+          hint: 'Comfort, hold the feeling, and keep the person close.',
+        },
+        assertive: {
+          label: 'Stand firm',
+          hint: 'Say it directly and do not back down — without insults or disappearing.',
+        },
+        cool: {
+          label: 'Cool off first',
+          hint: 'Pull back and reply briefly; return on their own when the time is up.',
+        },
+      },
+    },
     errors: {
       reloadProvidersFailed: 'Could not load providers',
       reloadModelsFailed: 'Could not load models',

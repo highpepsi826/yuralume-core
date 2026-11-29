@@ -1383,6 +1383,32 @@ export const messages: MessageSchema = {
       quietHoursSaved: '静かな時間を保存しました',
       quietHoursFailed: '静かな時間の保存に失敗しました',
     },
+    conflictResponse: {
+      sectionTitle: '関係がぶつかったときの反応',
+      sectionHint: '本当に喧嘩したとき、まずなだめるか、強く出るか、少し冷やすかを決めます。',
+      label: '衝突したときの姿勢',
+      hint: 'どれを選んでも角色は消えません。最長の沈黙時間が上限です。',
+      saveFailed: '衝突時の姿勢を保存できませんでした',
+      saveFailedHint: 'しばらくしてからもう一度お試しください',
+      options: {
+        auto: {
+          label: '性格にまかせる',
+          hint: '性格とその場の状況に合わせて自然に反応します。',
+        },
+        soothe: {
+          label: 'まずなだめる',
+          hint: '安心させ、気持ちを受け止め、まず関係を保ちます。',
+        },
+        assertive: {
+          label: '強く出る',
+          hint: 'はっきり伝えて譲らない。でも罵倒せず、消えません。',
+        },
+        cool: {
+          label: 'まず冷やす',
+          hint: '距離を取り短く返す。時間が来たら自分から戻ります。',
+        },
+      },
+    },
     errors: {
       reloadProvidersFailed: 'プロバイダー一覧を読み込めませんでした',
       reloadModelsFailed: 'モデル一覧を読み込めませんでした',

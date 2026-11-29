@@ -258,6 +258,11 @@ class ProactiveContext:
     chosen pursuit intensity, or the value derived from its pace
     preference when the field is ``auto``. Decides ``how hard`` to
     approach, never ``whether`` the character may."""
+    conflict_response_style: str = "auto"
+    """How the character handles a real relationship conflict:
+    ``auto`` (persona decides), ``soothe``, ``assertive`` or ``cool``.
+    Every value still forbids permanent withdrawal; the judge and the
+    decider use it as tone guidance, not as a gate."""
     max_silence_hours: int = 6
     """Player-configured upper bound on a self-imposed silence. After
     this long, a spoken block stops being treated as current policy, and

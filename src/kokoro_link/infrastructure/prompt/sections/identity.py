@@ -516,7 +516,12 @@ def _register(ctx: PromptSectionContext) -> list[str]:
 
 
 def _turn_register(ctx: PromptSectionContext) -> list[str]:
-    return _render_turn_register_block(ctx.dialogue.turn_register_profile)
+    return _render_turn_register_block(
+        ctx.dialogue.turn_register_profile,
+        conflict_response_style=(
+            ctx.identity.character.conflict_response_style
+        ),
+    )
 
 
 def _phrase_habit(ctx: PromptSectionContext) -> list[str]:

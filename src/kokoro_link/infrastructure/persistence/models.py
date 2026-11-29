@@ -225,6 +225,9 @@ class CharacterRow(Base):
     proactive_carry_over_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true(),
     )
+    conflict_response_style: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="auto", server_default="auto",
+    )
 
     world_awareness_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False,

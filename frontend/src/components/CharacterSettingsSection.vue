@@ -8,6 +8,7 @@ import ChannelBindingsPanel from './ChannelBindingsPanel.vue'
 import CharacterBackupPanel from './CharacterBackupPanel.vue'
 import CharacterEditPanel from './CharacterEditPanel.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
+import ConflictResponseSetting from './ConflictResponseSetting.vue'
 import IdentityCardSaveFromCharacter from './IdentityCardSaveFromCharacter.vue'
 import InitialRelationshipSettingsEditor from './InitialRelationshipSettingsEditor.vue'
 import PlayerPersonaNoteSetting from './PlayerPersonaNoteSetting.vue'
@@ -124,6 +125,18 @@ defineExpose({
       v-else
       :key="`${character.id}:backup`"
       :character="character"
+    />
+  </CollapsibleSection>
+
+  <CollapsibleSection
+    :title="t('playerSidebar.conflictResponse.sectionTitle')"
+    :hint="t('playerSidebar.conflictResponse.sectionHint')"
+    :default-open="false"
+  >
+    <ConflictResponseSetting
+      :key="`${character.id}:conflict-response`"
+      :character="character"
+      @updated="emit('updated', $event)"
     />
   </CollapsibleSection>
 

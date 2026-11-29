@@ -704,6 +704,9 @@ def _row_to_domain(row: CharacterRow) -> Character:
         proactive_carry_over_enabled=bool(
             getattr(row, "proactive_carry_over_enabled", True)
         ),
+        conflict_response_style=(
+            getattr(row, "conflict_response_style", "auto") or "auto"
+        ),
         world_awareness_enabled=row.world_awareness_enabled,
         world_topics=tuple(json.loads(row.world_topics or "[]")),
         subscribed_categories=tuple(
@@ -800,6 +803,7 @@ def _domain_to_row(
     row.proactive_pursuit_strength = character.proactive_pursuit_strength
     row.proactive_max_silence_hours = character.proactive_max_silence_hours
     row.proactive_carry_over_enabled = character.proactive_carry_over_enabled
+    row.conflict_response_style = character.conflict_response_style
     row.world_awareness_enabled = character.world_awareness_enabled
     row.world_topics = json.dumps(list(character.world_topics), ensure_ascii=False)
     row.subscribed_categories = json.dumps(

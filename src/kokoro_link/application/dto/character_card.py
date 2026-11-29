@@ -93,6 +93,10 @@ class CharacterCardProfile(BaseModel):
     proactive_enabled: bool = True
     proactive_daily_limit: int = Field(default=3, ge=0, le=50)
     proactive_cooldown_minutes: int = Field(default=30, ge=1, le=24 * 60)
+    conflict_response_style: str = "auto"
+    """Portable default for how the character handles a relationship
+    conflict (PF-16 §14.4). ``auto`` lets the persona decide; the player
+    can override it on import."""
     accepts_web_proactive: bool = True
     feed_daily_limit: int = Field(default=3, ge=0, le=50)
     allowed_tools: list[str] = Field(
@@ -155,6 +159,7 @@ class CharacterCardProfile(BaseModel):
             proactive_enabled=character.proactive_enabled,
             proactive_daily_limit=character.proactive_daily_limit,
             proactive_cooldown_minutes=character.proactive_cooldown_minutes,
+            conflict_response_style=character.conflict_response_style,
             accepts_web_proactive=character.accepts_web_proactive,
             feed_daily_limit=character.feed_daily_limit,
             allowed_tools=list(character.allowed_tools),
@@ -210,6 +215,7 @@ class CharacterCardProfile(BaseModel):
             proactive_enabled=self.proactive_enabled,
             proactive_daily_limit=self.proactive_daily_limit,
             proactive_cooldown_minutes=self.proactive_cooldown_minutes,
+            conflict_response_style=self.conflict_response_style,
             feed_daily_limit=self.feed_daily_limit,
             world_awareness_enabled=self.world_awareness_enabled,
             world_topics=list(self.world_topics),

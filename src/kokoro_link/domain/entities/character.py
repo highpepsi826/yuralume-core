@@ -141,6 +141,9 @@ _DEFAULT_PROACTIVE_DAILY_LIMIT = 3
 _DEFAULT_PROACTIVE_COOLDOWN_MINUTES = 30
 _DEFAULT_PROACTIVE_MAX_SILENCE_HOURS = 6
 _PURSUIT_STRENGTH_VALUES = frozenset({"auto", "gentle", "standard", "intense"})
+_CONFLICT_RESPONSE_STYLES = frozenset({
+    "auto", "soothe", "assertive", "cool",
+})
 _DEFAULT_FEED_DAILY_LIMIT = 3
 
 # Sentinel used by ``Character.update`` to tell "caller did not pass
@@ -280,6 +283,15 @@ class Character:
     write instead of dropping it (PF-16 §14.3). The carried motive is
     released in the next suitable window, void if the player speaks
     first."""
+    conflict_response_style: str = "auto"
+    """How this character behaves inside a relationship conflict.
+
+    ``auto`` leaves the choice to the character's persona and the moment;
+    ``soothe`` leans into comforting and retaining, ``assertive`` into
+    direct confrontation, ``cool`` into a bounded cold shoulder. Every
+    style still forbids permanent withdrawal — the cap on silence is
+    ``proactive_max_silence_hours``. The character card seeds this value;
+    the player may override it (PF-16 §14.4)."""
     world_awareness_enabled: bool = False
     """When true, the chat prompt includes a ``最近世界上的事`` section
     with a few recent external events ranked against the user's message.
@@ -620,6 +632,7 @@ class Character:
         proactive_pursuit_strength: str = "auto",
         proactive_max_silence_hours: int = _DEFAULT_PROACTIVE_MAX_SILENCE_HOURS,
         proactive_carry_over_enabled: bool = True,
+        conflict_response_style: str = "auto",
         world_awareness_enabled: bool = False,
         world_topics: tuple[str, ...] | list[str] | None = None,
         subscribed_categories: tuple[str, ...] | list[str] | None = None,
@@ -678,6 +691,9 @@ class Character:
                 proactive_max_silence_hours,
             ),
             proactive_carry_over_enabled=bool(proactive_carry_over_enabled),
+            conflict_response_style=_normalise_conflict_response_style(
+                conflict_response_style,
+            ),
             world_awareness_enabled=world_awareness_enabled,
             world_topics=tuple(world_topics or ()),
             subscribed_categories=_normalise_str_tuple(subscribed_categories, lower=True),
@@ -734,6 +750,7 @@ class Character:
         proactive_pursuit_strength: str | None = None,
         proactive_max_silence_hours: int | None = None,
         proactive_carry_over_enabled: bool | None = None,
+        conflict_response_style: str | None = None,
         world_awareness_enabled: bool | None = None,
         world_topics: tuple[str, ...] | list[str] | None = None,
         subscribed_categories: tuple[str, ...] | list[str] | None = None,
@@ -827,6 +844,11 @@ class Character:
                 self.proactive_carry_over_enabled
                 if proactive_carry_over_enabled is None
                 else bool(proactive_carry_over_enabled)
+            ),
+            conflict_response_style=(
+                self.conflict_response_style
+                if conflict_response_style is None
+                else _normalise_conflict_response_style(conflict_response_style)
             ),
             world_awareness_enabled=(
                 self.world_awareness_enabled if world_awareness_enabled is None
@@ -1022,11 +1044,25 @@ def _normalise_pursuit_strength(value: object) -> str:
     return cleaned if cleaned in _PURSUIT_STRENGTH_VALUES else "auto"
 
 
+def _normalise_conflict_response_style(value: object) -> str:
+    """Coerce to ``auto|soothe|assertive|cool``.
+
+    Unknown values collapse to ``auto`` for the same reason as the
+    pursuit strength: a typo must not break the character, and ``auto``
+    leaves the choice to the persona and the moment.
+    """
+    if not isinstance(value, str):
+        return "auto"
+    cleaned = value.strip().lower()
+    return cleaned if cleaned in _CONFLICT_RESPONSE_STYLES else "auto"
+
+
 #: Public aliases for the restore pipeline, which bypasses
 #: ``Character.create``; same single-source-of-truth reason as the daily
 #: limit clamps above.
 clamp_proactive_max_silence = _clamp_max_silence
 normalise_proactive_pursuit_strength = _normalise_pursuit_strength
+normalise_conflict_response_style = _normalise_conflict_response_style
 
 
 def _normalise_feature_models(

@@ -61,6 +61,9 @@ from kokoro_link.infrastructure.prompt.proactive_streak import (
 from kokoro_link.infrastructure.prompt.role_boundary import (
     render_role_knowledge_boundary_lines,
 )
+from kokoro_link.infrastructure.prompt.register_blocks import (
+    render_conflict_response_line,
+)
 from kokoro_link.infrastructure.prompt.timing_utils import (
     describe_idle_natural,
     format_elapsed_ago_label,
@@ -631,6 +634,7 @@ def _interaction_lines(context: ProactiveContext) -> list[str]:
         "- 角色此刻的追求強度："
         + _PURSUIT_PHRASES.get(context.pursuit_strength, _PURSUIT_PHRASES["standard"]),
     )
+    lines.append(render_conflict_response_line(context.conflict_response_style))
     if context.hours_since_last_contact is not None:
         lines.append(
             f"- 距離上次實際送出主動訊息約 {context.hours_since_last_contact:.1f} 小時。",

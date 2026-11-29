@@ -108,3 +108,22 @@ def test_update_leaves_proactive_fields_alone_when_none() -> None:
     assert updated.proactive_enabled is False
     assert updated.proactive_daily_limit == 2
     assert updated.proactive_cooldown_minutes == 60
+
+
+def test_conflict_response_style_defaults_and_normalises() -> None:
+    assert _character().conflict_response_style == "auto"
+    assert _character(
+        conflict_response_style="SOOTHE",
+    ).conflict_response_style == "soothe"
+    assert _character(
+        conflict_response_style="sometimes",
+    ).conflict_response_style == "auto"
+
+
+def test_update_respects_conflict_response_style() -> None:
+    updated = _character().update(
+        name=None, summary=None, personality=None, interests=None,
+        speaking_style=None, boundaries=None, state=None,
+        conflict_response_style="cool",
+    )
+    assert updated.conflict_response_style == "cool"

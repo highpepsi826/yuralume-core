@@ -509,15 +509,19 @@ warm／neutral 增量；其餘模式行為不變。
 「提建議」：只有產品安全紅線（`hold_reason=safety`）可以否決已到期的
 聯絡欠帳；時機、沒有動機、重複都只是建議。每日額度用完時，預設留下一筆
 待回覆（下一個合適時段再送，玩家先開口即作廢），並把安靜時段接成玩家的
-設定。
+設定。§14.4 的關係衝突姿態也一併開放：`conflict_response_style`
+（`auto` / `soothe` / `assertive` / `cool`），角色卡可帶預設，聊天與主動
+兩層 prompt 都讀；四種姿態都不能永久退場。
 
-有 migration（`characters.proactive_pursuit_strength` /
-`proactive_max_silence_hours` / `proactive_carry_over_enabled`），部署前
+有 migrations（`characters.proactive_pursuit_strength` /
+`proactive_max_silence_hours` / `proactive_carry_over_enabled` /
+`conflict_response_style`，`p16c0n7act10062` 與 `p16c0n7act10063`），部署前
 必須先做資料庫備份並取得 owner 確認。上游合併時的衝突點：
 `src/kokoro_link/application/services/proactive_dispatcher.py` 的 gate/skip 段、
 `src/kokoro_link/data/prompts/proactive/intention_judge.txt`、
 `src/kokoro_link/data/prompts/post_turn/processor.txt`、
 `src/kokoro_link/data/prompts/chat/instructions_footer.txt`、
+`src/kokoro_link/infrastructure/prompt/register_blocks.py`、
 `src/kokoro_link/domain/entities/character.py`、
 `src/kokoro_link/infrastructure/persistence/models.py` 與 migration head。
 
