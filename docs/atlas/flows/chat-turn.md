@@ -25,9 +25,12 @@ sources:
   - src/kokoro_link/application/services/schedule_memorializer.py
   - src/kokoro_link/domain/services/shared_activity_evidence.py
   - src/kokoro_link/contracts/post_turn.py
+  - src/kokoro_link/infrastructure/state/llm_current_intent_reviewer.py
+  - src/kokoro_link/data/prompts/state/current_intent_reconcile.txt
   - frontend/src/utils/scheduleParticipants.ts
   - frontend/src/components/SchedulePanel.vue
   - frontend/src/components/PlayerScheduleCard.vue
+  - frontend/src/components/PlayerGoalsPanel.vue
 symbols:
   - src/kokoro_link/application/services/character_service.py::_stamp_manual_current_intent
   - src/kokoro_link/application/services/chat_service.py::_register_recent_turns
@@ -73,6 +76,9 @@ symbols:
   - src/kokoro_link/infrastructure/prompt/sections/state.py::_state_behavior
   - src/kokoro_link/infrastructure/prompt/sections/state.py::_render_state_behavior_block
   - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_render_boundary_crossing_section
+  - src/kokoro_link/infrastructure/state/llm_current_intent_reviewer.py::_parse
+  - src/kokoro_link/infrastructure/state/llm_current_intent_reviewer.py::_build_prompt
+  - src/kokoro_link/application/services/current_intent_reconciler.py::_build_recent_dialogue
   - frontend/src/utils/scheduleParticipants.ts::isSharedWithOperator
 ---
 
@@ -527,7 +533,7 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
 不影響生成路徑；`profile is None` 時該區塊輸出不變。
 （查證於 5eb5ca9 後的工作區，2026-11-29）
 
-**當下意圖會把角色鎖在冷戰裡（PF-15，查證於 2026-11-29）：**
+**當下意圖會把角色鎖在冷戰裡（PF-15，查證於 2026-11-29；已修於工作區）：**
 `current_intent` 由 `infrastructure/prompt/current_intent.py::render_current_intent_fact_lines`
 餵進主動訊息兩層判斷（`infrastructure/proactive/llm_intention_judge.py`、
 `llm_decider.py`）。玩家不說話時沒有 post-turn 去覆寫它，而重審
@@ -535,8 +541,22 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
 `_deterministic_verdict` 回 `review` 時跑 LLM，且
 `data/prompts/state/current_intent_reconcile.txt` 原本寫「不確定時 keep」——
 「尊重對方不聯絡」永遠算可能，於是那條意圖 12 小時又 12 小時地留著。
-後台的 `CharacterEditPanel.vue` 沒有可編輯欄位（只把原值帶回 payload）。
-`_SLEEP_WAKE_TERMS` 不含「休息」，所以這條走的是年齡分支而非睡眠分支。
+
+**現狀（工作區，待 commit）：**
+- Reconciler 在送審前取最近 8 則對話（`recent_messages_for_character`，
+  `sanitize_messages_for_tolerance` 過濾），渲染為 `使用者：…／角色：…` 純文字
+  傳入 reviewer；prompt 新增 `${recent_dialogue}` 段讓模型看到對話脈絡。
+- Reviewer 輸出新增第四行 `自我封口：是｜否`；`CurrentIntentReview` 新增
+  `self_silencing: bool = False`；`_parse` 解析，缺此行預設 `False`。
+- 確定性過期（`_run_review` 後段）：模型回 `keep` 且 `self_silencing=True`
+  且年齡 ≥ `_AUTO_REVIEW_MIN_AGE`（6h）→ 強制改為 `clear`／`expired`，
+  source=`reconciler`，不採用模型結果。這是程式保證，不再依賴 prompt 規則。
+- `_deterministic_verdict` 的既有分支未改動；確定性過期只在模型結果回來後才發生。
+- Container 注入 `conversation_repository=conversation_repository`（`None` 時降級為空字串，行為與舊版相同）。
+- 玩家側邊欄編輯入口：`PlayerGoalsPanel.vue` 的當下意圖區塊新增 ✎ 按鈕可直接
+  PATCH 當下意圖（呼叫 `updateCharacter`，僅替換 `state.current_intent`）；
+  意圖為空時顯示「點擊新增」入口。Admin 的 `CharacterEditPanel.vue` 編輯欄保留不動。
+  （查證於工作區，2026-11-29）
 
 ### 已知缺口
 

@@ -4409,6 +4409,12 @@ export const messages: MessageSchema = {
       autoUpdated: 'Updated automatically by AI every turn',
       reconcile: 'Check current intent now',
       reconcileFailed: 'Could not check the intent. Try again shortly.',
+      edit: 'Edit',
+      save: 'Save',
+      cancel: 'Cancel',
+      editPlaceholder: 'Enter new current intent…',
+      saveError: 'Could not save. Try again shortly.',
+      addIntent: 'Click to add a current intent',
       status: {
         unknown: 'Status unknown',
         fresh: 'Just updated',

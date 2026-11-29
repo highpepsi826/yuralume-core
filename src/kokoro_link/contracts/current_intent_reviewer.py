@@ -16,6 +16,7 @@ class CurrentIntentReview:
     action: str
     replacement: str = ""
     reason: str = ""
+    self_silencing: bool = False
 
     @property
     def normalized_action(self) -> str:
@@ -32,6 +33,7 @@ class CurrentIntentReviewerPort(Protocol):
         now: datetime,
         schedule_summary: str,
         operator_primary_language: str = "zh-TW",
+        recent_dialogue: str = "",
     ) -> CurrentIntentReview | None:
         """Review one stale/ambiguous intent without sending any message.
 

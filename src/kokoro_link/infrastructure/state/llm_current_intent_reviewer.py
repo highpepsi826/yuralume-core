@@ -26,6 +26,7 @@ _MAX_REASON_CHARS = 160
 _ACTION_RE = re.compile(r"^(?:判定|action)\s*[:：]\s*(.*)$", re.IGNORECASE)
 _INTENT_RE = re.compile(r"^(?:新意圖|replacement)\s*[:：]\s*(.*)$", re.IGNORECASE)
 _REASON_RE = re.compile(r"^(?:原因|reason)\s*[:：]\s*(.*)$", re.IGNORECASE)
+_SELF_SILENCING_RE = re.compile(r"^(?:自我封口|self.?silencing)\s*[:：]\s*(.*)$", re.IGNORECASE)
 
 
 class LLMCurrentIntentReviewer(CurrentIntentReviewerPort):
@@ -51,6 +52,7 @@ class LLMCurrentIntentReviewer(CurrentIntentReviewerPort):
         now: datetime,
         schedule_summary: str,
         operator_primary_language: str = "zh-TW",
+        recent_dialogue: str = "",
     ) -> CurrentIntentReview | None:
         if await self._resolver.is_fake(character=character):
             return CurrentIntentReview(action="keep", reason="fake provider")
@@ -61,6 +63,7 @@ class LLMCurrentIntentReviewer(CurrentIntentReviewerPort):
             now=now,
             schedule_summary=schedule_summary,
             operator_primary_language=operator_primary_language,
+            recent_dialogue=recent_dialogue,
         )
         try:
             raw = await self._resolver.generate(prompt, character=character)
@@ -83,6 +86,7 @@ class NullCurrentIntentReviewer(CurrentIntentReviewerPort):
         now: datetime,
         schedule_summary: str,
         operator_primary_language: str = "zh-TW",
+        recent_dialogue: str = "",
     ) -> CurrentIntentReview | None:
         return None
 
@@ -95,6 +99,7 @@ def _build_prompt(
     now: datetime,
     schedule_summary: str,
     operator_primary_language: str,
+    recent_dialogue: str = "",
 ) -> str:
     age = "未知（舊資料）" if intent_age_minutes is None else f"{intent_age_minutes:.0f} 分鐘"
     persona_lines = [f"- 名稱：{character.name}"]
@@ -115,6 +120,7 @@ def _build_prompt(
         schedule_summary=schedule_summary or "（沒有可用行程）",
         max_intent_chars=_MAX_INTENT_CHARS,
         max_reason_chars=_MAX_REASON_CHARS,
+        recent_dialogue=recent_dialogue or "（無）",
     )
 
 
@@ -122,6 +128,7 @@ def _parse(raw: str) -> CurrentIntentReview | None:
     action = ""
     replacement = ""
     reason = ""
+    self_silencing = False
     for line in (raw or "").strip().splitlines():
         text = line.strip().strip("` ")
         if not text:
@@ -137,6 +144,11 @@ def _parse(raw: str) -> CurrentIntentReview | None:
         match = _REASON_RE.match(text)
         if match:
             reason = match.group(1).strip().strip('「」"\'')
+            continue
+        match = _SELF_SILENCING_RE.match(text)
+        if match:
+            value = match.group(1).strip()
+            self_silencing = value in ("是", "yes", "true", "1")
     aliases = {
         "keep": "keep", "保留": "keep",
         "replace": "replace", "更新": "replace",
@@ -153,4 +165,5 @@ def _parse(raw: str) -> CurrentIntentReview | None:
         action=action,
         replacement=replacement,
         reason=reason[:_MAX_REASON_CHARS].strip(),
+        self_silencing=self_silencing,
     )

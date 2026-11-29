@@ -4408,6 +4408,12 @@ export const messages = {
       autoUpdated: '由 AI 每輪自動更新',
       reconcile: '立即檢查當下意圖',
       reconcileFailed: '檢查失敗，請稍後再試。',
+      edit: '編輯',
+      save: '儲存',
+      cancel: '取消',
+      editPlaceholder: '輸入新的當下意圖…',
+      saveError: '儲存失敗，請稍後再試。',
+      addIntent: '點擊新增當下意圖',
       status: {
         unknown: '狀態未確認',
         fresh: '剛更新',

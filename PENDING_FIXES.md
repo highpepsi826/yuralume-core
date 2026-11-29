@@ -340,7 +340,15 @@ keep」，而「尊重對方不聯絡」永遠是可能的，所以每次重審�
 
 **進度（2026-11-29）：** 重審 prompt 規則已上線（`7d187ef`）；Admin 可直接編輯
 當下意圖（伺服器端蓋章 `source=manual`），重審門檻 12→6 小時。
-**仍未做：** 程式端的確定性過期——目前換不換仍由重審模型決定。
+
+**進度（工作區，待 commit）：**
+- 程式端確定性過期已實作：重審模型回 keep 但判定 `self_silencing=True` 且年齡 ≥ 6h 時，強制改為 `expired`，不採用模型結果。
+- Reviewer 輸出新增 `自我封口：是｜否` 行（`CurrentIntentReview.self_silencing: bool`）；`_parse` 解析；缺此行時預設 `False`。
+- Reconciler 在送審前取最近 8 則對話（`recent_messages_for_character`，`sanitize_messages_for_tolerance` 過濾），渲染為 `使用者：…／角色：…` 純文字，上限 1500 字，傳入 prompt `${recent_dialogue}`。
+- Prompt 新增「近期對話（較早 → 較新）：」區段與第四輸出行 `自我封口：是｜否`。
+- Container 注入 `conversation_repository`。
+- 玩家側邊欄 `PlayerGoalsPanel.vue` 的當下意圖區塊現可直接點 ✎ 編輯；意圖為空時顯示「點擊新增」入口。
+- 測試：`tests/unit/test_current_intent_self_silencing.py`。
 
 ---
 

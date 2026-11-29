@@ -4479,6 +4479,12 @@ export const messages: MessageSchema = {
       autoUpdated: 'AIが毎ターン自動更新',
       reconcile: '現在の意図を今すぐ確認',
       reconcileFailed: '確認に失敗しました。少し待ってからもう一度お試しください。',
+      edit: '編集',
+      save: '保存',
+      cancel: 'キャンセル',
+      editPlaceholder: '新しい現在の意図を入力…',
+      saveError: '保存に失敗しました。少し待ってからもう一度お試しください。',
+      addIntent: 'クリックして現在の意図を追加',
       status: {
         unknown: '状態未確認',
         fresh: '更新直後',

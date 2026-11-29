@@ -19,7 +19,10 @@ from kokoro_link.contracts.clock import ClockPort, ensure_utc
 from kokoro_link.contracts.current_intent_reviewer import (
     CurrentIntentReviewerPort,
 )
-from kokoro_link.contracts.repositories import CharacterRepositoryPort
+from kokoro_link.contracts.repositories import (
+    CharacterRepositoryPort,
+    ConversationRepositoryPort,
+)
 from kokoro_link.contracts.schedule_repository import ScheduleRepositoryPort
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.entities.schedule import ScheduleActivity
@@ -34,6 +37,10 @@ from kokoro_link.domain.value_objects.character_state import (
     CURRENT_INTENT_STATUS_UPDATED,
     CURRENT_INTENT_STATUS_VALID,
     CharacterState,
+)
+from kokoro_link.domain.value_objects.content_flow import (
+    CONTENT_TOLERANCE_FRONTIER,
+    sanitize_messages_for_tolerance,
 )
 from kokoro_link.infrastructure.time.system_clock import SystemClock
 
@@ -97,6 +104,7 @@ class CurrentIntentReconciler:
         manual_review_cooldown: timedelta = _MANUAL_REVIEW_COOLDOWN,
         review_timeout_seconds: float = _REVIEW_TIMEOUT_SECONDS,
         max_concurrent_reviews: int = _MAX_CONCURRENT_REVIEWS,
+        conversation_repository: ConversationRepositoryPort | None = None,
     ) -> None:
         self._characters = character_repository
         self._schedules = schedule_repository
@@ -110,6 +118,7 @@ class CurrentIntentReconciler:
         self._review_timeout_seconds = max(0.1, review_timeout_seconds)
         self._review_semaphore = asyncio.Semaphore(max(1, max_concurrent_reviews))
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._conversations = conversation_repository
 
     async def reconcile(
         self,
@@ -295,6 +304,7 @@ class CurrentIntentReconciler:
         # a deterministic scheduler test) move its lifecycle decision back in
         # time and preserve a candidate that was already due.
         now = max(ensure_utc(self._clock.now()), reviewed_at)
+        recent_dialogue = await self._build_recent_dialogue(character_id=character_id)
         try:
             async with self._review_semaphore:
                 review = await asyncio.wait_for(
@@ -305,6 +315,7 @@ class CurrentIntentReconciler:
                         now=now,
                         schedule_summary=schedule_summary,
                         operator_primary_language=await self._operator_language(current),
+                        recent_dialogue=recent_dialogue,
                     ),
                     timeout=self._review_timeout_seconds,
                 )
@@ -363,6 +374,30 @@ class CurrentIntentReconciler:
             state.current_intent_candidate_at is not None
             and ensure_utc(state.current_intent_candidate_at) <= now
         )
+        # Deterministic self-silencing expiry: if the model said keep but the
+        # intent is self-silencing AND already older than the review minimum
+        # age, override to expired — the model cannot see the age-based policy.
+        if action == "keep" and getattr(review, "self_silencing", False):
+            age = _intent_age(state, now)
+            if age is not None and age >= self._auto_review_min_age:
+                _LOGGER.info(
+                    "[reconciler] self-silencing intent overridden to expired "
+                    "character=%s age=%s",
+                    character_id,
+                    age,
+                )
+                await self._compare_and_set(
+                    current,
+                    current_intent=None,
+                    updated_at=now,
+                    checked_at=now,
+                    reviewed_at=reviewed_at,
+                    status=CURRENT_INTENT_STATUS_EXPIRED,
+                    source="reconciler",
+                    candidate_at=None,
+                    candidate_key="",
+                )
+                return
         await self._compare_and_set(
             current,
             current_intent=expected_intent,
@@ -449,6 +484,49 @@ class CurrentIntentReconciler:
                 character.id,
             )
             return timezone.utc
+
+    async def _build_recent_dialogue(self, *, character_id: str) -> str:
+        """Return the last 8 messages as a plain-text transcript for the reviewer.
+
+        Returns ``""`` when no conversation repository is wired up (the reviewer
+        receives an empty string and behaves exactly as before this change).
+        Returns ``"（無）"`` when the repository is present but has no messages.
+        """
+        if self._conversations is None:
+            return ""
+        try:
+            messages = await self._conversations.recent_messages_for_character(
+                character_id, limit=8, exclude_tool_only=True,
+            )
+        except Exception:
+            _LOGGER.exception(
+                "current-intent dialogue load failed character=%s", character_id,
+            )
+            return ""
+        if not messages:
+            return "（無）"
+        messages = sanitize_messages_for_tolerance(
+            messages, content_tolerance=CONTENT_TOLERANCE_FRONTIER,
+        )
+        if not messages:
+            return "（無）"
+        lines = []
+        for msg in messages:
+            role = getattr(msg, "role", "unknown")
+            content = (getattr(msg, "content", None) or "").strip()
+            if not content:
+                continue
+            label = "使用者" if role == "user" else "角色"
+            lines.append(f"{label}：{content}")
+        if not lines:
+            return "（無）"
+        result = "\n".join(lines)
+        if len(result) > 1500:
+            result = result[-1500:]
+            idx = result.find("\n")
+            if idx > 0:
+                result = result[idx + 1:]
+        return result or "（無）"
 
     def _checked_recently(self, state: CharacterState, now: datetime) -> bool:
         checked = state.current_intent_checked_at

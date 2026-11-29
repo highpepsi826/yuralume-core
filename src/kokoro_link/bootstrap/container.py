@@ -5847,6 +5847,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         reviewer=current_intent_reviewer,
         schedule_service=schedule_service,
         clock=clock,
+        conversation_repository=conversation_repository,
     )
     proactive_scheduler = ProactiveScheduler(
         dispatcher=proactive_dispatcher,
