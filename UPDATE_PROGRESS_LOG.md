@@ -3,6 +3,23 @@
 Entries are newest first. Work dated before 2026-09-01 is archived in
 `docs/archive/PROGRESS_LOG_ARCHIVE_PRE_2026-09.md`.
 
+### 2026-11-29 - A self-silencing intent can no longer hold the cold war open (PF-15) (by Claude)
+
+- Status: deployed and verified. Commit `7d187ef`; image
+  `sha256:d58ca722…256d`; Coolify service `yuralume` re-pinned for app /
+  coordinator / worker / connector.
+- Type: prompt-only behaviour change (reconcile review), no code branch added.
+- A 2026-11-28 post-turn wrote 「我想先停止傳訊息，尊重桃桃暫時不聯絡的界線」.
+  With no further player message nothing overwrote it, and the review prompt's
+  "不確定時 keep" kept it every cycle; current_intent feeds both proactive
+  layers, so the character kept deciding not to speak.
+- `current_intent_reconcile.txt` now requires replacing a self-silencing intent
+  older than 12 hours with one that moves toward repair.
+- Verification: six services `running:healthy`, `/health` `ok` on three
+  consecutive polls plus an independent 200.
+- Manual unblock for the existing row: any player message triggers a post-turn
+  that rewrites the intent.
+
 ### 2026-11-29 - The reply gate sees the relationship mode (PF-14 §13.4) (by Claude)
 
 - Status: deployed and verified. Commit `77fc83b`; image
