@@ -367,7 +367,8 @@ bugs. This is read-only investigation, not a deployment path.
 
 - SSH to the OVH host with the existing deploy key at
   `C:\Users\high_\Documents\ChatGPT\ai_livelife\.deploy-ssh\ovh_deploy_ed25519`
-  (host `ubuntu@54.39.231.18`, `known_hosts` in the same directory).
+  (host `ubuntu@57.129.175.76`, `known_hosts` in the same directory;
+  the old `54.39.231.18` is retired and no longer reachable).
 - Read-only inspection: `docker ps`, `docker logs`, `docker inspect`,
   `docker compose config`, and read-only SQL against PostgreSQL.
 - `GET /api/v1/admin/observability/diagnostic-export` with a short-lived admin

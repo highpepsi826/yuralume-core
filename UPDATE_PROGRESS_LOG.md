@@ -1573,3 +1573,23 @@ database rows.
   `alembic heads` 只有 `p16c0n7act10063`。
 - 部署：未部署。`p16c0n7act10062` 與 `p16c0n7act10063` 需先做 PostgreSQL
   備份、確認 Coolify 六服務、取得 owner 明確同意，再更新四個應用角色。
+
+## 2026-11-29 — PF-16 部署與 migrations (by Claude)
+
+- Source `2a17997`；immutable digest
+  `sha256:b330228e4d514d5c61ba0fd3ddc09673a7158b09201bb3b0566adac471c75103`；
+  Coolify 只更新 `app`、`coordinator`、`worker`、`connector`，postgresql／
+  storage 映像、volumes、secrets 未變更。
+- 部署前備份：`C:\Entertainment\yuralume\backups\pre-pf16-2a17997.dump`
+  （273,237,032 bytes，SHA256 `3917e0d4...`）；主機
+  `/home/ubuntu/pre-pf16-2a17997.dump`；`pg_restore -l` 677 TOC entries。
+- Migrations `p16c0n7act10062`、`p16c0n7act10063` 已套用；Alembic head
+  `p16c0n7act10063`；四個新欄位存在。
+- 驗證：六服務 `running:healthy`、`/health` 200、version commit `2a17997`、
+  代表性媒體 200、未授權 characters 401、Telegram 1 enabled／1 polling
+  lease／0 errors；四個 app 角色在 migration 後重啟且日誌 0 錯誤。
+- 待 owner：admin login、Telegram round trip。
+- 主機：production IP 改為 `57.129.175.76`；舊 `54.39.231.18` 已 retired、
+  不再可達；deploy key 已重新加入 `/home/ubuntu/.ssh/authorized_keys`。
+- 待修：`yuralume-postgresql-backup.service` 在 03:30 失敗；本次用人工 dump。
+  修好前，每日自動備份不可依賴。
