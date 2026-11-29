@@ -515,6 +515,17 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
 不影響生成路徑；`profile is None` 時該區塊輸出不變。
 （查證於 5eb5ca9 後的工作區，2026-11-29）
 
+**當下意圖會把角色鎖在冷戰裡（PF-15，查證於 2026-11-29）：**
+`current_intent` 由 `infrastructure/prompt/current_intent.py::render_current_intent_fact_lines`
+餵進主動訊息兩層判斷（`infrastructure/proactive/llm_intention_judge.py`、
+`llm_decider.py`）。玩家不說話時沒有 post-turn 去覆寫它，而重審
+（`application/services/current_intent_reconciler.py`）只在
+`_deterministic_verdict` 回 `review` 時跑 LLM，且
+`data/prompts/state/current_intent_reconcile.txt` 原本寫「不確定時 keep」——
+「尊重對方不聯絡」永遠算可能，於是那條意圖 12 小時又 12 小時地留著。
+後台的 `CharacterEditPanel.vue` 沒有可編輯欄位（只把原值帶回 payload）。
+`_SLEEP_WAKE_TERMS` 不含「休息」，所以這條走的是年齡分支而非睡眠分支。
+
 ### 已知缺口
 
 - 第 4、6 點合起來，就是「約會中離開一陣子再回來，角色當玩家不在」與

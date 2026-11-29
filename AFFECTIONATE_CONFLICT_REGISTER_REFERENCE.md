@@ -360,3 +360,55 @@ register_mismatch` 因此無法判斷「衝突中過度溫柔或直接退場」�
 - 不改 `affection` 等數值的語意。
 - 不改 NSFW 分支。
 - 不為貼文組稿或角色相遇另行抓取對話原文（那需要新的資料流，另案）。
+
+## 14. 舊意圖把角色鎖在冷戰裡（PF-15）
+
+### 14.1 問題
+
+2026-11-28 22:56 的 post-turn 寫下
+「我想先停止傳訊息，尊重桃桃暫時不聯絡的界線，刷牙後休息。」
+之後玩家不再說話，於是沒有新回合、沒有新的 post-turn，這條意圖一直留著。
+
+`current_intent` 會被 `infrastructure/prompt/current_intent.py::render_current_intent_fact_lines`
+餵進主動訊息的兩層判斷（`llm_intention_judge.py`、`llm_decider.py`），
+所以每一輪 tick 角色都讀到「我要停止傳訊息」——自己把自己封口，
+不會主動破冰。邏輯改好也沒用，因為没有人去打斷這條舊意圖。
+
+重審（`current_intent_reconciler.py`）每 12 小時跑一次，但
+`data/prompts/state/current_intent_reconcile.txt` 寫著
+「只有在意圖確實不再可能時才 clear；不確定時 keep」——
+「尊重對方不聯絡」永遠是「可能」的，所以每次都保留。
+
+後台的角色編輯面板也救不了：`CharacterEditPanel.vue` 只是把
+`props.character.state.current_intent` 原值帶回 payload，沒有可編輯欄位。
+
+### 14.2 改動
+
+`current_intent_reconcile.txt` 的判斷原則加一條：意圖的實際效果若是
+「停止聯絡對方」「等對方先開口」「尊重對方不聯絡的界線」這類自我封口，
+且意圖年齡超過 12 小時，這一輪必須 **replace**，不要 keep；新意圖要讓角色
+往修復推進（例如想找個自然的話題試探），不要寫成對玩家的要求。
+
+這是 prompt 層的規則，不做關鍵字比對、不改確定性分支、不改資料。
+12 小時與既有的 `_AUTO_REVIEW_MIN_AGE` 同一個量級，語意一致。
+
+### 14.3 非目標
+
+- 不改 `_deterministic_verdict` 的分支。
+- 不自動清空所有閒置意圖（正常的生活意圖仍可保留）。
+- 不改玩家可見文字，不改資料庫。
+
+### 14.4 測試
+
+`tests/unit/test_current_intent_reconciler.py`（10 passed）；
+渲染層若新增斷言，確認新規則出現在 prompt。無 migration。
+
+### 14.5 已知限制
+
+這只保證「重審時會替換」。若角色的重審被冷卻或失敗，舊意圖仍會多留一個週期；
+要完全即時，需要另外的機制（另案）。
+
+### 14.6 手動解鎖（不需要改資料）
+
+玩家送任何一句話給角色，post-turn 會重寫 `current_intent`，那條自我封口
+立刻被蓋掉。按 ↻ 走的是同一個重審模型，看到同樣上下文，不保證會換。
