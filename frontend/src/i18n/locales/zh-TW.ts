@@ -3137,6 +3137,8 @@ export const messages = {
       fatigue: '疲勞度',
       trust: '信任度',
       energy: '精力',
+      currentIntent: '當下意圖',
+      currentIntentHint: '角色這一輪的短期內在意圖。修改後伺服器會標記為手動設定並重置重審時間；留空即清空。',
     },
     tools: {
       hint: '勾選後角色會在需要時主動調用（例如：使用者問「給我看一張你現在的樣子」→ 呼叫 generate_image 生圖回傳）。未勾選的工具即使模型生成調用指令也會被拒。',

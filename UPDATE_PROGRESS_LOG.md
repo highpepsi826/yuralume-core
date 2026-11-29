@@ -3,6 +3,27 @@
 Entries are newest first. Work dated before 2026-09-01 is archived in
 `docs/archive/PROGRESS_LOG_ARCHIVE_PRE_2026-09.md`.
 
+### 2026-11-29 - Editable current intent; review threshold 12h → 6h (PF-15) (by Claude)
+
+- Status: source complete; checks green.
+- Admin can now edit a character's 當下意圖 in `CharacterEditPanel.vue`
+  (new textarea; i18n keys `characterEdit.state.currentIntent` and
+  `currentIntentHint` in all three locales). The form only posts text, so
+  `character_service.py::_stamp_manual_current_intent` stamps the lifecycle on
+  the server: a changed intent gets `updated_at`/`checked_at` = now,
+  `source=manual`, status valid (or cleared if empty), and its candidate
+  cleared. An unchanged intent is left untouched.
+- `_AUTO_REVIEW_MIN_AGE` is now 6 hours (shared by the candidate grace, the
+  general-intent expiry and the LLM age gate), and the reconcile prompt's
+  self-silencing rule says 6 hours to match.
+- Not yet done: deterministic expiry — whether the intent is replaced is still
+  the review model's call.
+- Tests: `test_character_service.py`, `test_current_intent_reconciler.py`,
+  `test_proactive_routes.py` 33 passed; broad `-k "character or intent"`
+  4121 passed with the pre-existing backup-registry failure; frontend vitest
+  16 passed, `vue-tsc -b` clean, `check:i18n` passes.
+- No migration, no data change.
+
 ### 2026-11-29 - A self-silencing intent can no longer hold the cold war open (PF-15) (by Claude)
 
 - Status: deployed and verified. Commit `7d187ef`; image

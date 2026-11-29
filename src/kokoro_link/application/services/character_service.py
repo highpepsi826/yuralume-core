@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
@@ -77,6 +78,11 @@ from kokoro_link.domain.entities.character import (
 from kokoro_link.domain.entities.operator_profile import DEFAULT_OPERATOR_ID
 from kokoro_link.domain.entities.state_snapshot import SOURCE_MANUAL
 from kokoro_link.domain.value_objects.companion import CharacterCompanion
+from kokoro_link.domain.value_objects.character_state import (
+    CURRENT_INTENT_STATUS_CLEARED,
+    CURRENT_INTENT_STATUS_VALID,
+    CharacterState,
+)
 from kokoro_link.domain.value_objects.account_runtime_profile import (
     AccountRuntimeProfile,
 )
@@ -134,6 +140,40 @@ def _reduce_managed_update(
             + ", ".join(review.rejected_fields),
         )
     return review.payload
+
+
+def _stamp_manual_current_intent(
+    new_state: CharacterState,
+    *,
+    previous: CharacterState,
+    now: datetime,
+) -> CharacterState:
+    """Stamp an Admin-edited ``current_intent`` as a manual write.
+
+    The Admin form only posts the intent text, not its lifecycle metadata, so
+    a changed intent would otherwise be saved with a blank ``updated_at`` and
+    an unknown status — leaving the reconciler to treat a deliberate edit as a
+    brand-new, unverified value. Stamp the lifecycle fields on the server so
+    they record who wrote the intent and when. An unchanged intent (compared
+    after ``strip``) is returned untouched, preserving the previous behavior.
+    """
+    next_intent = (new_state.current_intent or "").strip()
+    current_intent = (previous.current_intent or "").strip()
+    if next_intent == current_intent:
+        return new_state
+    return replace(
+        new_state,
+        current_intent_updated_at=now,
+        current_intent_status=(
+            CURRENT_INTENT_STATUS_VALID
+            if next_intent
+            else CURRENT_INTENT_STATUS_CLEARED
+        ),
+        current_intent_source="manual",
+        current_intent_checked_at=now,
+        current_intent_candidate_at=None,
+        current_intent_candidate_key="",
+    )
 
 
 def _payload_feature_models(
@@ -982,6 +1022,12 @@ class CharacterService:
         await self._validate_arc_template_update(payload, character=character)
         await self._validate_arc_series_update(payload, character=character)
         new_state = payload_to_state(payload.state) if payload.state else None
+        if new_state is not None:
+            new_state = _stamp_manual_current_intent(
+                new_state,
+                previous=character.state,
+                now=self._now(),
+            )
         updated = character.update(
             name=payload.name,
             summary=payload.summary,

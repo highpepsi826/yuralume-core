@@ -2,7 +2,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from kokoro_link.application.dto.character import CreateCharacterRequest, UpdateCharacterRequest
+from kokoro_link.application.dto.character import (
+    CharacterStatePayload,
+    CreateCharacterRequest,
+    UpdateCharacterRequest,
+)
 from kokoro_link.application.services.character_service import (
     CharacterService,
     CharacterValidationError,
@@ -12,7 +16,11 @@ from tests.unit._runtime_profiles import (
 )
 from kokoro_link.domain.entities.arc_series import ArcSeries
 from kokoro_link.domain.entities.character import Character
-from kokoro_link.domain.value_objects.character_state import CharacterState
+from kokoro_link.domain.value_objects.character_state import (
+    CURRENT_INTENT_STATUS_CLEARED,
+    CURRENT_INTENT_STATUS_VALID,
+    CharacterState,
+)
 from kokoro_link.domain.entities.arc_template import (
     ARC_TEMPLATE_SCOPE_CHARACTER_BOUND,
     ArcTemplate,
@@ -96,6 +104,159 @@ async def test_create_and_update_character() -> None:
     assert updated is not None
     assert updated.interests == ["music", "news"]
     assert updated.speaking_style == "playful"
+
+
+@pytest.mark.asyncio
+async def test_update_character_stamps_a_manually_edited_current_intent() -> None:
+    clock = _MutableClock(datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc))
+    service = CharacterService(InMemoryCharacterRepository(), clock=clock)
+    created = await service.create_character(
+        CreateCharacterRequest(
+            name="Airi",
+            initial_state=CharacterStatePayload(
+                current_intent="在等對方先開口。",
+                current_intent_updated_at=datetime(
+                    2026, 11, 28, 8, 0, tzinfo=timezone.utc,
+                ),
+                current_intent_checked_at=datetime(
+                    2026, 11, 28, 9, 0, tzinfo=timezone.utc,
+                ),
+                current_intent_status="needs_review",
+                current_intent_source="post_turn",
+                current_intent_candidate_at=datetime(
+                    2026, 11, 28, 20, 0, tzinfo=timezone.utc,
+                ),
+                current_intent_candidate_key="stale-candidate",
+            ),
+        )
+    )
+
+    updated = await service.update_character(
+        created.id,
+        UpdateCharacterRequest(
+            state=CharacterStatePayload(current_intent="想找個話題聊聊。"),
+        ),
+    )
+
+    assert updated is not None
+    assert updated.state.current_intent == "想找個話題聊聊。"
+    assert updated.state.current_intent_updated_at == clock.now()
+    assert updated.state.current_intent_checked_at == clock.now()
+    assert updated.state.current_intent_status == CURRENT_INTENT_STATUS_VALID
+    assert updated.state.current_intent_source == "manual"
+    assert updated.state.current_intent_candidate_at is None
+    assert updated.state.current_intent_candidate_key == ""
+
+
+@pytest.mark.asyncio
+async def test_update_character_leaves_unchanged_current_intent_metadata_alone() -> None:
+    clock = _MutableClock(datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc))
+    service = CharacterService(InMemoryCharacterRepository(), clock=clock)
+    written_at = datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc)
+    candidate_at = datetime(2026, 11, 28, 20, 0, tzinfo=timezone.utc)
+    created = await service.create_character(
+        CreateCharacterRequest(
+            name="Airi",
+            initial_state=CharacterStatePayload(
+                current_intent="想找個話題聊聊。",
+                current_intent_updated_at=written_at,
+                current_intent_status="needs_review",
+                current_intent_source="post_turn",
+                current_intent_candidate_at=candidate_at,
+                current_intent_candidate_key="same-candidate",
+            ),
+        )
+    )
+
+    updated = await service.update_character(
+        created.id,
+        UpdateCharacterRequest(
+            state=CharacterStatePayload(
+                current_intent="  想找個話題聊聊。  ",
+                current_intent_updated_at=written_at,
+                current_intent_status="needs_review",
+                current_intent_source="post_turn",
+                current_intent_candidate_at=candidate_at,
+                current_intent_candidate_key="same-candidate",
+            ),
+        ),
+    )
+
+    assert updated is not None
+    assert updated.state.current_intent_updated_at == written_at
+    assert updated.state.current_intent_updated_at != clock.now()
+    assert updated.state.current_intent_status == "needs_review"
+    assert updated.state.current_intent_source == "post_turn"
+    assert updated.state.current_intent_candidate_at == candidate_at
+    assert updated.state.current_intent_candidate_key == "same-candidate"
+
+
+@pytest.mark.asyncio
+async def test_update_character_stamps_a_manually_cleared_current_intent() -> None:
+    clock = _MutableClock(datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc))
+    service = CharacterService(InMemoryCharacterRepository(), clock=clock)
+    created = await service.create_character(
+        CreateCharacterRequest(
+            name="Airi",
+            initial_state=CharacterStatePayload(
+                current_intent="想找個話題聊聊。",
+                current_intent_updated_at=datetime(
+                    2026, 11, 28, 8, 0, tzinfo=timezone.utc,
+                ),
+                current_intent_status="valid",
+                current_intent_source="post_turn",
+                current_intent_candidate_at=datetime(
+                    2026, 11, 28, 20, 0, tzinfo=timezone.utc,
+                ),
+                current_intent_candidate_key="stale-candidate",
+            ),
+        )
+    )
+
+    updated = await service.update_character(
+        created.id,
+        UpdateCharacterRequest(
+            state=CharacterStatePayload(current_intent=""),
+        ),
+    )
+
+    assert updated is not None
+    assert not updated.state.current_intent
+    assert updated.state.current_intent_updated_at == clock.now()
+    assert updated.state.current_intent_checked_at == clock.now()
+    assert updated.state.current_intent_status == CURRENT_INTENT_STATUS_CLEARED
+    assert updated.state.current_intent_source == "manual"
+    assert updated.state.current_intent_candidate_at is None
+    assert updated.state.current_intent_candidate_key == ""
+
+
+@pytest.mark.asyncio
+async def test_update_character_without_state_leaves_current_intent_untouched() -> None:
+    clock = _MutableClock(datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc))
+    service = CharacterService(InMemoryCharacterRepository(), clock=clock)
+    written_at = datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc)
+    created = await service.create_character(
+        CreateCharacterRequest(
+            name="Airi",
+            initial_state=CharacterStatePayload(
+                current_intent="想找個話題聊聊。",
+                current_intent_updated_at=written_at,
+                current_intent_status="valid",
+                current_intent_source="post_turn",
+            ),
+        )
+    )
+
+    updated = await service.update_character(
+        created.id,
+        UpdateCharacterRequest(interests=["music"]),
+    )
+
+    assert updated is not None
+    assert updated.state.current_intent == "想找個話題聊聊。"
+    assert updated.state.current_intent_updated_at == written_at
+    assert updated.state.current_intent_status == "valid"
+    assert updated.state.current_intent_source == "post_turn"
 
 
 @pytest.mark.asyncio

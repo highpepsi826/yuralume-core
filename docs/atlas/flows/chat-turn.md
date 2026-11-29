@@ -5,6 +5,8 @@ verified_at_commit: 3fc5836
 verified_at: 2026-11-21
 sources:
   - src/kokoro_link/application/services/chat_service.py
+  - src/kokoro_link/application/services/character_service.py
+  - src/kokoro_link/application/services/current_intent_reconciler.py
   - src/kokoro_link/application/services/active_llm_provider.py
   - src/kokoro_link/application/services/proactive_dispatcher.py
   - src/kokoro_link/infrastructure/prompt
@@ -27,6 +29,7 @@ sources:
   - frontend/src/components/SchedulePanel.vue
   - frontend/src/components/PlayerScheduleCard.vue
 symbols:
+  - src/kokoro_link/application/services/character_service.py::_stamp_manual_current_intent
   - src/kokoro_link/application/services/chat_service.py::_register_recent_turns
   - src/kokoro_link/application/services/proactive_dispatcher.py::_summarize_recent_dialogue
   - src/kokoro_link/application/services/proactive_dispatcher.py::_recent_register_turns
@@ -410,6 +413,13 @@ flowchart LR
   `data/prompts/post_turn/processor.txt` 產生（欄位說明：一句話、第一人稱、
   玩家可見）。若 post-turn 寫出「…也尊重她需要空間的選擇」，下一輪就會照著執行。
   意圖是**資料**，不是靜態 prompt，但影響力等同指令。
+  Admin 現在可以直接編輯：`CharacterEditPanel.vue` 的狀態區有
+  `current_intent` textarea；比對新舊意圖與蓋章都在伺服器端
+  （`application/services/character_service.py::_stamp_manual_current_intent`，
+  由 `update_character` 在 `payload_to_state` 後呼叫）。文字有變時
+  `updated_at`／`checked_at` 設為當下、`source="manual"`、`status` 依內容為
+  `valid` 或 `cleared`、候選時間與鍵清空；未變則不動任何 `current_intent_*`
+  欄位。（查證於工作區，2026-11-29）
 - **情緒過載模式**（`sections/state.py::_render_emotional_overload_block`，
   約 158 行）：授權的樣式原本包含「直接離開對話／逃跑／掛電話」，等於把
   「不再傳訊息」寫成 prompt 裡**合法**的輸出。PF-14 §13.3 已把這一項換成

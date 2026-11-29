@@ -3138,6 +3138,8 @@ export const messages: MessageSchema = {
       fatigue: 'Fatigue',
       trust: 'Trust',
       energy: 'Energy',
+      currentIntent: 'Current intent',
+      currentIntentHint: "The character's short-term intent for the current turn. A change is stamped as a manual edit on the server and resets the re-review clock; leave it blank to clear it.",
     },
     tools: {
       hint: 'When enabled, the character may call tools when needed. Disabled tools are rejected even if the model asks to call them.',

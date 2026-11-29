@@ -41,7 +41,7 @@ from kokoro_link.infrastructure.time.system_clock import SystemClock
 _LOGGER = logging.getLogger(__name__)
 
 _AUTO_CHECK_INTERVAL = timedelta(minutes=30)
-_AUTO_REVIEW_MIN_AGE = timedelta(hours=12)
+_AUTO_REVIEW_MIN_AGE = timedelta(hours=6)
 _AUTO_REVIEW_COOLDOWN = timedelta(hours=6)
 _MANUAL_REVIEW_COOLDOWN = timedelta(minutes=5)
 _STALE_SLEEP_INTENT_AGE = timedelta(hours=8)

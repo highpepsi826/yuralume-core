@@ -3160,6 +3160,8 @@ export const messages: MessageSchema = {
       fatigue: '疲労度',
       trust: '信頼度',
       energy: '気力',
+      currentIntent: '現在の意図',
+      currentIntentHint: 'キャラクターのこのターンの短期的な内面の意図です。変更するとサーバー側で手動設定として記録され、再審査の時刻がリセットされます。空欄にすると消去されます。',
     },
     tools: {
       hint: 'このキャラクターが使える補助ツールを切り替えます。',

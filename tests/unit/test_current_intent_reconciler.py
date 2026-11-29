@@ -418,3 +418,83 @@ async def test_late_review_cannot_overwrite_newer_intent() -> None:
     assert updated is not None
     assert updated.state.current_intent == "剛剛收到的新想法。"
     assert updated.state.current_intent_source == "post_turn"
+
+
+@pytest.mark.asyncio
+async def test_seven_hour_old_generic_intent_queues_background_review() -> None:
+    """The re-review threshold is six hours, not twelve."""
+    reviewer = _StaticReviewer(CurrentIntentReview(action="keep"))
+    reconciler, _characters, character = await _wire(
+        state=CharacterState(
+            emotion="pensive",
+            affection=50,
+            fatigue=10,
+            trust=50,
+            energy=70,
+            current_intent="找個合適的時候聊聊。",
+            current_intent_updated_at=NOW - timedelta(hours=7),
+            current_intent_source="post_turn",
+        ),
+        reviewer=reviewer,
+    )
+
+    result = await reconciler.reconcile(character.id, now=NOW)
+
+    assert result.action == "queued_for_llm"
+    await reconciler._tasks[character.id]
+    assert reviewer.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_five_hour_old_generic_intent_stays_valid_without_review() -> None:
+    reviewer = _StaticReviewer(CurrentIntentReview(action="keep"))
+    reconciler, _characters, character = await _wire(
+        state=CharacterState(
+            emotion="pensive",
+            affection=50,
+            fatigue=10,
+            trust=50,
+            energy=70,
+            current_intent="找個合適的時候聊聊。",
+            current_intent_updated_at=NOW - timedelta(hours=5),
+            current_intent_source="post_turn",
+        ),
+        reviewer=reviewer,
+    )
+
+    result = await reconciler.reconcile(character.id, now=NOW)
+
+    assert result.status == "valid"
+    assert result.queued is False
+    assert reviewer.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_expired_candidate_reviews_after_the_six_hour_grace() -> None:
+    reviewer = _StaticReviewer(CurrentIntentReview(action="keep"))
+    reconciler, _characters, character = await _wire(
+        state=CharacterState(
+            emotion="focused",
+            affection=50,
+            fatigue=10,
+            trust=50,
+            energy=70,
+            current_intent="今天 12:30 再找桃桃。",
+            current_intent_updated_at=NOW - timedelta(minutes=10),
+            current_intent_source="post_turn",
+        ),
+        reviewer=reviewer,
+    )
+    # First pass turns the explicit time into an internal candidate at 12:30.
+    await reconciler.reconcile(character.id, now=NOW, manual=True)
+
+    # 12:30 + 6h31m — past the six-hour grace, so the candidate is reviewed
+    # instead of being kept indefinitely.
+    result = await reconciler.reconcile(
+        character.id,
+        now=NOW + timedelta(hours=6, minutes=31),
+    )
+
+    assert result.action == "queued_for_llm"
+    await reconciler._tasks[character.id]
+    assert reviewer.calls == 1

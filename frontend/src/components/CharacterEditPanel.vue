@@ -97,6 +97,7 @@ const form = ref({
   fatigue: 0,
   trust: 50,
   energy: 100,
+  current_intent: '',
 })
 
 const companions = ref<CharacterCompanion[]>([])
@@ -263,6 +264,7 @@ function syncFromCharacter(char: Character) {
     fatigue: char.state.fatigue,
     trust: char.state.trust,
     energy: char.state.energy,
+    current_intent: char.state.current_intent ?? '',
   }
   companions.value = (char.companions ?? []).map(c => ({
     id: c.id,
@@ -316,7 +318,7 @@ async function handleSave() {
       fatigue: form.value.fatigue,
       trust: form.value.trust,
       energy: form.value.energy,
-      current_intent: props.character.state.current_intent ?? null,
+      current_intent: form.value.current_intent || null,
     }
     // 只送可調欄：託管角色的人設欄位受伺服端 allowlist 保護，帶非空值
     // 會整包被 400 拒絕。前端不依賴「靜默丟棄」，直接不組進 payload——
@@ -654,6 +656,12 @@ function handleClearAll() {
           <span class="range-value">{{ form.energy }}</span>
         </div>
       </div>
+
+      <label class="field-label">{{ t('characterEdit.state.currentIntent') }}</label>
+      <textarea v-model="form.current_intent" class="field-textarea" rows="3" />
+      <p v-if="shouldShowTechnicalHints" class="field-hint">
+        {{ t('characterEdit.state.currentIntentHint') }}
+      </p>
     </div>
 
     <div v-if="showToolSettings !== false" class="form-section">
