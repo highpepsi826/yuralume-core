@@ -3,6 +3,20 @@
 Entries are newest first. Work dated before 2026-09-01 is archived in
 `docs/archive/PROGRESS_LOG_ARCHIVE_PRE_2026-09.md`.
 
+### 2026-11-29 - Current-intent editor in the player sidebar (PF-15) (by Claude)
+
+- Status: deployed and verified. Commit `50ca0f3`; image `sha256:68db0586…3c17`;
+  six services `running:healthy`, `/health` ok on three consecutive polls plus
+  independent 200.
+- The intent textarea sat inside the state block that the player sidebar hides
+  (`show-state-settings=false`). It now has its own section behind a new
+  `showIntentEditor` prop (default true) with a plain-language hint
+  (`characterEdit.state.currentIntentPlayerHint`, three locales). The
+  affection/trust sliders stay in the state block.
+- Checks: `vue-tsc -b` clean, `managedCharacterEdit.test.ts` 16 passed; the new
+  i18n key does not appear among `check:i18n` warnings (the command's non-zero
+  exit is three pre-existing ja-JP leaves, identical at HEAD).
+
 ### 2026-11-29 - Editable current intent; review threshold 12h → 6h (PF-15) (by Claude)
 
 - Status: deployed and verified. Commit `a1c68a1`; image `sha256:45ef2dde…ebb4`;
