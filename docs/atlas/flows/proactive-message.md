@@ -74,6 +74,19 @@ symbols:
 只讀 `context.deferred_intents[0]`，而 `should_consume_slot=false` 的放棄
 本來就不會留下可指認的 `revisit_at_iso`。
 
+**另外三個把封鎖固化的來源（查證於 5d4793b，2026-11-29）：**
+
+- `data/prompts/proactive/decider_instructions.txt:7` 把「識相退一步給空間」
+  列為允許的心境之一——它沒有時限，可以讀成永久退開。
+- `data/prompts/post_turn/processor.txt:91` 要求負面事件寫成
+  salience ≥ 0.85 的 `relationship` 記憶。玩家說「要拉黑你」會被固化成
+  「對方封鎖我」，之後每一輪都經 `optional_memories` 回到判斷層。
+- `data/prompts/post_turn/processor.txt:103` 對 `current_intent` 沒有任何
+  內容限制，可以寫出「停止聯絡對方」這種自我封口，而意圖又同時餵給
+  判斷層與組稿層（見上）。
+
+產品層級的處置見 `CHARACTER_CONTACT_BOUNDARY_POLICY_REFERENCE.md`。
+
 ## 相關
 
 - 意圖本身的生命週期（誰寫、誰清、6 小時門檻）見
