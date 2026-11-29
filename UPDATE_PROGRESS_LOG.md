@@ -1623,3 +1623,17 @@ database rows.
   `/health` 200。**沒有回滾、沒有動資料**。
 - 驗證：version commit `a57babe`、Alembic head `p16c0n7act10063`、四個角色
   錯誤 0、Telegram 1 enabled／1 lease／0 errors、媒體 200、未授權 401。
+
+## 2026-11-29 — PF-17 分流訊息只算一則 (by Claude)
+
+- 問題：一次組稿會送到每個通道，合併後的對話時間軸因此有兩筆相同 assistant
+  訊息；判斷層讀成「近半小時連續兩則相同道歉」而拒絕下一次開口。DB 只有一筆
+  `proactive_attempt` `sent`，玩家實際只收到一則。
+- 修法：`_collapse_fanout_duplicates` 在 sanitize 後把「內容相同、時間相差
+  ≤10 分鐘的 assistant 行」收成最早一筆；玩家訊息不套用。
+- Source `26ee8e0`；digest
+  `sha256:38bc1c56a8ad349f6df48df841fda8949b0006e4dcee6b134ed5eec75a17028b`。
+  部署前 compose 備份 `C:\Entertainment\yuralume\backups\coolify-compose-pre-26ee8e0.yml`。
+- 部署再次遇到 Coolify 把六個容器停在 `Created`（公網 503）；同樣以停舊
+  connector、依序 `docker start` 恢復，六服務 healthy、`/health` 200、
+  version commit `26ee8e0`。

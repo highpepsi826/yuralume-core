@@ -137,6 +137,19 @@ hosted overlay 不需要新增同步的佔位。
   `render_conflict_response_line` 的一行「關係衝突時的行為」。四種姿態都
   不能永久退場；它只決定「怎麼靠近」，不決定「能不能」。
 
+## PF-17：一次組稿、多通道分流，只算一則（查證於 26ee8e0，2026-11-29）
+
+- 一次主動組稿會送到每個可用 sink（web conversation、Telegram 綁定、hosted
+  line），**每個通道各寫一筆 assistant 訊息**；`proactive_attempt` 只有一筆
+  `sent`。
+- `_summarize_recent_dialogue` 讀的是 `recent_messages_for_character`（跨來源
+  合併），因此同一句話在合併時間軸上出現兩次；判斷層讀到「近半小時已連續
+  送出兩則相同道歉」，就把下一則開場判成重複而 skip——即使玩家只收到一則。
+- `_collapse_fanout_duplicates`（PF-17）在 sanitize 之後、摘要／逐字尾／
+  語域 turns 之前，把「內容完全相同、時間相差 ≤10 分鐘的 assistant 行」收成
+  最早那一筆。只收 assistant：玩家自己重複同一句話是行為，不是分流。
+- 這是資料形狀的修正，不是政策分支；判斷層仍自行決定要不要開口。
+
 ## 相關
 
 - 意圖本身的生命週期（誰寫、誰清、6 小時門檻）見
