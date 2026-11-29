@@ -128,3 +128,45 @@ async def test_blocks_when_energy_too_low() -> None:
     verdict = await _check(character=_character(energy=10))
     assert not verdict.passed
     assert "energy" in verdict.reason
+
+
+@pytest.mark.asyncio
+async def test_player_quiet_window_replaces_the_default_floor() -> None:
+    """PF-16 §14.4 — the player's quiet-hours setting is the effective
+    window. The gate's 00–07 default is only a fallback for callers that
+    have no preference service; a per-check window must win."""
+    gate = HeuristicProactiveGate(quiet_hour_start=0, quiet_hour_end=7)
+    character = _character()
+
+    night = datetime(2026, 4, 18, 3, 0, tzinfo=timezone.utc)
+    blocked = await gate.check(
+        character=character,
+        trigger=ProactiveTrigger.TICK,
+        now=night,
+        sent_today=0,
+        last_attempt_at=None,
+        idle_minutes=60.0,
+        current_activity=None,
+        local_tz=timezone.utc,
+        quiet_hour_start=2,
+        quiet_hour_end=6,
+    )
+    assert not blocked.passed
+    assert "window 02:00-06:00" in blocked.reason
+
+    # 06:30 is outside the player's 02–06 window but inside the gate's
+    # default 00–07 floor; the override must let it pass.
+    early = datetime(2026, 4, 18, 6, 30, tzinfo=timezone.utc)
+    allowed = await gate.check(
+        character=character,
+        trigger=ProactiveTrigger.TICK,
+        now=early,
+        sent_today=0,
+        last_attempt_at=None,
+        idle_minutes=60.0,
+        current_activity=None,
+        local_tz=timezone.utc,
+        quiet_hour_start=2,
+        quiet_hour_end=6,
+    )
+    assert allowed.passed

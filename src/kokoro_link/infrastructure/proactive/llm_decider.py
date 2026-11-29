@@ -576,6 +576,18 @@ def _build_prompt(context: ProactiveContext) -> str:
         style_instruction=get_default_loader().render("proactive/decider_instructions_style"),
     ))
 
+    # PF-16 §13.3 — when the player's cadence has gone unanswered long
+    # enough to count as debt, the judge's non-safety hold was overridden.
+    # This is the low-pressure instruction the design promises: stay
+    # close, do not press, and accept that a reply may not come.
+    if context.contact_debt_due:
+        sections.append(
+            "【系統提示：聯絡欠帳】今天仍有額度，距離上次聯絡已超過角色設定的節奏。"
+            "這一則請以低壓方式靠近：一句關心、分享你此刻的生活、或一個不要求回覆的念頭。"
+            "不要質問對方為何不回、不要施壓、不要假裝先前的不愉快沒發生；"
+            "角色可以仍然受傷或賭氣，但話裡要留著回來的方向。",
+        )
+
     # HV2 — last, and only on a re-decide. See
     # ``ProactiveContext.honesty_correction`` for why the tail is the only
     # place it may go; ``append_honesty_correction`` returns the body

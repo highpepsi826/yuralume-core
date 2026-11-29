@@ -28,6 +28,21 @@ class ProactiveIntentionDecision:
     risk: str = ""
     best_timing: str = ""
 
+    hold_reason: str = ""
+    """Why the judge held back, as a machine-readable code.
+
+    ``""`` when the slot is consumed. ``safety`` is the only value that
+    may veto a due contact debt — it covers the product safety red
+    lines (self-harm, medical crisis, minors, coercion, an explicit
+    NSFW stop). ``timing``, ``no_motive``, ``duplicate`` and ``other``
+    are advice only: the player's switch, quota and cadence decide
+    whether the character may reach out, and the judge only suggests
+    the moment and angle.
+
+    A free-text ``reason`` could never carry this distinction — it is
+    written in the operator's own language for the audit log, so the
+    dispatcher must never branch on it."""
+
     judge_unavailable: bool = False
     """True when this is a *fail-soft fallback*, not a judgement: the
     judge could not reach its model, or got back something it could not

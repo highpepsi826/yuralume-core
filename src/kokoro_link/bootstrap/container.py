@@ -5479,6 +5479,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         schedule_service=schedule_service,
         operator_persona_service=operator_persona_service,
         relationship_seed_repository=relationship_seed_repository,
+        quiet_hours_service=quiet_hours_service,
         persona_curiosity_service=proactive_persona_curiosity_service,
         persona_curiosity_planner=proactive_persona_curiosity_planner,
         operator_profile_service=operator_profile_service,

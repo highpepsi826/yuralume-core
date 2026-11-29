@@ -72,6 +72,9 @@ class CharacterBackupRecord(BackupRecord):
     proactive_enabled: bool = True
     proactive_daily_limit: int = 3
     proactive_cooldown_minutes: int = 30
+    proactive_pursuit_strength: str = "auto"
+    proactive_max_silence_hours: int = 6
+    proactive_carry_over_enabled: bool = True
     world_awareness_enabled: bool = False
     world_topics: str = "[]"
     subscribed_categories: str = "[]"

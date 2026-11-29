@@ -47,9 +47,20 @@ class BackupRecord(BaseModel):
         data: dict[str, Any] = {}
         for name in cls.model_fields:
             # New nullable/defaulted columns must remain export-compatible
-            # with ORM rows from a pre-migration runtime.  Pydantic still
-            # validates required fields after the fallback is applied.
+            # with ORM rows from a pre-migration runtime. An attribute the
+            # row does not carry at all is skipped so the DTO's own default
+            # applies; passing ``None`` there would fail validation for a
+            # non-nullable field that merely post-dates the row.
+            if not hasattr(row, name):
+                continue
             value = getattr(row, name, None)
+            # A freshly constructed ORM row has not been flushed, so a
+            # column with a ``server_default`` reads as ``None`` here even
+            # though the DTO declares a usable default. Letting the field
+            # default apply is what keeps export compatible with rows from
+            # a runtime that predates the column.
+            if value is None and not cls.model_fields[name].is_required():
+                continue
             if isinstance(value, datetime):
                 value = ensure_utc(value)
             data[name] = value

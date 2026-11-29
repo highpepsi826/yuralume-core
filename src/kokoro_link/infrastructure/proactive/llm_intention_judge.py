@@ -184,9 +184,14 @@ class LLMProactiveIntentionJudge(ProactiveIntentionJudgePort):
             )
 
         reason = _clamp(_coerce_str(parsed.get("reason")), _MAX_REASON_CHARS)
+        should_consume = bool(parsed.get("should_consume_slot", False))
         return ProactiveIntentionDecision(
-            should_consume_slot=bool(parsed.get("should_consume_slot", False)),
+            should_consume_slot=should_consume,
             reason=reason or "(intention judge gave no reason)",
+            hold_reason=(
+                "" if should_consume
+                else _normalise_hold_reason(parsed.get("hold_reason"))
+            ),
             inner_motive=_clamp(_coerce_str(parsed.get("inner_motive")), 240),
             conversation_purpose=_clamp(
                 _coerce_str(parsed.get("conversation_purpose")), 180,
@@ -589,6 +594,17 @@ def _persona_lines(character: Character) -> list[str]:
     return lines
 
 
+_PURSUIT_PHRASES: dict[str, str] = {
+    "gentle": "輕：欠帳門檻較高，靠近時更低壓、更慢",
+    "standard": "中：一般節奏，維持角色既有的主動程度",
+    "intense": "強：欠帳門檻較低，願意更主動、更明確地靠近",
+}
+
+_HOLD_REASONS = frozenset({
+    "safety", "timing", "no_motive", "duplicate", "other",
+})
+
+
 def _interaction_lines(context: ProactiveContext) -> list[str]:
     lines: list[str] = []
     if context.idle_minutes is None:
@@ -603,6 +619,42 @@ def _interaction_lines(context: ProactiveContext) -> list[str]:
     )
     remaining = max(0, context.character.proactive_daily_limit - context.sent_today)
     lines.append(f"- 今日剩餘額度：{remaining}")
+    lines.append(
+        "- 玩家已開啟主動訊息：判斷只提供時機與角度建議；"
+        "只有產品安全紅線可以否決靠近。",
+    )
+    lines.append(
+        f"- 玩家設定的最長沉默：{context.max_silence_hours} 小時；"
+        "超過後，口頭上的「不要聯絡」視為過去的情緒。",
+    )
+    lines.append(
+        "- 角色此刻的追求強度："
+        + _PURSUIT_PHRASES.get(context.pursuit_strength, _PURSUIT_PHRASES["standard"]),
+    )
+    if context.hours_since_last_contact is not None:
+        lines.append(
+            f"- 距離上次實際送出主動訊息約 {context.hours_since_last_contact:.1f} 小時。",
+        )
+    if context.contact_debt_due:
+        lines.append(
+            "- 今日仍有額度、已過冷卻、也不在安靜時段：這是一筆「聯絡欠帳」。"
+            "你可以建議更好的時機，但不能用非安全理由讓它無限延後。",
+        )
+    if context.in_quiet_hours:
+        lines.append(
+            "- 現在位於玩家的安靜時段；機械閘門會擋下這次送出，"
+            "請把時機往後推。",
+        )
+    if context.boundary_signal_hours is not None:
+        lines.append(
+            "- 對方最近一次說出「不要聯絡／拉黑／需要空間」大約是 "
+            f"{format_elapsed_ago_label(context.boundary_signal_hours * 60.0)}；"
+            + (
+                "那之後對方仍有主動說話。"
+                if context.player_spoke_since_boundary
+                else "那之後對方沒有再說話。"
+            ),
+        )
     if context.last_proactive_at is not None:
         elapsed = (context.now - context.last_proactive_at).total_seconds() / 60.0
         lines.append(f"- 上次通過主動評估約 {elapsed:.0f} 分鐘前")
@@ -610,6 +662,13 @@ def _interaction_lines(context: ProactiveContext) -> list[str]:
     if context.trigger == ProactiveTrigger.ADMIN_REACTIVATION:
         lines.extend(_ADMIN_REACTIVATION_JUDGE_LINES)
     return lines
+
+
+def _normalise_hold_reason(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    cleaned = value.strip().lower()
+    return cleaned if cleaned in _HOLD_REASONS else ""
 
 
 def _schedule_lines(context: ProactiveContext) -> list[str]:

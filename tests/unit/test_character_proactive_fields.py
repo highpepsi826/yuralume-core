@@ -23,6 +23,50 @@ def test_defaults_for_proactive_fields() -> None:
     assert character.proactive_enabled is True
     assert character.proactive_daily_limit == 3
     assert character.proactive_cooldown_minutes == 30
+    assert character.proactive_pursuit_strength == "auto"
+    assert character.proactive_max_silence_hours == 6
+    assert character.proactive_carry_over_enabled is True
+
+
+def test_create_clamps_silence_and_normalises_strength() -> None:
+    low = _character(proactive_max_silence_hours=0)
+    high = _character(proactive_max_silence_hours=10 ** 6)
+    assert low.proactive_max_silence_hours == 1
+    assert high.proactive_max_silence_hours == 168
+    assert _character(
+        proactive_pursuit_strength="sometimes",
+    ).proactive_pursuit_strength == "auto"
+    assert _character(
+        proactive_pursuit_strength="INTENSE",
+    ).proactive_pursuit_strength == "intense"
+
+
+def test_update_respects_the_new_contact_policy_fields() -> None:
+    updated = _character().update(
+        name=None, summary=None, personality=None, interests=None,
+        speaking_style=None, boundaries=None, state=None,
+        proactive_pursuit_strength="gentle",
+        proactive_max_silence_hours=12,
+        proactive_carry_over_enabled=False,
+    )
+    assert updated.proactive_pursuit_strength == "gentle"
+    assert updated.proactive_max_silence_hours == 12
+    assert updated.proactive_carry_over_enabled is False
+
+
+def test_update_leaves_the_new_contact_policy_fields_alone() -> None:
+    character = _character(
+        proactive_pursuit_strength="intense",
+        proactive_max_silence_hours=24,
+        proactive_carry_over_enabled=False,
+    )
+    updated = character.update(
+        name=None, summary=None, personality=None, interests=None,
+        speaking_style=None, boundaries=None, state=None,
+    )
+    assert updated.proactive_pursuit_strength == "intense"
+    assert updated.proactive_max_silence_hours == 24
+    assert updated.proactive_carry_over_enabled is False
 
 
 def test_create_clamps_daily_limit_range() -> None:

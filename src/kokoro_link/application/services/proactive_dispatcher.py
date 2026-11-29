@@ -112,6 +112,10 @@ from kokoro_link.application.services.pre_message_proactive_budget import (
     evaluate_pre_message_proactive_budget,
     evaluate_pre_message_proactive_delay,
 )
+from kokoro_link.application.services.proactive_contact_debt import (
+    evaluate_contact_debt,
+    resolve_pursuit_strength,
+)
 from kokoro_link.application.services.proactive_delivery.eligible_binding import (
     ResolvedProactiveSink,
     find_eligible_proactive_binding,
@@ -242,6 +246,9 @@ from kokoro_link.infrastructure.prompt.temporal_evidence import (
 
 if TYPE_CHECKING:
     from kokoro_link.contracts.visible_slots import VisibleSlotPort
+    from kokoro_link.application.services.quiet_hours_service import (
+        QuietHoursService,
+    )
     from kokoro_link.application.services.deferred_intent_service import (
         DeferredIntentService,
     )
@@ -299,6 +306,23 @@ _RECENT_SENT_LIMIT = 8
 #: plus its lead-in without turning the decider prompt back into a
 #: transcript — the summary is still what carries the wider thread.
 _FRESH_DIALOGUE_TAIL_TURNS = 3
+
+#: PF-16 §5.2 — how long a deliberate skip may stay silent before the
+#: judge is asked again. The judge may name its own future moment;
+#: this is only the system floor under "no appointment was given".
+_SKIP_REVISIT_FALLBACK = timedelta(hours=12)
+
+#: PF-16 — the motive attached to a fallback appointment. It is a
+#: system question ("should I still stay silent?"), not a claim that the
+#: character has something to say; the judge may abandon it again.
+_SYSTEM_REVISIT_MOTIVE = "重新確認是否仍要維持沉默"
+
+#: PF-16 §14.3 — the one low-pressure reason kept when today's quota is
+#: spent. It is deliberately generic: the decider writes the actual
+#: words in the next suitable window, and a player who speaks first
+#: voids it.
+_CARRY_OVER_MOTIVE = "今天還有話想說，但今日額度已用完"
+_CARRY_OVER_TRIGGER = "carry_over"
 
 # How many recalled memories reach the decider / composer prompt. Named
 # because KB8 needs the *rendered* set, not the fetched one: the query
@@ -419,6 +443,15 @@ class _RecentDialogue:
     last_player_text: str = ""
     last_player_at: datetime | None = None
     recent_turns: tuple[tuple[str, str], ...] = ()
+    boundary_signal_hours: float | None = None
+    """Hours since the player's newest spoken block (「拉黑」「不要再
+    聯絡」「需要空間」…), or ``None`` when the loaded window has no such
+    line. Read off the same sanitised messages the summary uses, so the
+    judge's age rule costs no extra query."""
+    player_spoke_since_boundary: bool = False
+    """Whether any player message arrived after that boundary line. A
+    player who keeps talking has not really left, and only this bit can
+    tell the judge that from a summary that merely quotes the outburst."""
 
 
 _NO_RECENT_DIALOGUE = _RecentDialogue()
@@ -520,6 +553,7 @@ class ProactiveDispatcher:
             Callable[[str], Awaitable["tuple[str, str] | None"]] | None
         ) = None,
         story_scene_sessions: "StorySceneSessionRepositoryPort | None" = None,
+        quiet_hours_service: "QuietHoursService | None" = None,
     ) -> None:
         self._characters = character_repository
         self._conversations = conversation_repository
@@ -660,6 +694,7 @@ class ProactiveDispatcher:
         # depending on the whole scene runtime here would make the proactive
         # path import the opener, the waterfall and the quota guard.
         self._story_scene_sessions = story_scene_sessions
+        self._quiet_hours_service = quiet_hours_service
         # M8: shared idempotent line-history recorder — the dispatcher records
         # right after acceptance; the retry worker re-records accepted rows whose
         # append never landed. One implementation keeps them in step.
@@ -881,6 +916,30 @@ class ProactiveDispatcher:
         due_intents = await self._load_due_deferred_intents(
             character_id=character.id, when=when,
         )
+        # PF-16 §14.4 — quiet hours are the player's setting now. The
+        # gate keeps its conservative 00–07 floor only when no service is
+        # wired; the effective window is what the player configured.
+        quiet_start: int | None = None
+        quiet_end: int | None = None
+        if self._quiet_hours_service is not None:
+            try:
+                quiet_window = await self._quiet_hours_service.window(
+                    user_id=character.user_id,
+                )
+                quiet_start = quiet_window.start
+                quiet_end = quiet_window.end
+                in_quiet_hours = quiet_window.contains_hour(local_now.hour)
+            except Exception:
+                _LOGGER.exception(
+                    "proactive: quiet-hours lookup failed character=%s",
+                    character.id,
+                )
+                in_quiet_hours = False
+        else:
+            # No preference service: the gate's own window is the source
+            # of truth. If this tick is still running, the gate already
+            # passed it, so it is not quiet *for this gate*.
+            in_quiet_hours = False
         verdict = await self._gate.check(
             character=character,
             trigger=trigger,
@@ -893,8 +952,25 @@ class ProactiveDispatcher:
             current_activity=current_activity,
             local_tz=operator_tz,
             cooldown_exempt=bool(due_intents),
+            quiet_hour_start=quiet_start,
+            quiet_hour_end=quiet_end,
         )
         if not verdict.passed:
+            # PF-16 §14.3 — a spent daily quota is a "later", not a
+            # "never". Park exactly one low-pressure reason and release it
+            # in the next suitable window; the player speaking first voids
+            # it (handled where the active intents are loaded).
+            if (
+                verdict.reason.startswith("daily limit reached")
+                and character.proactive_carry_over_enabled
+                and has_user_started_interaction
+            ):
+                await self._record_carry_over(
+                    character_id=character_id,
+                    local_tz=operator_tz,
+                    now=when,
+                    quiet_end=quiet_end,
+                )
             return await self._log(
                 character_id=character_id,
                 trigger=trigger,
@@ -1044,6 +1120,23 @@ class ProactiveDispatcher:
             ),
             due_intents,
         )
+        # PF-16 §14.3 — a carried "I still want to say something" is void
+        # the moment the player speaks. The chat turn is the break-in the
+        # carry-over existed to make unnecessary.
+        last_user_activity = getattr(character.state, "last_active_at", None)
+        if last_user_activity is not None:
+            voided = tuple(
+                intent for intent in deferred_intents
+                if intent.trigger == _CARRY_OVER_TRIGGER
+                and ensure_utc(intent.created_at)
+                < ensure_utc(last_user_activity)
+            )
+            if voided:
+                await self._consume_deferred_intents(voided, now=when)
+                deferred_intents = tuple(
+                    intent for intent in deferred_intents
+                    if intent not in voided
+                )
         # HUMANIZATION_ROADMAP §4.2 — observed register / address preference.
         address_preference = await self._load_address_preference(
             character_id=character.id,
@@ -1066,6 +1159,33 @@ class ProactiveDispatcher:
         operator_location_context = prompt_location_fact(operator)
         unanswered_streak = _count_unanswered_streak(
             recent_sent_attempts, idle_minutes=idle_minutes, now=when,
+        )
+        # PF-16 §13.3 / §14 — the player's cadence decision outranks the
+        # judge's veto. The debt is computed from facts already loaded
+        # (quota, attempts, switch); it never sends anything by itself.
+        last_contact_at = (
+            getattr(recent_sent_attempts[0], "decided_at", None)
+            if recent_sent_attempts else None
+        )
+        hours_since_last_contact = (
+            max(
+                0.0,
+                (ensure_utc(when) - ensure_utc(last_contact_at)).total_seconds()
+                / 3600.0,
+            )
+            if last_contact_at is not None else None
+        )
+        contact_debt = evaluate_contact_debt(
+            character=character,
+            sent_today=sent_today,
+            now=when,
+            last_contact_at=last_contact_at,
+            in_quiet_hours=in_quiet_hours,
+            player_has_spoken=has_user_started_interaction,
+        )
+        pursuit_strength = resolve_pursuit_strength(character)
+        max_silence_hours = int(
+            getattr(character, "proactive_max_silence_hours", 6) or 6,
         )
         context = ProactiveContext(
             character=character,
@@ -1109,6 +1229,15 @@ class ProactiveDispatcher:
             resolved_character_salutation=resolved_character_salutation,
             operator_primary_language=operator_primary_language,
             local_tz=operator_tz,
+            boundary_signal_hours=recent_dialogue.boundary_signal_hours,
+            player_spoke_since_boundary=(
+                recent_dialogue.player_spoke_since_boundary
+            ),
+            in_quiet_hours=in_quiet_hours,
+            contact_debt_due=contact_debt.due,
+            hours_since_last_contact=hours_since_last_contact,
+            pursuit_strength=pursuit_strength,
+            max_silence_hours=max_silence_hours,
         )
         if self._intention_judge is not None:
             try:
@@ -1125,7 +1254,11 @@ class ProactiveDispatcher:
                     metadata={"persona_curiosity": persona_curiosity_metadata},
                     now=when,
                 )
-            if not intention.should_consume_slot:
+            if not intention.should_consume_slot and not (
+                contact_debt.due
+                and not intention.judge_unavailable
+                and intention.hold_reason != "safety"
+            ):
                 # F2-3 — a fail-soft skip is not a decision: no motive is
                 # recorded on that path either, so without the restore
                 # the appointment simply vanishes. A judge that looked
@@ -1133,21 +1266,23 @@ class ProactiveDispatcher:
                 # is the character's own call.
                 if intention.judge_unavailable:
                     await self._restore_due_revisits(due_intents)
-                elif (
-                    context.deferred_intents
-                    and not intention.inner_motive.strip()
-                ):
-                    # A real judgement that returns no motive deliberately
-                    # abandons the resurfaced thoughts.  Keeping them active
-                    # would make the same "not now" reason reappear until TTL.
-                    await self._consume_deferred_intents(
-                        context.deferred_intents,
-                        now=when,
-                    )
                 else:
-                    # HUMANIZATION_ROADMAP §3.4 — park the motive so the
-                    # next tick can re-evaluate timing instead of forgetting
-                    # an authentic urge after one bad moment.
+                    if (
+                        context.deferred_intents
+                        and not intention.inner_motive.strip()
+                    ):
+                        # A real judgement that returns no motive abandons
+                        # the resurfaced thoughts. Consuming them stops the
+                        # same "not now" reason from reappearing until TTL.
+                        await self._consume_deferred_intents(
+                            context.deferred_intents,
+                            now=when,
+                        )
+                    # PF-16 §5.2 — a skip must leave a re-evaluation
+                    # point. Without one, the 11/28 verdict ("blocked, no
+                    # motive, no revisit") recurs forever. The fallback
+                    # is a system appointment, not a claim that the
+                    # character has something to say.
                     await self._record_deferred_intent(
                         character_id=character_id,
                         trigger=trigger,
@@ -1163,6 +1298,17 @@ class ProactiveDispatcher:
                     reason=_format_intention_skip_reason(intention),
                     metadata={"persona_curiosity": persona_curiosity_metadata},
                     now=when,
+                )
+            if not intention.should_consume_slot:
+                # PF-16 §13.3 / §14 — the judge suggested waiting, but the
+                # player's cadence and the elapsed silence say otherwise.
+                # Only a safety hold may still veto; everything else is
+                # advice, and the decider gets a low-pressure instruction.
+                _LOGGER.info(
+                    "proactive: contact debt overrides judge hold "
+                    "character=%s hold_reason=%s",
+                    character_id,
+                    intention.hold_reason or "(none)",
                 )
         try:
             decision = await self._decider.decide(context)
@@ -2899,6 +3045,9 @@ class ProactiveDispatcher:
             character, messages, now=now, local_tz=local_tz,
         )
         last_player = _last_player_turn(messages)
+        boundary_hours, spoke_since_boundary = _boundary_signal(
+            messages, now=now,
+        )
         return _RecentDialogue(
             summary="\n\n".join(
                 part for part in ((summary or "").strip(), fresh_tail) if part
@@ -2911,6 +3060,8 @@ class ProactiveDispatcher:
                 if last_player else None
             ),
             recent_turns=_recent_register_turns(messages),
+            boundary_signal_hours=boundary_hours,
+            player_spoke_since_boundary=spoke_since_boundary,
         )
 
     async def _has_user_started_interaction(self, character: Character) -> bool:
@@ -3259,20 +3410,86 @@ The invitation this dispatcher
     ) -> None:
         if self._deferred_intents is None:
             return
+        revisit_at = _parse_revisit_at(
+            decision.revisit_at_iso, local_tz=local_tz, now=now,
+        )
+        if not decision.inner_motive.strip():
+            # PF-16 §5.2 — this is the 11/28 death loop: a skip with no
+            # motive used to store nothing at all, so "not now" became
+            # "never". Leave a system appointment so the question is asked
+            # again. A safety hold is the exception: there is no thought
+            # to revisit, and re-asking would turn a stop into pressure.
+            if decision.hold_reason == "safety":
+                return
+            if revisit_at is None:
+                revisit_at = now + _SKIP_REVISIT_FALLBACK
+            decision = replace(
+                decision,
+                inner_motive=_SYSTEM_REVISIT_MOTIVE,
+            )
+        # A skip that already carries a motive is stored under its own
+        # TTL and re-surfaces through ``list_active``; inventing an alarm
+        # there would additionally waive the cooldown on every tick, so
+        # only a concrete time the judge named is kept (T2).
         try:
             await self._deferred_intents.record_if_useful(
                 character_id=character_id,
                 operator_id=DEFAULT_OPERATOR_ID,
                 trigger=trigger.value,
                 decision=decision,
-                revisit_at=_parse_revisit_at(
-                    decision.revisit_at_iso, local_tz=local_tz, now=now,
-                ),
+                revisit_at=revisit_at,
                 now=now,
             )
         except Exception:
             _LOGGER.exception(
                 "deferred_intent record crashed character=%s",
+                character_id,
+            )
+
+    async def _record_carry_over(
+        self,
+        *,
+        character_id: str,
+        local_tz: tzinfo,
+        now: datetime,
+        quiet_end: int | None,
+    ) -> None:
+        """Keep one low-pressure reason after today's quota is spent.
+
+        Released the next local morning (never at the midnight reset), so
+        the character does not ring the player the instant the counter
+        flips. ``record_if_useful`` already coalesces semantically
+        identical rows, which is what keeps this at one.
+        """
+        if self._deferred_intents is None:
+            return
+        local_now = ensure_utc(now).astimezone(local_tz)
+        release_hour = min(
+            23, max(9, int(quiet_end if quiet_end is not None else 9)),
+        )
+        anchor = local_now.replace(
+            hour=release_hour, minute=0, second=0, microsecond=0,
+        )
+        if anchor <= local_now:
+            anchor += timedelta(days=1)
+        decision = ProactiveIntentionDecision(
+            should_consume_slot=True,
+            reason="daily limit reached; carry over to the next window",
+            inner_motive=_CARRY_OVER_MOTIVE,
+            revisit_at_iso=anchor.strftime("%Y-%m-%dT%H:%M"),
+        )
+        try:
+            await self._deferred_intents.record_if_useful(
+                character_id=character_id,
+                operator_id=DEFAULT_OPERATOR_ID,
+                trigger=_CARRY_OVER_TRIGGER,
+                decision=decision,
+                revisit_at=anchor.astimezone(timezone.utc),
+                now=now,
+            )
+        except Exception:
+            _LOGGER.exception(
+                "deferred_intent carry-over crashed character=%s",
                 character_id,
             )
 
@@ -3840,6 +4057,62 @@ def _recent_register_turns(
             continue
         turns.append((str(role), content))
     return tuple(turns[-_REGISTER_RECENT_TURN_LIMIT:])
+
+
+_BOUNDARY_PHRASES = (
+    "拉黑", "封鎖", "屏蔽", "黑名單",
+    "不要再聯絡", "別再聯絡", "不要聯絡我", "不要再找我", "別再找我",
+    "不想聯絡", "不想再聯絡", "需要空間", "給我空間", "想一個人",
+    "分手", "我要走了", "我走了", "再見了",
+    "block me", "blocked you", "don't contact", "do not contact",
+    "leave me alone", "stop messaging", "stop contacting",
+)
+
+
+def _boundary_signal(
+    messages: list[Message], *, now: datetime,
+) -> tuple[float | None, bool]:
+    """Age of the newest spoken block, and whether the player spoke after.
+
+    PF-16: the judge used to receive the block line in the transcript
+    with no age and no later-turn signal, so the same sentence read as a
+    standing prohibition forever. Both facts are derived from the
+    messages this load already holds — no extra query, and the word list
+    only *locates* a candidate line; every decision about it stays with
+    the judge.
+
+    ``None`` when no player message in the window carries one of the
+    phrases, or when the matching turn has no usable timestamp (an
+    undated line cannot support an age argument, and inventing one would
+    recreate the original defect in the other direction).
+    """
+    latest_at: datetime | None = None
+    for message in messages:
+        if message.role is not MessageRole.USER:
+            continue
+        content = (message.content or "").strip().lower()
+        if not content:
+            continue
+        if not any(phrase in content for phrase in _BOUNDARY_PHRASES):
+            continue
+        created = getattr(message, "created_at", None)
+        if created is None:
+            continue
+        latest_at = ensure_utc(created)
+    if latest_at is None:
+        return None, False
+    spoke_after = False
+    for message in messages:
+        if message.role is not MessageRole.USER:
+            continue
+        if not (message.content or "").strip():
+            continue
+        created = getattr(message, "created_at", None)
+        if created is not None and ensure_utc(created) > latest_at:
+            spoke_after = True
+            break
+    hours = max(0.0, (ensure_utc(now) - latest_at).total_seconds() / 3600.0)
+    return hours, spoke_after
 
 
 def _last_player_turn(messages: list[Message]) -> Message | None:

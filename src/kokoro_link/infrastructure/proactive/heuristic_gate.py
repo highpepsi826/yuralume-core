@@ -140,6 +140,8 @@ class HeuristicProactiveGate(ProactiveGatePort):
         current_activity: ScheduleActivity | None,
         local_tz: tzinfo | None = None,
         cooldown_exempt: bool = False,
+        quiet_hour_start: int | None = None,
+        quiet_hour_end: int | None = None,
     ) -> GateVerdict:
         # Promise-fulfilment triggers bypass every gate below. Two
         # flavours:
@@ -208,14 +210,22 @@ class HeuristicProactiveGate(ProactiveGatePort):
                 )
 
         local_hour = _local_hour(now, local_tz or self._local_tz)
+        quiet_start = (
+            self._quiet_start if quiet_hour_start is None
+            else max(0, min(23, int(quiet_hour_start)))
+        )
+        quiet_end = (
+            self._quiet_end if quiet_hour_end is None
+            else max(0, min(24, int(quiet_hour_end)))
+        )
         if policy.quiet_hours and _is_quiet_hour(
-            local_hour, self._quiet_start, self._quiet_end,
+            local_hour, quiet_start, quiet_end,
         ):
             return GateVerdict(
                 passed=False,
                 reason=(
                     f"night-hours floor ({local_hour:02d}:xx local, "
-                    f"window {self._quiet_start:02d}:00-{self._quiet_end:02d}:00)"
+                    f"window {quiet_start:02d}:00-{quiet_end:02d}:00)"
                 ),
             )
 

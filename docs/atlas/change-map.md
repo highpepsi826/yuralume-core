@@ -173,11 +173,22 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 
 **層：** `application` + `infrastructure`
 
+（PF-16 於 2026-11-29 更新：新增 `proactive_contact_debt.py`、判斷層
+`hold_reason`／訊號年齡、玩家安靜時段與 carry-over；見
+`flows/proactive-message.md` 的 PF-16 段。）
+
 **檔案：**
 - `application/services/proactive_dispatcher.py`（90 天內 8 次）
+- `application/services/proactive_contact_debt.py`（PF-16 的欠帳計算）
 - `infrastructure/proactive/llm_decider.py`
+- `infrastructure/proactive/llm_intention_judge.py`
+- `infrastructure/proactive/heuristic_gate.py`
+- `data/prompts/proactive/intention_judge.txt`、`decider_instructions.txt`
 - `contracts/proactive.py`
 - 相關 feature key：`FEATURE_PROACTIVE_INTENTION`、`FEATURE_PROACTIVE_MESSAGE`
+
+**必跑測試：** `test_proactive_dispatcher*.py`、`test_proactive_contact_debt.py`、
+`test_heuristic_gate.py`、`test_llm_proactive_intention_judge.py`
 
 **不可違反：**
 - 入站投遞 at-most-once，重複一律偏向丟棄（見 `invariants.md` §D）。

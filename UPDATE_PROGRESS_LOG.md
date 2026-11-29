@@ -1538,3 +1538,20 @@ database rows.
   四個應用角色重啟後日誌無錯誤。
 - 未由本次驗證：admin 登入、代表性媒體讀取、Telegram polling 擁有者；真實模型
   是否照指示判定約定與改寫行程；託管佇列中改期後的 release job。待 owner 試玩。
+
+## 2026-11-29 — PF-16 口頭封鎖、建議制主動訊息與玩家聯絡設定 (by Claude)
+
+- Source：`local/customizations` 本回合 commit；設計：
+  `CHARACTER_CONTACT_BOUNDARY_POLICY_REFERENCE.md`。**新增 migration
+  `p16c0n7act10062`，尚未部署。**
+- 內容：footer 最高原則拆成兩條；post-turn 禁止自我封口與氣話固化；判斷層
+  `hold_reason`、口頭封鎖與訊號年齡；無動機 skip 補 12 小時重評；聯絡欠帳、
+  carry-over、玩家安靜時段、追求強度、最長沉默。
+- 檢查：`tests/unit -k "register or prompt or intent or proactive"` 2546 passed，
+  5 個既有失敗（cold-start ×2、backup registry、feed composer、chat footer
+  language）；24 個 golden 重生且 diff 只含預期變更；`vue-tsc`、`vite build`、
+  `vitest`（1 個既有 flaky 單獨重跑通過）；`atlas_check` 0 error；
+  `fork_delta_check` 0 missing anchor。
+- 部署：未部署。新 migration 需先做 PostgreSQL 備份、確認 Coolify 六服務、
+  取得 owner 明確同意；之後再更新四個應用角色並做健康／登入／媒體／
+  Telegram polling 檢查。

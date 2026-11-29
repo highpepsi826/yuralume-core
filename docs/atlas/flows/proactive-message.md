@@ -1,20 +1,27 @@
 ---
 doc: flow-proactive-message
 tier: atlas
-verified_at_commit: 5d4793b
+verified_at_commit: 191a01b
 verified_at: 2026-11-29
 sources:
   - src/kokoro_link/application/services/proactive_dispatcher.py
+  - src/kokoro_link/application/services/proactive_contact_debt.py
   - src/kokoro_link/infrastructure/proactive/llm_intention_judge.py
   - src/kokoro_link/infrastructure/proactive/llm_decider.py
+  - src/kokoro_link/infrastructure/proactive/heuristic_gate.py
   - src/kokoro_link/data/prompts/proactive/intention_judge.txt
+  - src/kokoro_link/data/prompts/proactive/decider_instructions.txt
   - src/kokoro_link/contracts/proactive.py
   - src/kokoro_link/infrastructure/prompt/current_intent.py
   - src/kokoro_link/application/services/current_intent_reconciler.py
 symbols:
   - src/kokoro_link/application/services/proactive_dispatcher.py::ProactiveDispatcher
   - src/kokoro_link/application/services/proactive_dispatcher.py::_summarize_recent_dialogue
-  - src/kokoro_link/application/services/proactive_dispatcher.py::_profile_proactive_register
+  - src/kokoro_link/application/services/proactive_dispatcher.py::_boundary_signal
+  - src/kokoro_link/application/services/proactive_dispatcher.py::_record_carry_over
+  - src/kokoro_link/application/services/proactive_contact_debt.py::evaluate_contact_debt
+  - src/kokoro_link/application/services/proactive_contact_debt.py::resolve_pursuit_strength
+  - src/kokoro_link/infrastructure/proactive/heuristic_gate.py::HeuristicProactiveGate
   - src/kokoro_link/infrastructure/proactive/llm_intention_judge.py::_optional_current_intent_block
   - src/kokoro_link/infrastructure/proactive/llm_intention_judge.py::_optional_deferred_intents_block
   - src/kokoro_link/infrastructure/prompt/current_intent.py::render_current_intent_fact_lines
@@ -53,6 +60,13 @@ symbols:
 爭執是表演性的（PF-13／PF-14 修的訊號只到聊天回合與回覆守門，
 `_profile_proactive_register` 拿到的是**草稿寫完之後**用的語域，判斷層在此之前）。
 
+自 PF-16 起，判斷層的 `${interaction_block}`（Python 組裝，不是新模板佔位）
+另外帶入：玩家已開啟主動訊息（判斷只提供建議）、玩家設定的最長沉默、
+角色此刻的追求強度（`gentle`／`standard`／`intense`）、距離上次實際送出
+的小時數與是否已形成聯絡欠帳，以及最近的「不要聯絡／拉黑」訊號年齡和
+那之後玩家是否還主動說話。因為走既有 `interaction_block`，baseline 與
+hosted overlay 不需要新增同步的佔位。
+
 ## 「玩家說不再聯絡」為什麼會讓角色永遠不開口（查證於 5d4793b，2026-11-29）
 
 沒有程式閘門。`should_consume_slot=false` 就跳過，而這個判斷完全是
@@ -86,6 +100,36 @@ symbols:
   判斷層與組稿層（見上）。
 
 產品層級的處置見 `CHARACTER_CONTACT_BOUNDARY_POLICY_REFERENCE.md`。
+
+## PF-16：建議制、聯絡欠帳與玩家設定（查證於 191a01b + PF-16 工作區，2026-11-29）
+
+- **`hold_reason`**：判斷層輸出可機器讀取的 skip 原因
+  （`safety`／`timing`／`no_motive`／`duplicate`／`other`）。只有 `safety`
+  （自傷、醫療危機、未成年、脅迫、NSFW 明確停止訊號）能否決已到期的欠帳；
+  其餘都降級為建議。`reason` 是給操作者看的自然語言，dispatcher 不對它分支。
+- **放棄必留重評**：`should_consume_slot=false` 且 `inner_motive` 為空時，
+  dispatcher 補一筆 12 小時後的重評，動機是系統字串
+  「重新確認是否仍要維持沉默」。已有動機的 skip 仍靠 deferred intent 的 TTL
+  浮現，不額外塞鬧鐘（額外鬧鐘會每次繞過冷卻）。`safety` 且無動機時不建立。
+- **聯絡欠帳**：`proactive_contact_debt.evaluate_contact_debt` 以
+  剩餘額度、安靜時段、玩家是否已互動、最後一次**實際送出**（沒有則用角色
+  `created_at`）與追求強度門檻（gentle 36h／standard 24h／intense 12h）
+  計算。欠帳到期且判斷層的 `hold_reason != "safety"` 時，dispatcher 越過
+  skip 進入 decider，並在 prompt 尾端加一段低壓指令；decider 仍可選擇不說。
+- **追求強度**：角色欄位 `proactive_pursuit_strength`（`auto` 時由既有的
+  `operator_pace_preference` 推導），只決定欠帳門檻，不決定「能不能」。
+- **待回覆（carry-over）**：每日額度用完、`proactive_carry_over_enabled=True`
+  且玩家已互動時，建立一筆 `trigger="carry_over"` 的 deferred intent；
+  重評點是下一個當地日 09:00（安靜時段結束更晚則取較晚者），不在午夜
+  額度重置時發。只保留一筆；玩家先說話（`state.last_active_at > created_at`）
+  即 consume。
+- **安靜時段**：dispatcher 用 `QuietHoursService.window(user_id=character.user_id)`
+  解析玩家視窗，透過 gate 的 `quiet_hour_start` / `quiet_hour_end` 參數
+  覆寫寫死的 00–07 預設。承諾型 trigger（`PENDING_FOLLOW_UP` /
+  `SCHEDULED_PROMISE`）仍走既有豁免。服務未接線時維持 00–07。
+- **最長沉默**：`CurrentIntentReconciler` 的自我封口到期改用
+  `character.proactive_max_silence_hours`（1–168，預設 6）；
+  `auto_review_min_age` 只保留為「多久才值得再問一次」的節流，不是沉默上限。
 
 ## 相關
 

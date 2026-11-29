@@ -125,6 +125,11 @@ export type OperatorPacePreference = '' | 'more_active' | 'balanced' | 'more_qui
 
 export type ProactiveRhythm = 'quiet' | 'balanced' | 'lively'
 
+/** How hard the character may pursue contact. ``auto`` derives from the
+ * character's existing pace preference; the other three set the contact
+ * debt threshold explicitly (gentle 36h / standard 24h / intense 12h). */
+export type ProactivePursuitStrength = 'auto' | 'gentle' | 'standard' | 'intense'
+
 export type CharacterPersonalityTypeCode =
   | ''
   | 'INTJ' | 'INTP' | 'ENTJ' | 'ENTP'
@@ -230,6 +235,9 @@ export interface Character {
   proactive_enabled: boolean
   proactive_daily_limit: number
   proactive_cooldown_minutes: number
+  proactive_pursuit_strength: ProactivePursuitStrength
+  proactive_max_silence_hours: number
+  proactive_carry_over_enabled: boolean
   proactive_rhythm: ProactiveRhythm
   feed_daily_limit: number
   world_awareness_enabled: boolean
@@ -316,6 +324,9 @@ export interface CreateCharacterRequest {
   proactive_enabled?: boolean
   proactive_daily_limit?: number
   proactive_cooldown_minutes?: number
+  proactive_pursuit_strength?: ProactivePursuitStrength
+  proactive_max_silence_hours?: number
+  proactive_carry_over_enabled?: boolean
   feed_daily_limit?: number
   world_awareness_enabled?: boolean
   world_topics?: string[]
@@ -360,6 +371,9 @@ export interface UpdateCharacterRequest {
   proactive_enabled?: boolean | null
   proactive_daily_limit?: number | null
   proactive_cooldown_minutes?: number | null
+  proactive_pursuit_strength?: ProactivePursuitStrength | null
+  proactive_max_silence_hours?: number | null
+  proactive_carry_over_enabled?: boolean | null
   feed_daily_limit?: number | null
   world_awareness_enabled?: boolean | null
   world_topics?: string[] | null

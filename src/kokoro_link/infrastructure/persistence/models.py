@@ -216,6 +216,15 @@ class CharacterRow(Base):
     )
     proactive_daily_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
     proactive_cooldown_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    proactive_pursuit_strength: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="auto", server_default="auto",
+    )
+    proactive_max_silence_hours: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=6, server_default="6",
+    )
+    proactive_carry_over_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true(),
+    )
 
     world_awareness_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False,

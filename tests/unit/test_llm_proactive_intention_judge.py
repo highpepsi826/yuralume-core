@@ -375,8 +375,10 @@ async def test_parses_revisit_at_iso_and_prompt_asks_for_it() -> None:
     prompt = model.captured_prompt or ""
     assert "revisit_at_iso" in prompt
     # The instruction must stay a semantic judgement, not a trigger list:
-    # vague timing is explicitly told to leave the field blank.
-    assert "留空字串，不要硬湊一個時間" in prompt
+    # vague timing is explicitly told to leave the field blank — but an
+    # empty field is a system fallback now, not permanent abandonment.
+    assert "留空不代表永久放棄" in prompt
+    assert "hold_reason" in prompt
     assert "現在送出，或放棄" in prompt
     assert "同一個模糊的 later／evening 理由再次續命" in prompt
     assert "inner_motive、conversation_purpose、expected_reply" in prompt

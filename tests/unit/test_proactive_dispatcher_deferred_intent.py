@@ -11,6 +11,7 @@ Reuses the in-memory dispatcher harness from ``test_proactive_dispatcher.py``.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -219,7 +220,10 @@ async def test_intention_skip_records_deferred_intent_with_motive() -> None:
 
 
 @pytest.mark.asyncio
-async def test_intention_skip_without_motive_does_not_record() -> None:
+async def test_intention_skip_without_motive_leaves_a_fallback_appointment() -> None:
+    """PF-16 §5.2 — the 11/28 death loop: a skip with no motive used to
+    store nothing at all, so "not now" became "never". It now leaves a
+    system appointment the next judge call can act on."""
     repo = InMemoryDeferredIntentRepository()
     svc = DeferredIntentService(
         repository=repo, settings=HumanizationSettings(),
@@ -229,6 +233,7 @@ async def test_intention_skip_without_motive_does_not_record() -> None:
         reason="只有素材沒動機",
         inner_motive="",
         risk="像新聞推播",
+        hold_reason="no_motive",
     )
     dispatcher, _, char_repo = _dispatcher(
         intention_decision=skip_decision, deferred_service=svc,
@@ -240,6 +245,39 @@ async def test_intention_skip_without_motive_does_not_record() -> None:
         trigger=ProactiveTrigger.TICK,
         now=_NOW,
     )
+
+    snap = repo.snapshot()
+    assert len(snap) == 1
+    assert snap[0].status == STATUS_ACTIVE
+    assert snap[0].inner_motive == "重新確認是否仍要維持沉默"
+    assert snap[0].revisit_at == _NOW + timedelta(hours=12)
+
+
+@pytest.mark.asyncio
+async def test_safety_skip_without_motive_records_nothing() -> None:
+    """A safety stop is not a timing decision — re-asking it would turn
+    the stop into pressure."""
+    repo = InMemoryDeferredIntentRepository()
+    svc = DeferredIntentService(
+        repository=repo, settings=HumanizationSettings(),
+    )
+    skip_decision = ProactiveIntentionDecision(
+        should_consume_slot=False,
+        reason="NSFW 明確停止訊號",
+        inner_motive="",
+        hold_reason="safety",
+    )
+    dispatcher, _, char_repo = _dispatcher(
+        intention_decision=skip_decision, deferred_service=svc,
+    )
+    character = await _build_character(char_repo)
+
+    await dispatcher.evaluate(
+        character_id=character.id,
+        trigger=ProactiveTrigger.TICK,
+        now=_NOW,
+    )
+
     assert repo.snapshot() == []
 
 
@@ -901,3 +939,140 @@ async def test_disabled_feature_flag_skips_record_and_inject() -> None:
     )
     assert repo.snapshot() == []
     assert judge.received_intents == ()
+
+
+@pytest.mark.asyncio
+async def test_contact_debt_overrides_a_non_safety_hold() -> None:
+    """PF-16 §13.3 — the player's cadence outranks a timing/no-motive
+    hold. The decider still writes the message; the judge only advised."""
+    svc, _ = _service()
+    attempts = InMemoryProactiveAttemptRepository()
+    char_repo = InMemoryCharacterRepository()
+    character = await _build_character(char_repo)
+    character = replace(character, created_at=_NOW - timedelta(hours=30))
+    await char_repo.save(character)
+
+    dispatcher, _, _ = _dispatcher(
+        intention_decision=ProactiveIntentionDecision(
+            should_consume_slot=False,
+            reason="時機不太好",
+            inner_motive="想問對方今天過得如何",
+            hold_reason="timing",
+        ),
+        deferred_service=svc,
+        gate=_daytime_gate(),
+        character_repo=char_repo,
+        attempt_repo=attempts,
+    )
+
+    attempt = await dispatcher.evaluate(
+        character_id=character.id,
+        trigger=ProactiveTrigger.TICK,
+        now=_NOW,
+    )
+
+    assert attempt.outcome == ProactiveOutcome.SENT
+
+
+@pytest.mark.asyncio
+async def test_a_safety_hold_still_vetoes_a_due_debt() -> None:
+    svc, _ = _service()
+    attempts = InMemoryProactiveAttemptRepository()
+    char_repo = InMemoryCharacterRepository()
+    character = await _build_character(char_repo)
+    character = replace(character, created_at=_NOW - timedelta(hours=30))
+    await char_repo.save(character)
+
+    dispatcher, _, _ = _dispatcher(
+        intention_decision=ProactiveIntentionDecision(
+            should_consume_slot=False,
+            reason="對方明確停止",
+            inner_motive="",
+            hold_reason="safety",
+        ),
+        deferred_service=svc,
+        gate=_daytime_gate(),
+        character_repo=char_repo,
+        attempt_repo=attempts,
+    )
+
+    attempt = await dispatcher.evaluate(
+        character_id=character.id,
+        trigger=ProactiveTrigger.TICK,
+        now=_NOW,
+    )
+
+    assert attempt.outcome == ProactiveOutcome.INTENTION_SKIPPED
+
+
+@pytest.mark.asyncio
+async def test_spent_quota_parks_one_carry_over_for_the_next_morning() -> None:
+    """PF-16 §14.3 — a spent quota is "later", not "never"; the release
+    is the next local morning, not the midnight reset."""
+    svc, repo = _service()
+    char_repo = InMemoryCharacterRepository()
+    character = await _build_character(char_repo)
+    character = replace(character, proactive_daily_limit=0)
+    await char_repo.save(character)
+
+    dispatcher, _, _ = _dispatcher(
+        intention_decision=ProactiveIntentionDecision(
+            should_consume_slot=True,
+            reason="should not be reached",
+        ),
+        deferred_service=svc,
+        gate=_daytime_gate(),
+        character_repo=char_repo,
+    )
+
+    attempt = await dispatcher.evaluate(
+        character_id=character.id,
+        trigger=ProactiveTrigger.TICK,
+        now=_NOW,
+    )
+
+    assert attempt.outcome == ProactiveOutcome.GATE_BLOCKED
+    carry = [row for row in repo.snapshot() if row.trigger == "carry_over"]
+    assert len(carry) == 1
+    assert carry[0].status == STATUS_ACTIVE
+    assert carry[0].revisit_at == datetime(
+        2026, 5, 21, 9, 0, tzinfo=timezone.utc,
+    )
+
+
+@pytest.mark.asyncio
+async def test_player_speaking_voids_a_carry_over() -> None:
+    svc, repo = _service()
+    char_repo = InMemoryCharacterRepository()
+    character = await _build_character(char_repo)
+    parked = await repo.add(DeferredIntent.new(
+        character_id=character.id,
+        operator_id=DEFAULT_OPERATOR_ID,
+        trigger="carry_over",
+        inner_motive="今天還有話想說，但今日額度已用完",
+        now=_NOW - timedelta(hours=2),
+    ))
+    dispatcher, judge, _ = _dispatcher(
+        intention_decision=ProactiveIntentionDecision(
+            should_consume_slot=False,
+            reason="等對方先說",
+            inner_motive="",
+            hold_reason="timing",
+        ),
+        deferred_service=svc,
+        character_repo=char_repo,
+    )
+
+    # ``_build_character`` sets last_active_at to one hour ago — after the
+    # carry-over was parked, so the player has spoken since.
+    attempt = await dispatcher.evaluate(
+        character_id=character.id,
+        trigger=ProactiveTrigger.TICK,
+        now=_NOW,
+    )
+
+    assert attempt.outcome == ProactiveOutcome.INTENTION_SKIPPED
+    assert judge.received_intents == ()
+    assert [row.status for row in repo.snapshot() if row.id == parked.id] == [
+        STATUS_CONSUMED,
+    ]

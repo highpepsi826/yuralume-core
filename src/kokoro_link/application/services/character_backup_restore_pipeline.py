@@ -58,6 +58,8 @@ from kokoro_link.domain.entities.character import (
     FREEZE_REASON_RESTORE,
     clamp_daily_limit,
     clamp_feed_daily_limit,
+    clamp_proactive_max_silence,
+    normalise_proactive_pursuit_strength,
 )
 from kokoro_link.domain.entities.pending_follow_up import (
     PendingFollowUpKind,
@@ -588,6 +590,18 @@ class CharacterRestorePipeline:
             if "feed_daily_limit" in kwargs:
                 kwargs["feed_daily_limit"] = clamp_feed_daily_limit(
                     kwargs["feed_daily_limit"],
+                )
+            if "proactive_max_silence_hours" in kwargs:
+                kwargs["proactive_max_silence_hours"] = (
+                    clamp_proactive_max_silence(
+                        int(kwargs["proactive_max_silence_hours"] or 6),
+                    )
+                )
+            if "proactive_pursuit_strength" in kwargs:
+                kwargs["proactive_pursuit_strength"] = (
+                    normalise_proactive_pursuit_strength(
+                        kwargs["proactive_pursuit_strength"],
+                    )
                 )
 
         assigned: set[str] = set()

@@ -139,6 +139,8 @@ class CharacterLora:
 
 _DEFAULT_PROACTIVE_DAILY_LIMIT = 3
 _DEFAULT_PROACTIVE_COOLDOWN_MINUTES = 30
+_DEFAULT_PROACTIVE_MAX_SILENCE_HOURS = 6
+_PURSUIT_STRENGTH_VALUES = frozenset({"auto", "gentle", "standard", "intense"})
 _DEFAULT_FEED_DAILY_LIMIT = 3
 
 # Sentinel used by ``Character.update`` to tell "caller did not pass
@@ -262,6 +264,22 @@ class Character:
     proactive_cooldown_minutes: int = _DEFAULT_PROACTIVE_COOLDOWN_MINUTES
     """Minimum gap (minutes) between any two proactive evaluations
     going past the gate for the same character."""
+    proactive_pursuit_strength: str = "auto"
+    """How hard the character may pursue contact: ``auto`` (derive from
+    ``operator_pace_preference``), ``gentle``, ``standard`` or
+    ``intense``. Decides the contact-debt threshold — how long silence
+    may last before the judge loses its veto — never whether the
+    character may reach out. PF-16 §13.4 / §14.4."""
+    proactive_max_silence_hours: int = _DEFAULT_PROACTIVE_MAX_SILENCE_HOURS
+    """Player-configured cap (1–168h) on a self-imposed silence. A
+    self-silencing current intent older than this expires, and a spoken
+    block older than this stops being treated as current policy. Default
+    6h matches the pre-PF-16 review threshold."""
+    proactive_carry_over_enabled: bool = True
+    """When the daily quota is used up, keep one low-pressure reason to
+    write instead of dropping it (PF-16 §14.3). The carried motive is
+    released in the next suitable window, void if the player speaks
+    first."""
     world_awareness_enabled: bool = False
     """When true, the chat prompt includes a ``最近世界上的事`` section
     with a few recent external events ranked against the user's message.
@@ -599,6 +617,9 @@ class Character:
         proactive_enabled: bool = True,
         proactive_daily_limit: int = _DEFAULT_PROACTIVE_DAILY_LIMIT,
         proactive_cooldown_minutes: int = _DEFAULT_PROACTIVE_COOLDOWN_MINUTES,
+        proactive_pursuit_strength: str = "auto",
+        proactive_max_silence_hours: int = _DEFAULT_PROACTIVE_MAX_SILENCE_HOURS,
+        proactive_carry_over_enabled: bool = True,
         world_awareness_enabled: bool = False,
         world_topics: tuple[str, ...] | list[str] | None = None,
         subscribed_categories: tuple[str, ...] | list[str] | None = None,
@@ -650,6 +671,13 @@ class Character:
             proactive_enabled=proactive_enabled,
             proactive_daily_limit=_clamp_daily_limit(proactive_daily_limit),
             proactive_cooldown_minutes=_clamp_cooldown(proactive_cooldown_minutes),
+            proactive_pursuit_strength=_normalise_pursuit_strength(
+                proactive_pursuit_strength,
+            ),
+            proactive_max_silence_hours=_clamp_max_silence(
+                proactive_max_silence_hours,
+            ),
+            proactive_carry_over_enabled=bool(proactive_carry_over_enabled),
             world_awareness_enabled=world_awareness_enabled,
             world_topics=tuple(world_topics or ()),
             subscribed_categories=_normalise_str_tuple(subscribed_categories, lower=True),
@@ -703,6 +731,9 @@ class Character:
         proactive_enabled: bool | None = None,
         proactive_daily_limit: int | None = None,
         proactive_cooldown_minutes: int | None = None,
+        proactive_pursuit_strength: str | None = None,
+        proactive_max_silence_hours: int | None = None,
+        proactive_carry_over_enabled: bool | None = None,
         world_awareness_enabled: bool | None = None,
         world_topics: tuple[str, ...] | list[str] | None = None,
         subscribed_categories: tuple[str, ...] | list[str] | None = None,
@@ -781,6 +812,21 @@ class Character:
             proactive_cooldown_minutes=(
                 self.proactive_cooldown_minutes if proactive_cooldown_minutes is None
                 else _clamp_cooldown(proactive_cooldown_minutes)
+            ),
+            proactive_pursuit_strength=(
+                self.proactive_pursuit_strength
+                if proactive_pursuit_strength is None
+                else _normalise_pursuit_strength(proactive_pursuit_strength)
+            ),
+            proactive_max_silence_hours=(
+                self.proactive_max_silence_hours
+                if proactive_max_silence_hours is None
+                else _clamp_max_silence(proactive_max_silence_hours)
+            ),
+            proactive_carry_over_enabled=(
+                self.proactive_carry_over_enabled
+                if proactive_carry_over_enabled is None
+                else bool(proactive_carry_over_enabled)
             ),
             world_awareness_enabled=(
                 self.world_awareness_enabled if world_awareness_enabled is None
@@ -953,6 +999,34 @@ def _clamp_cooldown(value: int) -> int:
     if value > 24 * 60:
         return 24 * 60
     return value
+
+
+def _clamp_max_silence(value: int) -> int:
+    if value < 1:
+        return 1
+    if value > 168:
+        return 168
+    return value
+
+
+def _normalise_pursuit_strength(value: object) -> str:
+    """Coerce to ``auto|gentle|standard|intense``.
+
+    Unknown values collapse to ``auto`` rather than raising: a typo from
+    the API must not lock a player out of their character, and ``auto``
+    still resolves to a sensible strength from the pace preference.
+    """
+    if not isinstance(value, str):
+        return "auto"
+    cleaned = value.strip().lower()
+    return cleaned if cleaned in _PURSUIT_STRENGTH_VALUES else "auto"
+
+
+#: Public aliases for the restore pipeline, which bypasses
+#: ``Character.create``; same single-source-of-truth reason as the daily
+#: limit clamps above.
+clamp_proactive_max_silence = _clamp_max_silence
+normalise_proactive_pursuit_strength = _normalise_pursuit_strength
 
 
 def _normalise_feature_models(

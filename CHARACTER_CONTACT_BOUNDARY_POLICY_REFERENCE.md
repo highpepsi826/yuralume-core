@@ -1,6 +1,7 @@
 # 玩家說「不要聯絡」時，角色該怎麼做
 
-**Status:** 設計稿，等待 owner 確認。未動任何 source。
+**Status:** owner 已於 2026-11-29 確認執行第 1–4 步；source 實作中。
+§14.4 清單維持原樣，並在 §15 補上與程式碼對照後的現況。
 **相關：** PF-13（撒嬌爭執辨識）、PF-14（訊號傳遞）、PF-15（意圖鎖死）、PF-16（本檔）
 **機制描述：** `docs/atlas/flows/proactive-message.md`、`docs/atlas/flows/chat-turn.md` §8
 **建立：** 2026-11-29
@@ -309,3 +310,124 @@ owner 原本的順序是「玩家設定 → 安全規則」。實務上兩者幾
 - 安全紅線四類。
 - 「角色是否可以虛構事實」（誠實邊界）。
 - 平台層的不變式（單一 Telegram polling owner、at-most-once 投遞）。
+
+## 15. 實作規格（2026-11-29，owner 已確認第 1–4 步）
+
+### 15.1 §14.4 現況更正（已對照程式碼）
+
+| 決策 | 現在真正的情況 | 本次要做的事 |
+|---|---|---|
+| 是否主動聯絡 | 已有玩家開關 `proactive_enabled`；`ProactiveMessageSetting.vue` | 不動 |
+| 每日次數／冷卻 | 已有玩家三檔節奏 `proactive_rhythm` → `proactive_daily_limit` / `proactive_cooldown_minutes` | 不動 |
+| 安靜時段 | `QuietHoursService` 有使用者覆寫，但**只有夢境排程在用**；主動訊息走 `HeuristicProactiveGate` 寫死的 00:00–07:00 | 把使用者的安靜時段接進主動閘門；玩家 UI 可改 |
+| 追求強度 | 不存在 | 新欄位 `proactive_pursuit_strength` |
+| 衝突時行為 | 寫死在 prompt；`relationship_mode` 是模型推斷 | 本次**不做**（需要同時改聊天回覆層，另開參考） |
+| 額度用完待回覆 | 不存在；額度用完的 tick 不進判斷層 | 新欄位 `proactive_carry_over_enabled` |
+| 最長沉默 | 不存在；6 小時是 `CurrentIntentReconciler._AUTO_REVIEW_MIN_AGE` | 新欄位 `proactive_max_silence_hours`，預設 6 |
+
+「追求強度」的預設值由 `proactive_pursuit_strength="auto"` 搭配既有的
+`operator_pace_preference` 推導（`more_quiet` → gentle、`more_active` →
+intense、其餘 standard），玩家可在角色設定明確覆寫。
+
+### 15.2 新增角色欄位
+
+| 欄位 | 型別 | 預設 | 範圍／值 |
+|---|---|---|---|
+| `proactive_pursuit_strength` | str | `"auto"` | `auto` / `gentle` / `standard` / `intense` |
+| `proactive_max_silence_hours` | int | `6` | 1–168 |
+| `proactive_carry_over_enabled` | bool | `True` | — |
+
+要同步更新：`Character` 實體（create / update / normalise）、`CharacterRow`
+與 migration、`CreateCharacterRequest` / `UpdateCharacterRequest` /
+`CharacterResponse`、`CharacterService` 的建立與更新映射、角色備份 DTO、
+前端 `types/character.ts` 與角色設定 UI、三份 i18n。
+
+### 15.3 聯絡欠帳（contact debt）
+
+純函式放在新檔 `application/services/proactive_contact_debt.py`：
+
+- `resolve_pursuit_strength(character)`：明確值優先，`auto` 依
+  `operator_pace_preference` 推導。
+- `debt_threshold_hours(strength)`：gentle 36、standard 24、intense 12。
+- `evaluate_contact_debt(...)`：以下全部成立才 `due`：
+  1. 玩家已開始互動（pre-message 窗由既有 budget 管，不套欠帳）。
+  2. `sent_today < proactive_daily_limit`（還有今日額度）。
+  3. 現在不在玩家安靜時段。
+  4. 距離最後一則**實際送出**的主動訊息已超過門檻；從未送過則以
+     `character.created_at` 為錨。
+- 欠帳不是「必須送」，是「判斷層不能再無限否決」。判斷層 skip 時若
+  `hold_reason != "safety"` 且欠帳為真，dispatcher 越過 skip 進入組稿層，
+  並在 decider prompt 尾端加一段低壓指令（不施壓、不要求回覆、可以只是
+  關心或分享生活）。組稿層仍有最後的話語權；它若選擇不說，欠帳保留。
+
+### 15.4 判斷層的 `hold_reason`
+
+`ProactiveIntentionDecision` 新增 `hold_reason: str`，值限定：
+`""`（沒有 skip）、`safety`、`timing`、`no_motive`、`duplicate`、`other`。
+只有 `safety` 可以在欠帳到期時仍然否決；其餘一律降級為建議。
+prompt 必須明文：產品安全紅線（自傷、醫療危機、未成年、脅迫、NSFW
+明確停止訊號）才是 `safety`；「對方說過不要聯絡」「怕打擾」不是。
+
+### 15.5 放棄必須留下重評時點
+
+- prompt 要求：`hold_reason="timing"` 時 `revisit_at_iso` 不得留空。
+- 程式兜底：`should_consume_slot=false`、非 `judge_unavailable`、且
+  `inner_motive` 為空時（也就是 11/28 那種「什麼都沒留下」的 skip），
+  以「now + 12 小時」補上 `revisit_at`，並以系統字串
+  「重新確認是否仍要維持沉默」建立 deferred intent。
+- 已經有動機的 skip 不硬塞鬧鐘：它本來就會以 deferred intent 的 TTL
+  重新浮現，額外鬧鐘會讓它每次繞過冷卻。`hold_reason="safety"` 且無動機
+  時不建立任何東西（安全停止不是待重評的時機問題）。
+
+### 15.6 額度用完的待回覆（carry-over）
+
+- 閘門因 `daily limit reached` 擋下、`proactive_carry_over_enabled=True`、
+  且不是 pre-message 窗時，建立一筆 `trigger="carry_over"` 的 deferred
+  intent，動機固定為「今天還有話想說，但今日額度已用完」。
+- `revisit_at` 設在下一個當地日的 09:00（若安靜時段結束更晚，取兩者較晚），
+  避免午夜額度重置瞬間發送。
+- 只保留一筆（既有 `upsert_active_semantically_identical`）。
+- 玩家在建立後主動說話（`state.last_active_at > created_at`）即視為作廢，
+  dispatcher 載入時直接 consume，不再送出。
+
+### 15.7 安靜時段
+
+- `ProactiveGatePort.check` 增加可選的 `quiet_hour_start` / `quiet_hour_end`；
+  dispatcher 用 `QuietHoursService.window(user_id=character.user_id)` 解析後
+  傳入。服務未接線時維持 00–07 的保守預設。
+- 玩家 UI 以 `scope=user` 讀寫 `/system/preferences/quiet-hours`。
+- `PENDING_FOLLOW_UP` / `SCHEDULED_PROMISE` 仍照既有政策豁免。
+
+### 15.8 最長沉默
+
+- `CurrentIntentReconciler` 在自我封口意圖的到期判斷使用
+  `character.proactive_max_silence_hours`（讀到的是重新載入的 `current`），
+  不再固定 6 小時；`auto_review_min_age` 只保留為「多久才值得再問一次」的
+  節流，不是沉默上限。
+- 判斷層的訊號年齡規則使用同一欄位：超過上限且玩家沒有再強化，就當成
+  過去的情緒。
+- 玩家主動說話即作廢：post-turn 已禁止再寫自我封口意圖；既有意圖由
+  post-turn 改寫或由上述到期清理。
+
+### 15.9 判斷層新增的事實
+
+`ProactiveContext` 增加：`boundary_signal_hours`（最近一次玩家說
+「拉黑／封鎖／不要再聯絡／需要空間」距今幾小時）、
+`player_spoke_since_boundary`（那句話之後玩家是否還主動說過話）、
+`in_quiet_hours`、`contact_debt_due`、`hours_since_last_contact`、
+`pursuit_strength`、`max_silence_hours`。訊號年齡由
+`_summarize_recent_dialogue` 已載入的訊息直接計算，不新增查詢。
+
+### 15.10 測試
+
+1. 判斷層 prompt 含：口頭封鎖不是停止訊號、玩家開關、訊號年齡、
+   追求強度、`hold_reason` 規則；解析 `hold_reason`。
+2. dispatcher：`should_consume_slot=false` 且無 revisit → 補 12 小時；
+   欠帳到期且 `hold_reason=safety` → 仍然 skip；非 safety → 進 decider。
+3. 額度用完且開啟 carry-over → 建一筆待回覆；玩家先說話 → 作廢。
+4. 安靜時段：玩家視窗內 → GATE_BLOCKED；承諾型 trigger 不受影響。
+5. 最長沉默：角色設 12 小時 → 自我封口意圖 12 小時才過期；設 1 小時 →
+   1 小時過期。
+6. 欄位 clamp、create/update 映射、備份 round-trip。
+7. 前端：`vue-tsc`、`vite build`、既有 vitest。
+8. golden 重生並逐條讀 diff。

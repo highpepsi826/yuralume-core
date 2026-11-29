@@ -226,6 +226,42 @@ class ProactiveContext:
     local_tz: tzinfo = timezone.utc
     """User timezone for civil-date and visible clock rendering. Instants
     remain UTC; this only affects prompt-facing local times."""
+    boundary_signal_hours: float | None = None
+    """How long ago the player last said something that sounds like a
+    block — 「不要聯絡」「我要拉黑你」「給我空間」. Computed from the
+    same recent-message load the dialogue summary already performs.
+
+    ``None`` means no such line exists in the loaded window (or no
+    dialogue was loaded). The judge uses it to treat an old outburst as
+    past emotion instead of a standing prohibition. It deliberately does
+    not decide anything by itself."""
+    player_spoke_since_boundary: bool = False
+    """Whether the player sent any message *after* the latest boundary
+    line. A player who keeps talking has not really left; a judge that
+    only sees the outburst would keep reading it as a lock-out."""
+    in_quiet_hours: bool = False
+    """Whether the evaluation instant falls inside the player's
+    configured quiet window. The mechanical gate already blocks these
+    ticks; the flag is surfaced so the judge's advice and the contact
+    debt agree with the gate instead of contradicting it."""
+    contact_debt_due: bool = False
+    """There is still quota today, the cooldown has passed, the player is
+    not in quiet hours, and the last actual proactive send is older than
+    the pursuit-strength threshold. The judge may still suggest waiting,
+    but only ``hold_reason="safety"`` may let it veto the debt."""
+    hours_since_last_contact: float | None = None
+    """Hours since the last SENT proactive message (``None`` = none
+    sent yet). Derived from the same attempt rows the gate and judge
+    already read."""
+    pursuit_strength: str = "standard"
+    """Resolved ``gentle`` / ``standard`` / ``intense`` — the character's
+    chosen pursuit intensity, or the value derived from its pace
+    preference when the field is ``auto``. Decides ``how hard`` to
+    approach, never ``whether`` the character may."""
+    max_silence_hours: int = 6
+    """Player-configured upper bound on a self-imposed silence. After
+    this long, a spoken block stops being treated as current policy, and
+    a self-silencing current intent expires in the reconciler."""
     honesty_correction: str = ""
     """The instruction a re-decide carries after the outbound honesty gate
     blocked the previous message (HV2).
@@ -284,6 +320,8 @@ class ProactiveGatePort(Protocol):
         current_activity: ScheduleActivity | None,
         local_tz: tzinfo | None = None,
         cooldown_exempt: bool = False,
+        quiet_hour_start: int | None = None,
+        quiet_hour_end: int | None = None,
     ) -> GateVerdict:
         """``cooldown_exempt`` waives **only** the per-attempt cooldown.
 

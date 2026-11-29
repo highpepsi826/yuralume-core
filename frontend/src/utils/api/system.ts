@@ -152,6 +152,32 @@ export interface TTSPregenerationPreference {
   enabled: boolean
 }
 
+/** Player-facing quiet-hours window. ``start > end`` means a window that
+ * wraps midnight (e.g. 23–07); equal bounds mean "never quiet". */
+export interface QuietHoursPreference {
+  start: number
+  end: number
+}
+
+export async function getQuietHoursPreference(): Promise<QuietHoursPreference> {
+  const { data } = await axios.get<QuietHoursPreference>(
+    '/api/v1/system/preferences/quiet-hours',
+    { params: { scope: 'user' } },
+  )
+  return data
+}
+
+export async function setQuietHoursPreference(
+  window: QuietHoursPreference,
+): Promise<QuietHoursPreference> {
+  const { data } = await axios.put<QuietHoursPreference>(
+    '/api/v1/system/preferences/quiet-hours',
+    window,
+    { params: { scope: 'user' } },
+  )
+  return data
+}
+
 export async function getTTSPregenerationPreference(): Promise<TTSPregenerationPreference> {
   const { data } = await axios.get<TTSPregenerationPreference>(
     '/api/v1/system/preferences/tts-pregeneration',

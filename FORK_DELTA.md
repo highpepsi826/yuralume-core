@@ -481,8 +481,9 @@ post-turn 看得到角色未發的約定並可輸出 `promise_updates`（已履�
 warm／neutral 增量；其餘模式行為不變。
 
 無 migration、無新資料表；剖析失敗或信心不足時落回原本行為。
-上游合併時的衝突點：`contracts/register_profile.py` 的欄位、
-`register/profiler.txt` 的模式判準、`infrastructure/prompt/register_blocks.py`
+上游合併時的衝突點：`src/kokoro_link/contracts/register_profile.py` 的欄位、
+`src/kokoro_link/data/prompts/register/profiler.txt` 的模式判準、
+`src/kokoro_link/infrastructure/prompt/register_blocks.py`
 的模板選擇、`chat_service.py::_load_register_profile` 的參數。
 
 | 項目 | 位置 |
@@ -496,3 +497,36 @@ warm／neutral 增量；其餘模式行為不變。
 | 呼叫端接線 | `src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/application/services/chat_turn_aux.py` |
 
 **相關 reference：** `AFFECTIONATE_CONFLICT_REGISTER_REFERENCE.md`
+
+### F-19 — 玩家說「不要聯絡」時，角色不消失（PF-16）
+
+**類型：** feature / behavior
+**狀態：** WIP（source 完成、migration 未部署）
+
+口頭上的「我要拉黑你」「不要再聯絡」「給我空間」一律當成情緒與試探，
+真正的停止只有玩家關掉主動訊息開關。角色可以受傷、賭氣、短暫冷處理，
+但沉默有上限，且上限由玩家設定（預設 6 小時）。判斷層從「可否決」降級為
+「提建議」：只有產品安全紅線（`hold_reason=safety`）可以否決已到期的
+聯絡欠帳；時機、沒有動機、重複都只是建議。每日額度用完時，預設留下一筆
+待回覆（下一個合適時段再送，玩家先開口即作廢），並把安靜時段接成玩家的
+設定。
+
+有 migration（`characters.proactive_pursuit_strength` /
+`proactive_max_silence_hours` / `proactive_carry_over_enabled`），部署前
+必須先做資料庫備份並取得 owner 確認。上游合併時的衝突點：
+`src/kokoro_link/application/services/proactive_dispatcher.py` 的 gate/skip 段、
+`src/kokoro_link/data/prompts/proactive/intention_judge.txt`、
+`src/kokoro_link/data/prompts/post_turn/processor.txt`、
+`src/kokoro_link/data/prompts/chat/instructions_footer.txt`、
+`src/kokoro_link/domain/entities/character.py`、
+`src/kokoro_link/infrastructure/persistence/models.py` 與 migration head。
+
+| 項目 | 位置 |
+|---|---|
+| 產品原則與設計稿 | `CHARACTER_CONTACT_BOUNDARY_POLICY_REFERENCE.md` |
+| 欠帳計算 | `src/kokoro_link/application/services/proactive_contact_debt.py` |
+| dispatcher（欠帳、待回覆、訊號年齡） | `src/kokoro_link/application/services/proactive_dispatcher.py` |
+| 判斷層 prompt 與解析 | `src/kokoro_link/data/prompts/proactive/intention_judge.txt`、`src/kokoro_link/infrastructure/proactive/llm_intention_judge.py` |
+| 組稿低壓指令 | `src/kokoro_link/data/prompts/proactive/decider_instructions.txt`、`src/kokoro_link/infrastructure/proactive/llm_decider.py` |
+| 角色欄位與 migration | `src/kokoro_link/domain/entities/character.py`、`alembic/versions/p16c0n7act10062_contact_policy.py` |
+| 玩家 UI | `frontend/src/components/ProactiveMessageSetting.vue` |

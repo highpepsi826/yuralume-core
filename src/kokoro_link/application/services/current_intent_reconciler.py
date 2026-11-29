@@ -375,11 +375,19 @@ class CurrentIntentReconciler:
             and ensure_utc(state.current_intent_candidate_at) <= now
         )
         # Deterministic self-silencing expiry: if the model said keep but the
-        # intent is self-silencing AND already older than the review minimum
-        # age, override to expired — the model cannot see the age-based policy.
+        # intent is self-silencing AND already older than the player's
+        # configured maximum silence, override to expired — the model cannot
+        # see the age-based policy. PF-16 §14.4: the cap is a player setting
+        # (default 6h), not a fixed constant; ``auto_review_min_age`` only
+        # paces how often the reviewer is asked, it is not the cap.
         if action == "keep" and getattr(review, "self_silencing", False):
             age = _intent_age(state, now)
-            if age is not None and age >= self._auto_review_min_age:
+            max_silence = timedelta(
+                hours=int(
+                    getattr(current, "proactive_max_silence_hours", 6) or 6,
+                ),
+            )
+            if age is not None and age >= max_silence:
                 _LOGGER.info(
                     "[reconciler] self-silencing intent overridden to expired "
                     "character=%s age=%s",
