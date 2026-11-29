@@ -3162,6 +3162,7 @@ export const messages: MessageSchema = {
       energy: '気力',
       currentIntent: '現在の意図',
       currentIntentHint: 'キャラクターのこのターンの短期的な内面の意図です。変更するとサーバー側で手動設定として記録され、再審査の時刻がリセットされます。空欄にすると消去されます。',
+      currentIntentPlayerHint: 'キャラクターが今考えていることです。空欄にすると自由に決めさせられます。内容を書き換えると、そちらの方向へ誘導できます。',
     },
     tools: {
       hint: 'このキャラクターが使える補助ツールを切り替えます。',

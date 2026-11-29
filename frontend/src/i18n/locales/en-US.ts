@@ -3140,6 +3140,7 @@ export const messages: MessageSchema = {
       energy: 'Energy',
       currentIntent: 'Current intent',
       currentIntentHint: "The character's short-term intent for the current turn. A change is stamped as a manual edit on the server and resets the re-review clock; leave it blank to clear it.",
+      currentIntentPlayerHint: "What the character has in mind right now. Clear it to let the character decide freely, or rewrite it to nudge them in a direction you prefer.",
     },
     tools: {
       hint: 'When enabled, the character may call tools when needed. Disabled tools are rejected even if the model asks to call them.',

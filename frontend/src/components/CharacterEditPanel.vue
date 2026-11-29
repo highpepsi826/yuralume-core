@@ -64,6 +64,8 @@ const props = defineProps<{
   showAdminLinks?: boolean
   showImageTriggerInfo?: boolean
   showTechnicalHints?: boolean
+  // 意圖欄獨立於狀態區塊，預設 true；呼叫方可傳 false 關閉。
+  showIntentEditor?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -107,6 +109,9 @@ const companionGenHint = ref('')
 const shouldShowStateSettings = computed(() => props.showStateSettings !== false)
 const shouldShowAdminLinks = computed(() => props.showAdminLinks !== false)
 const shouldShowTechnicalHints = computed(() => props.showTechnicalHints !== false)
+// 意圖欄獨立於狀態區塊，玩家側邊欄也顯示（showStateSettings=false 不影響它）。
+// showIntentEditor prop 預設 true，呼叫方可傳 false 顯式關閉。
+const shouldShowIntentEditor = computed(() => props.showIntentEditor !== false)
 
 /**
  * EC2-B — IP 合作託管角色（`character.managed === true`）的人設欄位由
@@ -656,9 +661,12 @@ function handleClearAll() {
           <span class="range-value">{{ form.energy }}</span>
         </div>
       </div>
+    </div>
 
+    <div v-if="shouldShowIntentEditor" class="form-section">
       <label class="field-label">{{ t('characterEdit.state.currentIntent') }}</label>
       <textarea v-model="form.current_intent" class="field-textarea" rows="3" />
+      <p class="field-hint">{{ t('characterEdit.state.currentIntentPlayerHint') }}</p>
       <p v-if="shouldShowTechnicalHints" class="field-hint">
         {{ t('characterEdit.state.currentIntentHint') }}
       </p>
