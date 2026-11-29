@@ -1593,3 +1593,14 @@ database rows.
   不再可達；deploy key 已重新加入 `/home/ubuntu/.ssh/authorized_keys`。
 - 待修：`yuralume-postgresql-backup.service` 在 03:30 失敗；本次用人工 dump。
   修好前，每日自動備份不可依賴。
+
+## 2026-11-29 — 修復每日 PostgreSQL 自動備份 (by Claude)
+
+- 原因：03:30 時 postgres 容器不在運行，舊腳本 `docker exec` 直接失敗。
+- 修法：`/usr/local/sbin/yuralume-postgresql-backup` 改為等待容器最多 15 分鐘、
+  `pg_dump` 失敗重試 3 次；舊版保留為 `.bak-20261129`。來源模板同步更新：
+  `deployment/ovh-yuralume/backup-postgresql.py`。
+- 驗證：手動 `systemctl start` 成功，產生
+  `yuralume-20261129T074416960866Z.dump`（273,258,283 bytes，SHA256
+  `12906024...`，retained 7）；manifest 與 `pg_restore --list` 驗證通過；
+  `wait_for_container` 對運行中與缺失容器都測過。
