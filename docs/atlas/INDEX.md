@@ -70,7 +70,7 @@ flowchart LR
 | 流程 | 頁面 | 狀態 |
 |---|---|---|
 | 聊天回合 | [flows/chat-turn.md](flows/chat-turn.md) | ✅（含「行程如何影響一個回合」：忙碌延後、行程 prompt 段、post-turn 改寫行程、約定訊息的交互） |
-| 主動訊息 | `flows/proactive-message.md` | **待寫** |
+| 主動訊息 | [flows/proactive-message.md](flows/proactive-message.md) | ✅（判斷層看得到什麼、為何「玩家說不再聯絡」會讓角色永不開口） |
 
 ## 現有 reference 歸屬對照
 
