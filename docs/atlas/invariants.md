@@ -6,6 +6,7 @@ verified_at: 2026-11-21
 sources:
   - AGENTS.md
   - CLAUDE.md
+  - GEMINI.md
   - src/kokoro_link/domain/entities/conversation.py
   - src/kokoro_link/domain/value_objects/content_flow.py
   - src/kokoro_link/contracts/background_jobs.py
@@ -166,6 +167,11 @@ symbols:
 
 兩份文件各自重述同一套 PowerShell 規則，措辭不同，獨立編輯。目前無語意衝突，
 但屬於同步風險。
+
+`GEMINI.md`（Antigravity）刻意不重述 `AGENTS.md`，只補 Antigravity 專屬事項
+（`(by Antigravity)` 標記、Opus／Sonnet 分工、sandbox 網路核准），以免成為第三份
+副本。`.agents/agents/` 的 `scanner`、`implementer` 是 machine-local
+`.claude/agents/` 的移植版，契約變更時兩邊要同步。（查證於 b6324db，2026-12-03）
 
 ## 相關 feature reference
 

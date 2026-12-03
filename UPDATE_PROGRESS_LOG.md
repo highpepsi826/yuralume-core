@@ -1637,3 +1637,12 @@ database rows.
 - 部署再次遇到 Coolify 把六個容器停在 `Created`（公網 503）；同樣以停舊
   connector、依序 `docker start` 恢復，六服務 healthy、`/health` 200、
   version commit `26ee8e0`。
+
+## 2026-12-03 Antigravity 加入協作（by Antigravity）
+
+- 新增 `GEMINI.md` 與 `.agents/agents/`（`scanner`、`implementer`，Sonnet）；
+  `AGENTS.md`、`CLAUDE.md` 加入 `(by Antigravity)` 標記；`FORK_DELTA.md` F-12、
+  `docs/atlas/invariants.md` §2 同步。
+- I-34 Vertex AI 擱置（`parked`）。
+- 僅文件變更，無 source／映像／Coolify 部署。`atlas_check` 0 error、
+  `fork_delta_check` OK。

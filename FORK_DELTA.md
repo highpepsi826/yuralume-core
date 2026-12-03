@@ -303,6 +303,8 @@ Telegram 綁定帳號的 allowlist 狀態在收合卡片上也顯示警告。
 |---|---|
 | `AGENTS.md` | 開發與部署規則（含 OVHcloud/Coolify、PowerShell 環境） |
 | `CLAUDE.md` | Claude 專屬慣例 |
+| `GEMINI.md` | Antigravity 專屬慣例（只補充，不重述 `AGENTS.md`） |
+| `.agents/agents/` | Antigravity subagent 定義（`scanner`、`implementer`，移植自 machine-local `.claude/agents/`） |
 | `LOCAL_CUSTOMIZATION_WORKFLOW.md` | 本地客製流程 |
 | `FEATURE_MANUAL.md` | 操作者與玩家面向的功能說明 |
 | `IDEAS_BACKLOG.md` | 想法待辦 |

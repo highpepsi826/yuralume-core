@@ -70,6 +70,7 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-31 | NSFW mode reroutes every feature to the target, including structural tasks that do not need the transcript; give those a carve-out back to normal routing | NSFW / Routing | done | - | `NSFW_ROUTING_CARVE_OUT_REFERENCE.md` | 2026-11-22 |
 | I-32 | Other NPCs present in a co-presence chat never speak, even when the player addresses them directly; improve without affecting memory | Co-presence / NPC / Prompt | idea | - | - | 2026-11-22 |
 | I-33 | Freeze vs. wall-clock time: on unfreeze player chooses to back-fill the gap as memories (unfreeze only after success) or treat it as going silent | Chat / Memory / Time | idea | - | - | 2026-11-22 |
+| I-34 | Integrate Vertex AI as a multi-capability provider (LLM chat, image generation, video generation) | Providers / LLM / Media | parked | - | `VERTEX_AI_PROVIDER_IMPLEMENTATION_REFERENCE.md` | 2026-12-03 |
 
 ## Priority Rationale
 
@@ -702,3 +703,5 @@ Group notes:
   channels reply with a frozen notice meanwhile. Auto-freeze scope open. (by Claude)
 - 2026-11-22 I-33: the manual-unfreeze rule also covers reaper auto-freezes.
   (by Claude)
+- 2026-12-02 Added I-34 (Vertex AI provider integration for LLM/image/video). Design written to `VERTEX_AI_PROVIDER_IMPLEMENTATION_REFERENCE.md`, awaiting owner approval and answers to open questions. (by Claude)
+- 2026-12-03 I-34 parked by the owner ("暫時不做"); design kept unimplemented. (by Antigravity)

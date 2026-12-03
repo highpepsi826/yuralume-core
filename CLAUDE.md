@@ -36,12 +36,13 @@ the last message of that turn. See "Investigation findings" in `AGENTS.md`.
 If the atlas and the code disagree, the atlas is wrong — fix the atlas in that
 commit rather than working around it.
 
-- Claude and Codex share `.codex-round.md` (execution checkpoint, updated after
-  each verified small step) and `UPDATE_PROGRESS_LOG.md` (progress log, updated
-  after verified completion). Mark new entries in both with `(by Claude)` or
-  `(by Codex)`.
-- Do not edit the same files concurrently with Codex; resume from the latest
-  checkpoint's `Next action`.
+- Claude, Codex, and Antigravity share `.codex-round.md` (execution
+  checkpoint, updated after each verified small step) and
+  `UPDATE_PROGRESS_LOG.md` (progress log, updated after verified completion).
+  Mark new entries in both with `(by Claude)`, `(by Codex)`, or
+  `(by Antigravity)`. Antigravity's own conventions are in `GEMINI.md`.
+- Do not edit the same files concurrently with Codex or Antigravity; resume
+  from the latest checkpoint's `Next action`.
 - `.codex-round.md` is the live checkpoint and stays short (target under 250
   lines). Finished sections go to `.codex-round-archive.md`; do not re-read the
   archive during inventory, only grep it to trace a specific old decision.

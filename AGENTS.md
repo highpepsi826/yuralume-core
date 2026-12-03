@@ -181,9 +181,10 @@ over bash-shaped commands.
   `.codex-round.md` after each verified small step with the exact next action,
   test result, changed files, and any blocker. Do not restart completed
   inventory after context compaction.
-- Claude Code also works in this repository; see `CLAUDE.md` for the shared
-  Claude/Codex conventions. Mark new entries in `.codex-round.md` and
-  `UPDATE_PROGRESS_LOG.md` with `(by Codex)` or `(by Claude)`.
+- Claude Code and Antigravity also work in this repository; see `CLAUDE.md`
+  and `GEMINI.md` for their assistant-specific conventions. Mark new entries
+  in `.codex-round.md` and `UPDATE_PROGRESS_LOG.md` with `(by Codex)`,
+  `(by Claude)`, or `(by Antigravity)`.
 
 ## Document Lifecycle
 
@@ -339,8 +340,8 @@ learn this?** If yes, it belongs in the atlas.
   `I-xx`) and their status. It is a backlog, not an approval: an idea still
   needs its own design file and explicit user approval before implementation.
 - When starting, designing, or finishing work for a backlog idea, update its
-  status, `Ref` link, and the Change Log there, marked `(by Claude)` or
-  `(by Codex)`.
+  status, `Ref` link, and the Change Log there, marked `(by Claude)`,
+  `(by Codex)`, or `(by Antigravity)`.
 
 ## Safety Checks
 
@@ -360,8 +361,8 @@ learn this?** If yes, it belongs in the atlas.
 
 ## Read-only Production Investigation Access
 
-Both Claude and Codex may inspect the hosted deployment to diagnose production
-bugs. This is read-only investigation, not a deployment path.
+Claude, Codex, and Antigravity may inspect the hosted deployment to diagnose
+production bugs. This is read-only investigation, not a deployment path.
 
 ### What is allowed
 
@@ -397,10 +398,10 @@ committed reference file; record only file paths, timings, and conclusions.
 
 ### Permission configuration is per-machine
 
-- Shared policy lives here in `AGENTS.md` so both assistants follow it.
+- Shared policy lives here in `AGENTS.md` so every assistant follows it.
 - The actual tool allow-rules live in `.claude/settings.local.json`, which is
-  gitignored (`.gitignore`), and in Codex's own local configuration. Do not
-  commit either.
+  gitignored (`.gitignore`), in Codex's own local configuration, and in
+  Antigravity's per-command sandbox approvals. Do not commit any of them.
 - Credentials live only in `.deploy-ssh/`, outside the repository.
 
 ### When Auto Mode Blocks a Step
@@ -421,7 +422,7 @@ optional or essential:
    switch to the user:
    - Write the exact commands still needed, what each one is for, and
      why it cannot be replaced, into `.codex-round.md` under a heading
-     marked `(by Claude)` or `(by Codex)`.
+     marked `(by Claude)`, `(by Codex)`, or `(by Antigravity)`.
    - Tell the user plainly: switch to `default`, approve this list,
      switch back to auto.
    - Do not mark the task done, and do not guess at the missing data.
