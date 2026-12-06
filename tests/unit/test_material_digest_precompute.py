@@ -1017,11 +1017,16 @@ async def _run_post_turn(rig, *, character=None) -> dict:
     )
 
 
-async def _read_budget(service, *, now: datetime = _NOW):  # noqa: ANN001
+async def _read_budget(
+    service,
+    *,
+    now: datetime = _NOW,
+    content_tolerance: str = "frontier",
+):  # noqa: ANN001
     return await service._load_cached_prompt_material_digest(
         character=_character(),
         operator=_operator(),
-        content_tolerance="community",
+        content_tolerance=content_tolerance,
         now=now,
     )
 

@@ -260,10 +260,10 @@ async def load_turn_aux_context(
 ) -> TurnAuxContext:
     """Load one turn's auxiliary prompt context in two parallel waves.
 
-    *recognition_content_tolerance* is the CONTENT-driven tolerance the
-    image recognition call routes on; *content_tolerance* is the
-    main-model-derived one the aux-LLM calls use. They differ on purpose —
-    see the comments at both call sites.
+    Both *recognition_content_tolerance* and *content_tolerance* are
+    CONTENT-driven tolerances (PF-20: ``_content_tolerance_for_content_mode``)
+    so auxiliary LLM calls follow their own routing configuration on NORMAL
+    turns even when the main chat model sits on a custom/community provider.
 
     The story material (events / arc / beats) and the feed posts are no
     longer parameters: the only step that read them was the material

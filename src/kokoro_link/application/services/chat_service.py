@@ -3161,6 +3161,9 @@ class ChatService:
             model,
             content_mode=content_mode,
         )
+        routing_content_tolerance = _content_tolerance_for_content_mode(
+            content_mode,
+        )
         prompt_messages_for_model = sanitize_messages_for_tolerance(
             prompt_recent_messages,
             content_tolerance=content_tolerance,
@@ -3169,9 +3172,10 @@ class ChatService:
             recent_messages=prompt_messages_for_model,
             current_user_urls=tuple(payload.attachment_urls or ()),
         )
-        # Recognition routes on CONTENT-driven tolerance (see the tool
-        # path): the provider-derived ``content_tolerance`` above is right
-        # for history sanitization but wrong for user-uploaded images.
+        # PF-20: auxiliary LLM calls (image recognition, register profiler,
+        # material digest, novelty gate) route on CONTENT-driven
+        # ``routing_content_tolerance`` so a custom/community main chat
+        # provider never hijacks NORMAL turns onto the NSFW target.
         #
         # Everything below loads in two parallel waves — see
         # ``chat_turn_aux``. This branch loads the operator persona
@@ -3186,10 +3190,8 @@ class ChatService:
             now=now_utc,
             main_model=model,
             vision_urls=vision_urls,
-            recognition_content_tolerance=_content_tolerance_for_content_mode(
-                content_mode,
-            ),
-            content_tolerance=content_tolerance,
+            recognition_content_tolerance=routing_content_tolerance,
+            content_tolerance=routing_content_tolerance,
             persona_enabled=payload.operator_persona_enabled,
             load_operator_persona=True,
             latest_user_message=turn_text,
@@ -3385,7 +3387,7 @@ class ChatService:
                     recent_messages=prompt_messages_for_model,
                     self_repetition_hint=self_repetition_hint,
                     latest_user_message=turn_text,
-                    content_tolerance=content_tolerance,
+                    content_tolerance=routing_content_tolerance,
                     register_profile=register_profile,
                     diversity_evidence=diversity_evidence,
                     persona_context=_novelty_persona_context(
@@ -4762,7 +4764,7 @@ class ChatService:
             main_model=model,
             vision_urls=vision_urls,
             recognition_content_tolerance=routing_content_tolerance,
-            content_tolerance=content_tolerance,
+            content_tolerance=routing_content_tolerance,
             persona_enabled=operator_persona_enabled,
             load_operator_persona=operator_persona_enabled,
             latest_user_message=latest_user_message,
@@ -4945,7 +4947,7 @@ class ChatService:
                         recent_messages=recent_messages,
                         self_repetition_hint=self_repetition_hint,
                         latest_user_message=latest_user_message,
-                        content_tolerance=content_tolerance,
+                        content_tolerance=routing_content_tolerance,
                         register_profile=register_profile,
                         diversity_evidence=diversity_evidence,
                         persona_context=_novelty_persona_context(
@@ -5561,7 +5563,7 @@ class ChatService:
                     recent_messages=recent_messages,
                     self_repetition_hint=self_repetition_hint,
                     latest_user_message=latest_user_message,
-                    content_tolerance=content_tolerance,
+                    content_tolerance=routing_content_tolerance,
                     register_profile=register_profile,
                     diversity_evidence=diversity_evidence,
                     persona_context=_novelty_persona_context(
@@ -6947,43 +6949,22 @@ class ChatService:
         character: Character,
         content_mode: str,
     ) -> str:
-        """Reproduce the turn's ``content_tolerance`` from the post-turn.
+        """Derive the content-mode-driven tolerance for digest precompute.
 
-        The chat path derives it from the routed main model plus the
-        turn's content mode; this side has the mode but not the model, so
-        it re-resolves the same ``FEATURE_CHAT`` route. A mismatch is not a
-        correctness problem — the entry simply fails the tolerance check on
-        the next read and the turn renders source blocks — but a
-        *systematic* mismatch would make every read a miss, which is why
-        this mirrors ``_content_tolerance_for_model`` rather than guessing.
+        PF-20: mirrors ``_content_tolerance_for_content_mode`` (the same
+        ``routing_content_tolerance`` the chat turn passes to
+        ``_load_cached_prompt_material_digest``) so a custom/community main
+        chat provider never hijacks NORMAL digest calls onto the NSFW target
+        while keeping writer and reader cache keys aligned.
         """
+        _ = character
         mode = content_mode
         if isinstance(mode, str):
             try:
                 mode = MessageContentMode(mode)
             except ValueError:
                 mode = MessageContentMode.NORMAL
-        if mode is MessageContentMode.NSFW:
-            # A player turn is never carved out of the NSFW reroute
-            # (``chat`` is not a structural feature), so the turn is on
-            # the target: community by construction.
-            return CONTENT_TOLERANCE_COMMUNITY
-        provider_id = ""
-        if self._active_llm_provider is not None:
-            try:
-                model = await self._active_llm_provider.resolve(
-                    FEATURE_CHAT, character=character,
-                )
-                provider_id = str(getattr(model, "provider_id", "") or "")
-            except Exception:
-                _LOGGER.exception(
-                    "digest precompute: chat route resolution failed "
-                    "character=%s",
-                    character.id,
-                )
-        return content_tolerance_for_llm_provider(
-            provider_id, current_content_mode=mode,
-        )
+        return _content_tolerance_for_content_mode(mode)
 
     async def _load_prompt_material_digest(
         self,
@@ -7060,7 +7041,12 @@ class ChatService:
             recent_dialogue_summary=recent_dialogue_summary,
             relationship_context=relationship_context,
             content_tolerance=content_tolerance,
-            recent_turns=_register_recent_turns(recent_messages),
+            recent_turns=_register_recent_turns(
+                sanitize_messages_for_tolerance(
+                    recent_messages,
+                    content_tolerance=content_tolerance,
+                ),
+            ),
         )
         try:
             return await self._register_profiler.profile(
@@ -7130,7 +7116,14 @@ class ChatService:
             upcoming_arc_beats=upcoming_arc_beats or [],
             recent_feed_posts=recent_feed_posts,
         ))
-        recent_self_lines = tuple(_recent_assistant_lines(recent_messages))
+        recent_self_lines = tuple(
+            _recent_assistant_lines(
+                sanitize_messages_for_tolerance(
+                    recent_messages,
+                    content_tolerance=content_tolerance,
+                ),
+            ),
+        )
         # QG5 — the two new evidence channels, both already paid for.
         # The language label is the operator field chat resolved for this
         # turn anyway, and it is the judge's *sole* reference for
