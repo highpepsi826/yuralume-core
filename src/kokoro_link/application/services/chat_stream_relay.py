@@ -55,35 +55,33 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from kokoro_link.application.services.chat_turn_lease import (
-    DEFAULT_TURN_LEASE_TTL_SECONDS,
-)
-
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from kokoro_link.application.dto.chat import ChatReplyResponse
 
 _LOGGER = logging.getLogger(__name__)
 
 
-DETACHED_TURN_TIMEOUT_SECONDS: float = DEFAULT_TURN_LEASE_TTL_SECONDS
+DETACHED_TURN_TIMEOUT_SECONDS: float = 300.0
 """How long a turn may keep running after its client went away.
 
 The chosen ceiling on "the player closed the tab and their own conversation is
 still busy". Read it as an **active give-up, not an expiry**: the lease this
 turn holds is renewed by its heartbeat every ``ttl/3`` up to
-``DEFAULT_TURN_LEASE_MAX_LIFETIME_SECONDS`` (900s), so at 180s nothing has
-timed out — a sibling turn started then still gets ``conversation_busy``. Only
-the watchdog's cancel below frees the conversation, which is exactly why the
-watchdog has to exist.
+``DEFAULT_TURN_LEASE_MAX_LIFETIME_SECONDS`` (900s), so nothing times out on its
+own — a sibling turn started while the detached turn is alive still gets
+``conversation_busy``. Only the watchdog's cancel below frees the conversation,
+which is exactly why the watchdog has to exist.
 
-Borrowed from the lease TTL rather than declared as its own number because the
-two size the same thing: how long a conversation may look busy to its owner
-while nobody is watching it be served. One number keeps the two answers from
-drifting apart — change either and re-read both.
+Deliberately decoupled from ``DEFAULT_TURN_LEASE_TTL_SECONDS`` (180s): the
+lease TTL bounds how long a *crashed* replica keeps a conversation locked,
+whereas this watchdog bounds a *living* detached turn (which may legitimately
+span a slow LLM call plus image generation plus output quality review). Sized
+to 300s to match the single-call LLM read timeout (``_REQUEST_TIMEOUT``) while
+keeping ``DEFAULT_TURN_LEASE_TTL_SECONDS`` unchanged at 180s.
 
 Doubles as the stall timeout for a transport that is still connected but has
 stopped consuming (:meth:`TurnStreamRelay._publish_blocking`), on the same
-reading: three minutes of taking no frame is an audience that has left.
+reading: five minutes of taking no frame is an audience that has left.
 """
 
 DEFAULT_FRAME_BUFFER = 512
@@ -259,6 +257,37 @@ class TurnStreamRelay:
             self._turn_task = _track(task)
         return self
 
+    async def next_frame(
+        self,
+        *,
+        timeout: float | None = None,
+    ) -> TurnStreamEvent | None:
+        """Return the next published frame, or ``None`` when the turn has ended.
+
+        Raises :exc:`TimeoutError` when ``timeout`` expires without a frame.
+        Timing out cancels only the underlying ``Queue.get()`` waiter — it does
+        not close any async generator or drop buffered frames, so SSE routes
+        can emit keepalive heartbeats indefinitely without prematurely
+        detaching the relay.
+        """
+        # Two independent end conditions, because the sentinel is published
+        # with a *non-blocking* put — the turn's clean-up path must never be
+        # able to park (see :meth:`_publish_final`) — and a non-blocking put
+        # into a full buffer is dropped. "The turn task is done and the
+        # buffer is drained" catches exactly that case, and catches it
+        # without a race: a task that finishes while we are parked below
+        # wakes us through ``_wake_reader``, whose put cannot find the queue
+        # full (a parked reader implies an empty queue).
+        if self._queue.empty() and self._turn_is_over():
+            return None
+        if timeout is None:
+            event = await self._queue.get()
+        else:
+            event = await asyncio.wait_for(self._queue.get(), timeout=timeout)
+        if event is _SENTINEL:
+            return None
+        return event
+
     async def frames(self) -> AsyncIterator[TurnStreamEvent]:
         """Yield published frames until the turn ends.
 
@@ -266,18 +295,8 @@ class TurnStreamRelay:
         disconnect) touches nothing the turn owns.
         """
         while True:
-            # Two independent end conditions, because the sentinel is published
-            # with a *non-blocking* put — the turn's clean-up path must never be
-            # able to park (see :meth:`_publish_final`) — and a non-blocking put
-            # into a full buffer is dropped. "The turn task is done and the
-            # buffer is drained" catches exactly that case, and catches it
-            # without a race: a task that finishes while we are parked below
-            # wakes us through ``_wake_reader``, whose put cannot find the queue
-            # full (a parked reader implies an empty queue).
-            if self._queue.empty() and self._turn_is_over():
-                return
-            event = await self._queue.get()
-            if event is _SENTINEL:
+            event = await self.next_frame()
+            if event is None:
                 return
             yield event
 

@@ -426,3 +426,153 @@ async def test_a_detached_relay_stops_buffering_frames() -> None:
 
     assert finalizer.finished == ["第一塊" + "又一塊" * 50]
     assert relay._queue.qsize() <= 4  # noqa: SLF001 - the bound is the point
+
+
+# ── SSE keepalive heartbeats (PF-21) ───────────────────────────────────
+
+
+async def test_multiple_sse_heartbeats_do_not_close_or_detach_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression for PF-21: waiting past ``_CHAT_SSE_HEARTBEAT_SECONDS``
+    must emit keepalive comments without cancelling ``relay.frames()`` or
+    triggering an early ``relay.detach()``.
+    """
+    from kokoro_link.api.routes import chat as chat_route
+
+    monkeypatch.setattr(chat_route, "_CHAT_SSE_HEARTBEAT_SECONDS", 0.02)
+    model = GatedStreamModel()
+    fixture = StreamRouteFixture(model=model)
+    character_id = await fixture.seed_character()
+
+    response = await fixture.open_stream(character_id, "等我一下再回")
+    relay = fixture.relays[-1]
+    frames = response.body_iterator
+
+    assert (await _read(frames))["conversation_id"]
+    assert (await _read(frames))["token"] == "前半段。"
+
+    # Let several heartbeat intervals elapse before releasing the rest of the reply.
+    heartbeats = 0
+    while heartbeats < 3:
+        chunk = await frames.__anext__()
+        assert chunk == ": heartbeat\n\n"
+        heartbeats += 1
+        assert not relay.detached
+
+    model.gate.set()
+
+    tokens: list[str] = []
+    saw_done = False
+    saw_sentinel = False
+    async for chunk in frames:
+        if chunk == ": heartbeat\n\n":
+            continue
+        payload = frame_payload(chunk)
+        if payload == "[DONE]":
+            saw_sentinel = True
+        elif isinstance(payload, dict) and payload.get("token"):
+            tokens.append(payload["token"])
+        elif isinstance(payload, dict) and payload.get("done"):
+            saw_done = True
+
+    await wait_for_pending_turn_completions()
+    assert "".join(tokens) == "後半段。"
+    assert saw_done and saw_sentinel
+    replies = await fixture.assistant_messages(character_id)
+    assert [m.content for m in replies] == [model.full_text]
+
+
+async def test_client_disconnect_after_heartbeats_still_detaches_and_finishes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real client disconnect after heartbeats must still detach cleanly
+    and let the background turn land its reply.
+    """
+    from kokoro_link.api.routes import chat as chat_route
+
+    monkeypatch.setattr(chat_route, "_CHAT_SSE_HEARTBEAT_SECONDS", 0.02)
+    model = GatedStreamModel()
+    fixture = StreamRouteFixture(model=model)
+    character_id = await fixture.seed_character()
+
+    response = await fixture.open_stream(character_id, "等心跳後再關掉")
+    relay = fixture.relays[-1]
+    frames = response.body_iterator
+
+    assert (await _read(frames))["conversation_id"]
+    assert (await _read(frames))["token"] == "前半段。"
+    assert await frames.__anext__() == ": heartbeat\n\n"
+    assert not relay.detached
+
+    await frames.aclose()
+    assert relay.detached
+
+    model.gate.set()
+    await wait_for_pending_turn_completions()
+    replies = await fixture.assistant_messages(character_id)
+    assert [m.content for m in replies] == [model.full_text]
+
+
+async def test_tool_turn_survives_heartbeats_and_delivers_image_and_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Simulates a slow image-generation round: multiple heartbeats fire
+    before and after the tool call, yet the SSE stream stays attached and
+    delivers both tool activity, text reply, and image attachment.
+    """
+    from kokoro_link.api.routes import chat as chat_route
+
+    monkeypatch.setattr(chat_route, "_CHAT_SSE_HEARTBEAT_SECONDS", 0.02)
+    model = GatedToolModel([_TOOL_CALL, _TOOL_REPLY])
+    fixture = StreamRouteFixture(model=model, tools=True)
+    character_id = await fixture.seed_character(allowed_tools=["fake_image"])
+
+    response = await fixture.open_stream(character_id, "畫一張你在窗邊的樣子")
+    relay = fixture.relays[-1]
+    frames = response.body_iterator
+
+    assert (await _read(frames))["conversation_id"]
+
+    tool_statuses: list[str] = []
+    while "finished" not in tool_statuses:
+        chunk = await frames.__anext__()
+        if chunk == ": heartbeat\n\n":
+            assert not relay.detached
+            continue
+        payload = frame_payload(chunk)
+        if isinstance(payload, dict) and payload.get("tool_activity"):
+            tool_statuses.append(payload["tool_activity"]["status"])
+    assert "started" in tool_statuses
+
+    # Allow multiple heartbeats while the final post-tool LLM hop is gated.
+    for _ in range(2):
+        assert await frames.__anext__() == ": heartbeat\n\n"
+        assert not relay.detached
+    model.gate.set()
+
+    done_payload = None
+    async for chunk in frames:
+        if chunk == ": heartbeat\n\n":
+            continue
+        payload = frame_payload(chunk)
+        if isinstance(payload, dict) and payload.get("done"):
+            done_payload = payload
+
+    await wait_for_pending_turn_completions()
+    assert done_payload is not None
+    assert done_payload["response"]["assistant_message"]["content"] == _TOOL_REPLY
+    assert done_payload["response"]["assistant_message"]["attachments"][0]["url"] == FAKE_IMAGE_URL
+    replies = await fixture.assistant_messages(character_id)
+    assert [m.content for m in replies] == [_TOOL_REPLY]
+    assert [a.url for a in replies[0].attachments] == [FAKE_IMAGE_URL]
+
+
+async def test_detached_watchdog_timeout_is_decoupled_from_crash_lease_ttl() -> None:
+    """Plan B boundary: detached watchdog is 300s while crash lease TTL stays 180s."""
+    from kokoro_link.application.services.chat_turn_lease import (
+        DEFAULT_TURN_LEASE_TTL_SECONDS,
+    )
+
+    assert chat_stream_relay.DETACHED_TURN_TIMEOUT_SECONDS == 300.0
+    assert DEFAULT_TURN_LEASE_TTL_SECONDS == 180

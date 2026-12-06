@@ -1000,17 +1000,21 @@ async def send_chat_message_stream(
             # heartbeat keeps the HTTP/SSE connection alive when the upstream
             # model pauses between chunks; comments are invisible to the
             # frontend SSE parser but reset idle timers in proxies.
-            frame_iterator = relay.frames().__aiter__()
+            #
+            # Use ``relay.next_frame(timeout=...)`` rather than wrapping
+            # ``anext(relay.frames())`` in ``asyncio.wait_for``: cancelling
+            # ``anext`` on an async generator throws ``CancelledError`` into
+            # ``frames()`` and permanently closes it on the very first
+            # heartbeat timeout, causing an early detach.
             while True:
                 try:
-                    event = await asyncio.wait_for(
-                        anext(frame_iterator),
+                    event = await relay.next_frame(
                         timeout=_CHAT_SSE_HEARTBEAT_SECONDS,
                     )
                 except TimeoutError:
                     yield ": heartbeat\n\n"
                     continue
-                except StopAsyncIteration:
+                if event is None:
                     break
                 if isinstance(event, TurnToken):
                     yield f"data: {json.dumps({'token': event.text})}\n\n"
