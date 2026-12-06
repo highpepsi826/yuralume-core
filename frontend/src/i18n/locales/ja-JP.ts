@@ -5130,6 +5130,7 @@ export const messages: MessageSchema = {
       },
       providerDisplayNames: {
         comfyui: 'ComfyUI（セルフホスト）',
+        comfyui_workflow: 'ComfyUI Workflow（セルフホスト）',
         custom_openai_compatible: 'カスタム OpenAI 互換',
         local_openai_compatible: 'ローカル OpenAI 互換',
         custom_media_gateway: 'カスタムメディアゲートウェイ',
@@ -5165,6 +5166,11 @@ export const messages: MessageSchema = {
       comfyuiCheckpointFetch: 'checkpoint を取得',
       comfyuiCheckpointNeedsServer: 'checkpoint を取得する前に ComfyUI の server URL を入力してください',
       comfyuiCheckpointFetchFailed: 'ComfyUI に接続して checkpoint 一覧を取得できませんでした。ファイル名を手動で入力してください。',
+      comfyuiWorkflowLoadJson: 'JSON を読み込む',
+      comfyuiWorkflowAutoDetect: 'Bindings を自動検出',
+      comfyuiWorkflowNeedsJson: '自動検出の前に Workflow JSON を貼り付けるか読み込んでください',
+      comfyuiWorkflowDetectSuccess: 'Bindings を自動検出しました。ノード ID を確認して保存してください',
+      comfyuiWorkflowDetectFailed: 'Workflow JSON を解析できませんでした',
       providerFields: {
         api_key: { label: 'API key', placeholder: 'sk-...' },
         base_url: { label: 'Base URL', placeholder: 'https://api.example.com/v1' },
@@ -5230,6 +5236,34 @@ export const messages: MessageSchema = {
         checkpoint: { label: 'Checkpoint（モデルファイル）', placeholder: 'waiNSFWIllustrious_v140.safetensors' },
         workflow_file: { label: 'Workflow JSON パス（空欄＝組み込み既定）', placeholder: '/path/to/workflow_api.json' },
         lora_dir: { label: 'LoRA ディレクトリ（ComfyUI models/loras パス）', placeholder: '/comfyui/models/loras' },
+        extra_headers: {
+          label: '追加認証ヘッダー（任意・JSON オブジェクト）',
+          placeholder: '任意：Cloudflare Access などの追加ヘッダー',
+          hint: '任意の追加 HTTP ヘッダー（暗号化保存）。Bearer API キーのみで十分な場合は空欄にしてください。',
+        },
+        workflow_json: {
+          label: 'Workflow JSON（ComfyUI Save API Format）',
+          placeholder: 'ComfyUI の Save (API Format) JSON を貼り付けまたは読み込み',
+          hint: 'ComfyUI から Save (API Format) で書き出した JSON を設定します。外部ゲートウェイ不要で Yuralume 内に保存されます。',
+        },
+        bindings_json: {
+          label: 'Bindings JSON（空欄＝自動検出）',
+          placeholder: '空欄または「Bindings を自動検出」をクリック',
+          hint: 'prompt / negativePrompt / seed / width / height / referenceImages / loraTarget のノード ID を対応付けます。',
+        },
+        prompt_mode: {
+          label: 'プロンプトモード',
+          placeholder: 'natural',
+          hint: 'natural：自然言語（Qwen-Image-2.1 / FLUX / Minimax H3 向け）、danbooru_tags：LLM タグ変換（SDXL / Pony 向け）。',
+        },
+        use_character_reference_images: {
+          label: 'キャラクター立ち絵を参照画像として送信',
+          hint: 'referenceImages（LoadImage）スロットがある場合、キャラクター立ち絵を自動アップロードします。未使用スロットは自動削除されます。',
+        },
+        default_negative_prompt: {
+          label: 'デフォルトのネガティブプロンプト（任意）',
+          placeholder: 'lowres, blurry, bad anatomy',
+        },
         connection_slug: {
           label: '接続スラッグ（同じ provider の 1 つ目は空欄でOK）',
           placeholder: '例：relay-b',

@@ -26,6 +26,7 @@ from typing import Any
 
 from kokoro_link.contracts.image_profile import (
     ComfyProfileConfig,
+    ComfyWorkflowProfileConfig,
     ExternalImageApiProfileConfig,
     ImageProfile,
 )
@@ -649,6 +650,81 @@ def build_comfyui_profile(row: ProviderConnection) -> ImageProfile:
     )
 
 
+def _build_comfyui_workflow_headers(
+    secret: dict[str, Any],
+) -> tuple[tuple[str, str], ...]:
+    headers: dict[str, str] = {}
+    api_key = _optional_secret(secret, "api_key")
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    raw_extra = _optional_secret(secret, "extra_headers")
+    if raw_extra:
+        try:
+            parsed = json.loads(raw_extra)
+        except ValueError as exc:
+            raise ValueError(
+                f"extra_headers must be a valid JSON object: {exc}",
+            ) from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("extra_headers must be a JSON object")
+        for key, val in parsed.items():
+            k = str(key).strip()
+            if k:
+                headers[k] = str(val)
+    return tuple(headers.items())
+
+
+def build_comfyui_workflow_profile(
+    row: ProviderConnection,
+    secret: dict[str, Any],
+) -> ImageProfile:
+    """Build a ``kind=comfyui_workflow`` ImageProfile from a connection row."""
+    from kokoro_link.infrastructure.tools.comfyui.workflow_runner import (
+        detect_workflow_bindings,
+        parse_bindings_json,
+        parse_workflow_json,
+        validate_workflow_and_bindings,
+    )
+
+    server = _config_str(row, "server", "")
+    if not server:
+        raise ValueError("ComfyUI Workflow provider requires server")
+    workflow_raw = _config_str(row, "workflow_json", "")
+    workflow = parse_workflow_json(workflow_raw)
+    bindings_raw = _config_str(row, "bindings_json", "")
+    parsed_bindings = parse_bindings_json(bindings_raw)
+    effective_bindings = (
+        parsed_bindings if parsed_bindings else detect_workflow_bindings(workflow)
+    )
+    errors = validate_workflow_and_bindings(workflow, effective_bindings)
+    if errors:
+        raise ValueError("; ".join(errors))
+
+    use_refs_raw = row.config.get("use_character_reference_images")
+    use_refs = True if use_refs_raw is None else bool(use_refs_raw)
+    prompt_mode = _config_str(row, "prompt_mode", "natural").lower() or "natural"
+    if prompt_mode not in {"natural", "danbooru_tags"}:
+        prompt_mode = "natural"
+
+    return ImageProfile(
+        id=runtime_provider_id(row),
+        label=row.label,
+        kind="comfyui_workflow",
+        comfyui_workflow=ComfyWorkflowProfileConfig(
+            server=server,
+            workflow_json=workflow_raw,
+            bindings_json=bindings_raw,
+            prompt_mode=prompt_mode,
+            use_character_reference_images=use_refs,
+            default_negative_prompt=_config_str(row, "default_negative_prompt", ""),
+            generation_timeout_seconds=float(
+                _config_int(row, "timeout_seconds", 180),
+            ),
+            headers=_build_comfyui_workflow_headers(secret),
+        ),
+    )
+
+
 def build_image_provider(
     row: ProviderConnection,
     secret: dict[str, Any],
@@ -661,6 +737,13 @@ def build_image_provider(
     Returns ``None`` for providers with no external-API image wiring
     (incl. ComfyUI, whose probe stays a reachability check).
     """
+    if row.provider == "comfyui_workflow":
+        profile = build_comfyui_workflow_profile(row, secret)
+        from kokoro_link.infrastructure.image.profile_registry import (
+            ImageProfileRegistry,
+        )
+
+        return ImageProfileRegistry([profile]).resolve(profile.id)
     if row.provider == "comfyui" or row.provider not in _IMAGE_DEFAULTS:
         return None
     profile = build_image_profile(row, secret)

@@ -539,6 +539,22 @@ async def _probe_image(
     transport: httpx.AsyncBaseTransport | None,
 ) -> list[ProbeReport]:
     api_key = _cfg_str(secret, "api_key")
+    if entry.id == "comfyui_workflow":
+        try:
+            provider = adapter_builders.build_image_provider(
+                _draft_row(entry, config, "image"), secret,
+            )
+        except ValueError as exc:
+            return _config_error("image", exc)
+        if provider is None or not hasattr(provider, "probe"):
+            return _config_error("image", ValueError("ComfyUI workflow provider could not be constructed"))
+        return [
+            await _run(
+                "image",
+                "comfyui_workflow",
+                lambda: provider.probe(),
+            ),
+        ]
     if entry.id == "comfyui":
         # Direct-connect ComfyUI: the HTTP endpoint lives under ``server``.
         server = _cfg_str(config, "server").rstrip("/")

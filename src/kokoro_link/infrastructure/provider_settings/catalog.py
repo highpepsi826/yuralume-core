@@ -446,6 +446,69 @@ def list_provider_catalog() -> tuple[ProviderCatalogEntry, ...]:
         placeholder="/comfyui/models/loras",
         advanced=True,
     )
+    comfyui_extra_headers = ProviderFieldSpec(
+        key="extra_headers",
+        label="Extra auth headers (optional JSON object)",
+        kind="password",
+        required=False,
+        secret=True,
+        advanced=True,
+        placeholder='{"CF-Access-Client-Id": "...", "CF-Access-Client-Secret": "..."}',
+        hint=(
+            "Optional JSON object of extra HTTP headers sent on every ComfyUI "
+            "request (encrypted at rest). Leave blank if Bearer API key alone "
+            "is sufficient."
+        ),
+    )
+    comfyui_workflow_json = ProviderFieldSpec(
+        key="workflow_json",
+        label="Workflow JSON (ComfyUI Save API Format)",
+        kind="textarea",
+        required=True,
+        placeholder='{"1": {"class_type": "UNETLoader", "inputs": {...}}}',
+        hint=(
+            "Paste or load a workflow exported via ComfyUI's 'Save (API Format)'. "
+            "Stored in Yuralume so no external local gateway is needed."
+        ),
+    )
+    comfyui_bindings_json = ProviderFieldSpec(
+        key="bindings_json",
+        label="Bindings JSON (blank = auto-detect)",
+        kind="textarea",
+        required=False,
+        placeholder='{"prompt": [{"nodeId": "5", "inputName": "prompt"}], "seed": [{"nodeId": "7", "inputName": "seed"}]}',
+        hint=(
+            "Maps prompt / negativePrompt / seed / width / height / "
+            "referenceImages / loraTarget to node IDs. Leave blank or click "
+            "Auto-detect to infer from the workflow."
+        ),
+    )
+    comfyui_prompt_mode = ProviderFieldSpec(
+        key="prompt_mode",
+        label="Prompt mode",
+        kind="select",
+        options=("natural", "danbooru_tags"),
+        placeholder="natural",
+        hint=(
+            "natural: natural-language scene prompt (recommended for Qwen-Image-2.1, "
+            "FLUX, Minimax H3). danbooru_tags: LLM tag rewriter (for SDXL / Pony)."
+        ),
+    )
+    comfyui_use_character_refs = ProviderFieldSpec(
+        key="use_character_reference_images",
+        label="Send character portraits as reference images",
+        kind="checkbox",
+        hint=(
+            "When the workflow defines referenceImages (LoadImage) slots, "
+            "automatically upload the character's portraits to ComfyUI."
+        ),
+    )
+    comfyui_default_negative = ProviderFieldSpec(
+        key="default_negative_prompt",
+        label="Default negative prompt (optional)",
+        placeholder="lowres, blurry, bad anatomy",
+        advanced=True,
+    )
     # Offered on every preset with an llm / image / video capability —
     # those mount into registries keyed by id, so a second row of the same
     # preset needs its own slug to coexist instead of replacing the first
@@ -580,6 +643,32 @@ def list_provider_catalog() -> tuple[ProviderCatalogEntry, ...]:
             ),
             model_catalog_mode="manual",
             adapter_kind="comfyui",
+            docs_url="https://docs.comfy.org",
+        ),
+        ProviderCatalogEntry(
+            id="comfyui_workflow",
+            display_name="ComfyUI Workflow (self-hosted)",
+            # Generic API-format workflow runner (Qwen-Image-2.1, FLUX,
+            # Minimax H3, SDXL, etc.) with inline workflow JSON, bindings,
+            # reference image uploads, dynamic LoRA splicing, and optional
+            # Bearer / custom-header auth.
+            capabilities=("image",),
+            auth_fields=(
+                optional_api_key,
+                comfyui_extra_headers,
+            ),
+            config_fields=(
+                comfyui_server,
+                comfyui_workflow_json,
+                comfyui_bindings_json,
+                comfyui_prompt_mode,
+                comfyui_use_character_refs,
+                comfyui_default_negative,
+                timeout_seconds,
+                connection_slug,
+            ),
+            model_catalog_mode="manual",
+            adapter_kind="comfyui_workflow",
             docs_url="https://docs.comfy.org",
         ),
         ProviderCatalogEntry(

@@ -5060,6 +5060,7 @@ export const messages: MessageSchema = {
       },
       providerDisplayNames: {
         comfyui: 'ComfyUI (self-hosted)',
+        comfyui_workflow: 'ComfyUI Workflow (self-hosted)',
         custom_openai_compatible: 'Custom OpenAI-Compatible',
         local_openai_compatible: 'Local OpenAI-Compatible',
         custom_media_gateway: 'Custom Media Gateway',
@@ -5095,6 +5096,11 @@ export const messages: MessageSchema = {
       comfyuiCheckpointFetch: 'Fetch checkpoints',
       comfyuiCheckpointNeedsServer: 'Enter the ComfyUI server URL before fetching checkpoints',
       comfyuiCheckpointFetchFailed: 'Could not reach ComfyUI for the checkpoint list; type the filename manually.',
+      comfyuiWorkflowLoadJson: 'Load JSON file',
+      comfyuiWorkflowAutoDetect: 'Auto-detect bindings',
+      comfyuiWorkflowNeedsJson: 'Paste or load a Workflow JSON before auto-detecting bindings',
+      comfyuiWorkflowDetectSuccess: 'Bindings detected; review the node IDs before saving',
+      comfyuiWorkflowDetectFailed: 'Could not parse Workflow JSON',
       providerFields: {
         api_key: { label: 'API key', placeholder: 'sk-...' },
         base_url: { label: 'Base URL', placeholder: 'https://api.example.com/v1' },
@@ -5160,6 +5166,34 @@ export const messages: MessageSchema = {
         checkpoint: { label: 'Checkpoint (model file)', placeholder: 'waiNSFWIllustrious_v140.safetensors' },
         workflow_file: { label: 'Workflow JSON path (blank = built-in default)', placeholder: '/path/to/workflow_api.json' },
         lora_dir: { label: 'LoRA directory (ComfyUI models/loras path)', placeholder: '/comfyui/models/loras' },
+        extra_headers: {
+          label: 'Extra auth headers (optional JSON object)',
+          placeholder: 'Optional JSON headers (e.g. Cloudflare Access)',
+          hint: 'Optional JSON object of extra HTTP headers sent on every ComfyUI request (encrypted at rest). Leave blank if Bearer API key alone is sufficient.',
+        },
+        workflow_json: {
+          label: 'Workflow JSON (ComfyUI Save API Format)',
+          placeholder: 'Paste or load a ComfyUI Save (API Format) JSON',
+          hint: 'Export from ComfyUI via Save (API Format) and paste or load here. Stored inside Yuralume with no external gateway required.',
+        },
+        bindings_json: {
+          label: 'Bindings JSON (blank = auto-detect)',
+          placeholder: 'Leave blank or click Auto-detect bindings',
+          hint: 'Maps prompt, negativePrompt, seed, width/height, referenceImages, and loraTarget to ComfyUI node IDs.',
+        },
+        prompt_mode: {
+          label: 'Prompt mode',
+          placeholder: 'natural',
+          hint: 'natural: natural-language scene description (for Qwen-Image-2.1, FLUX, Minimax H3); danbooru_tags: LLM tag rewriter (for SDXL / Pony).',
+        },
+        use_character_reference_images: {
+          label: 'Send character portraits as reference images',
+          hint: 'When the workflow binds referenceImages (LoadImage) slots, automatically upload character portraits; unused slots are pruned.',
+        },
+        default_negative_prompt: {
+          label: 'Default negative prompt (optional)',
+          placeholder: 'lowres, blurry, bad anatomy',
+        },
         connection_slug: {
           label: 'Connection slug (blank for your first connection of this provider)',
           placeholder: 'e.g. relay-b',

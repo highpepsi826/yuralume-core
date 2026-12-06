@@ -63,6 +63,9 @@ function profileLabel(id: string | null | undefined): string {
   if (!entry) return id  // stale pick — show raw id so operator notices
   const label = providerConnectionLabel(t, entry.label)
   if (entry.kind === 'external_api') return label
+  if (entry.kind === 'comfyui_workflow') {
+    return t('common.labelWithKind', { label, kind: 'ComfyUI Workflow' })
+  }
   return entry.kind === 'comfyui'
     ? t('common.labelWithKind', { label, kind: 'ComfyUI' })
     : t('common.labelWithKind', { label, kind: 'OpenAI' })

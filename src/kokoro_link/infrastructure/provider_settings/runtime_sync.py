@@ -467,6 +467,22 @@ async def _sync_image_profiles(container: ServiceContainer) -> None:
     rows = await service.list_enabled_runtime(capability="image")
     profiles: list[ImageProfile] = []
     for row in rows:
+        if row.provider == "comfyui_workflow":
+            try:
+                secret = await service.get_decrypted_secret(row.id)
+                profiles.append(
+                    adapter_builders.build_comfyui_workflow_profile(row, secret),
+                )
+                await service.record_runtime_status(row.id, error=None)
+            except Exception as exc:
+                _LOGGER.warning(
+                    "provider settings image sync skipped %s (%s): %s",
+                    row.id,
+                    row.provider,
+                    exc,
+                )
+                await service.record_runtime_status(row.id, error=str(exc))
+            continue
         if row.provider == "comfyui":
             # ComfyUI direct-connect → kind=comfyui profile. No secret; the
             # (server, checkpoint, workflow) tuple lives entirely in config.

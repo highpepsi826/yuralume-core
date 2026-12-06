@@ -18,7 +18,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -41,6 +43,7 @@ class AsyncComfyUiClient:
         http_timeout: float = 10.0,
         poll_interval: float = 1.0,
         generation_timeout: float = 180.0,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         # Accept either ``host:port`` or full ``http://host:port``.
         if not server.startswith(("http://", "https://")):
@@ -50,15 +53,99 @@ class AsyncComfyUiClient:
         self._http_timeout = http_timeout
         self._poll_interval = poll_interval
         self._generation_timeout = generation_timeout
+        self._headers: dict[str, str] = {
+            str(k): str(v) for k, v in (headers or {}).items() if str(k).strip()
+        }
+
+    async def check_system_stats(self) -> dict[str, Any]:
+        """Call ``GET /system_stats`` to verify connectivity and auth."""
+        try:
+            async with httpx.AsyncClient(
+                timeout=self._http_timeout,
+                headers=self._headers,
+            ) as client:
+                resp = await client.get(f"{self._base_url}/system_stats")
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPStatusError as exc:
+            raise ComfyUiError(
+                f"ComfyUI /system_stats returned HTTP {exc.response.status_code}",
+            ) from exc
+        except (httpx.RequestError, ValueError) as exc:
+            raise ComfyUiError(f"ComfyUI /system_stats failed: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ComfyUiError("ComfyUI /system_stats returned non-object JSON")
+        return data
+
+    async def upload_image(
+        self,
+        data: bytes,
+        *,
+        filename: str,
+        content_type: str = "image/png",
+        subfolder: str = "",
+        overwrite: bool = True,
+    ) -> str:
+        """Upload an input image via ``POST /upload/image``.
+
+        Returns the reference path ComfyUI ``LoadImage`` expects (either
+        ``filename`` or ``subfolder/filename``).
+        """
+        form_data: dict[str, str] = {
+            "type": "input",
+            "overwrite": "true" if overwrite else "false",
+        }
+        if subfolder:
+            form_data["subfolder"] = subfolder
+        try:
+            async with httpx.AsyncClient(
+                timeout=max(self._http_timeout * 3, 30.0),
+                headers=self._headers,
+            ) as client:
+                resp = await client.post(
+                    f"{self._base_url}/upload/image",
+                    files={"image": (filename, data, content_type)},
+                    data=form_data,
+                )
+                resp.raise_for_status()
+                payload = resp.json()
+        except httpx.HTTPStatusError as exc:
+            raise ComfyUiError(
+                f"ComfyUI /upload/image returned HTTP {exc.response.status_code}",
+            ) from exc
+        except (httpx.RequestError, ValueError) as exc:
+            raise ComfyUiError(f"ComfyUI /upload/image failed: {exc}") from exc
+        name = str(payload.get("name") or "").strip() if isinstance(payload, dict) else ""
+        if not name:
+            raise ComfyUiError(f"upload_image missing name: {payload}")
+        resp_subfolder = str(payload.get("subfolder") or "").strip("/")
+        return f"{resp_subfolder}/{name}" if resp_subfolder else name
 
     async def queue_prompt(self, prompt: dict) -> str:
-        async with httpx.AsyncClient(timeout=self._http_timeout) as client:
-            resp = await client.post(
-                f"{self._base_url}/prompt",
-                json={"prompt": prompt, "client_id": self._client_id},
-            )
-            resp.raise_for_status()
-            data = resp.json()
+        deadline = asyncio.get_event_loop().time() + self._generation_timeout
+        async with httpx.AsyncClient(
+            timeout=self._http_timeout,
+            headers=self._headers,
+        ) as client:
+            while True:
+                resp = await client.post(
+                    f"{self._base_url}/prompt",
+                    json={"prompt": prompt, "client_id": self._client_id},
+                )
+                if resp.status_code == 429:
+                    if asyncio.get_event_loop().time() >= deadline:
+                        raise ComfyUiTimeout(
+                            "ComfyUI busy (HTTP 429) beyond generation timeout",
+                        )
+                    retry_after = _parse_retry_after(
+                        resp.headers.get("Retry-After"),
+                        default=max(self._poll_interval * 2.0, 2.0),
+                    )
+                    await asyncio.sleep(min(retry_after, 10.0))
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                break
         prompt_id = data.get("prompt_id")
         if not prompt_id:
             raise ComfyUiError(f"queue_prompt missing prompt_id: {data}")
@@ -73,7 +160,10 @@ class AsyncComfyUiClient:
         ``ComfyUiError`` so the caller can degrade the admin field to a
         plain text input rather than blocking the whole provider form.
         """
-        async with httpx.AsyncClient(timeout=self._http_timeout) as client:
+        async with httpx.AsyncClient(
+            timeout=self._http_timeout,
+            headers=self._headers,
+        ) as client:
             resp = await client.get(
                 f"{self._base_url}/object_info/CheckpointLoaderSimple",
             )
@@ -91,26 +181,60 @@ class AsyncComfyUiClient:
         return [str(name) for name in names]
 
     async def wait_for_completion(self, prompt_id: str) -> dict:
-        """Poll ``/history/{id}`` until the prompt appears — done.
+        """Poll ``/history/{id}`` (falling back to ``/api/jobs/{id}`` on 403).
 
-        Returns the history entry (so the caller can walk node outputs
-        without a second HTTP round-trip).
+        Returns a history-shaped dict containing ``outputs`` so callers can
+        walk node outputs uniformly regardless of whether ComfyUI is reached
+        directly or behind a narrow-allowlist gateway that exposes only
+        ``/api/jobs/{id}``.
         """
         deadline = asyncio.get_event_loop().time() + self._generation_timeout
-        async with httpx.AsyncClient(timeout=self._http_timeout) as client:
+        use_jobs_api = False
+        async with httpx.AsyncClient(
+            timeout=self._http_timeout,
+            headers=self._headers,
+        ) as client:
             while True:
-                try:
-                    resp = await client.get(
-                        f"{self._base_url}/history/{prompt_id}",
-                    )
-                except httpx.RequestError as exc:
-                    _LOGGER.warning("comfyui poll failed: %s", exc)
+                if not use_jobs_api:
+                    try:
+                        resp = await client.get(
+                            f"{self._base_url}/history/{prompt_id}",
+                        )
+                    except httpx.RequestError as exc:
+                        _LOGGER.warning("comfyui poll failed: %s", exc)
+                    else:
+                        if resp.status_code in {403, 404, 405}:
+                            use_jobs_api = True
+                            continue
+                        if resp.status_code == 200:
+                            data = resp.json()
+                            entry = data.get(prompt_id) if isinstance(data, dict) else None
+                            if entry is not None:
+                                return entry
                 else:
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        entry = data.get(prompt_id)
-                        if entry is not None:
-                            return entry
+                    try:
+                        resp = await client.get(
+                            f"{self._base_url}/api/jobs/{prompt_id}",
+                        )
+                    except httpx.RequestError as exc:
+                        _LOGGER.warning("comfyui /api/jobs poll failed: %s", exc)
+                    else:
+                        if resp.status_code == 200:
+                            job = resp.json()
+                            if isinstance(job, dict):
+                                status = str(job.get("status") or "").strip().lower()
+                                if status == "completed":
+                                    return _normalise_job_to_history(job)
+                                if status in {"failed", "cancelled", "error"}:
+                                    err = job.get("execution_error") or {}
+                                    detail = (
+                                        err.get("exception_message")
+                                        if isinstance(err, dict)
+                                        else str(err)
+                                    ) or status
+                                    raise ComfyUiError(
+                                        f"ComfyUI job {prompt_id} {status}: {detail}",
+                                    )
                 if asyncio.get_event_loop().time() > deadline:
                     raise ComfyUiTimeout(
                         f"prompt {prompt_id} did not finish in "
@@ -125,7 +249,10 @@ class AsyncComfyUiClient:
         subfolder: str,
         folder_type: str,
     ) -> bytes:
-        async with httpx.AsyncClient(timeout=self._http_timeout * 3) as client:
+        async with httpx.AsyncClient(
+            timeout=self._http_timeout * 3,
+            headers=self._headers,
+        ) as client:
             resp = await client.get(
                 f"{self._base_url}/view",
                 params={
@@ -151,7 +278,10 @@ class AsyncComfyUiClient:
         more.
         """
         if history_entry is None:
-            async with httpx.AsyncClient(timeout=self._http_timeout) as client:
+            async with httpx.AsyncClient(
+                timeout=self._http_timeout,
+                headers=self._headers,
+            ) as client:
                 resp = await client.get(
                     f"{self._base_url}/history/{prompt_id}",
                 )
@@ -175,3 +305,32 @@ class AsyncComfyUiClient:
                 target.write_bytes(content)
                 saved.append(target)
         return saved
+
+
+def _parse_retry_after(value: str | None, *, default: float) -> float:
+    if not value:
+        return default
+    try:
+        parsed = float(value.strip())
+    except ValueError:
+        return default
+    return max(0.5, parsed)
+
+
+def _normalise_job_to_history(job: dict[str, Any]) -> dict[str, Any]:
+    """Adapt ComfyUI ``/api/jobs/{id}`` payload into ``/history/{id}`` shape."""
+    outputs = job.get("outputs")
+    if not isinstance(outputs, dict) or not outputs:
+        preview = job.get("preview_output")
+        if isinstance(preview, dict) and preview.get("filename"):
+            outputs = {"_preview": {"images": [preview]}}
+        else:
+            outputs = {}
+    return {
+        "outputs": outputs,
+        "status": {
+            "status_str": "success",
+            "completed": True,
+        },
+        "job": job,
+    }

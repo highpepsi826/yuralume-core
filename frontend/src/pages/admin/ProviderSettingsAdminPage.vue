@@ -24,6 +24,7 @@ import {
   diagnoseProviderPayload,
   deleteProviderConnection,
   generateProviderTestVideo,
+  detectComfyuiWorkflowBindings,
   listComfyuiCheckpoints,
   listProviderCatalog,
   listProviderConnections,
@@ -153,6 +154,62 @@ const modelFetching = reactive<Record<string, boolean>>({})
 // simply empty), never blocking the provider form (Phase 2 risk note).
 const checkpointOptions = reactive<Record<string, string[]>>({})
 const checkpointFetching = reactive<Record<string, boolean>>({})
+const bindingsDetecting = reactive<Record<string, boolean>>({})
+
+async function detectBindingsFor(capability: string): Promise<void> {
+  const capConfig = form.perCapability[capability]?.config
+  if (!capConfig) return
+  const workflowJson = String(capConfig.workflow_json ?? '').trim()
+  if (!workflowJson) {
+    notification.info({
+      message: t('admin.providerSettings.comfyuiWorkflowNeedsJson'),
+      duration: 3,
+    })
+    return
+  }
+  bindingsDetecting[capability] = true
+  try {
+    const result = await detectComfyuiWorkflowBindings(workflowJson)
+    if (!result.ok && result.errors.length > 0 && Object.keys(result.bindings).length === 0) {
+      notification.warning({
+        message: t('admin.providerSettings.comfyuiWorkflowDetectFailed'),
+        description: result.errors.join('; '),
+        duration: 5,
+      })
+      return
+    }
+    capConfig.bindings_json = JSON.stringify(result.bindings, null, 2)
+    notification.success({
+      message: t('admin.providerSettings.comfyuiWorkflowDetectSuccess'),
+      description: result.errors.length > 0 ? result.errors.join('; ') : undefined,
+      duration: 4,
+    })
+  } catch (err) {
+    notification.warning({
+      message: t('admin.providerSettings.comfyuiWorkflowDetectFailed'),
+      description: err instanceof Error ? err.message : String(err),
+      duration: 5,
+    })
+  } finally {
+    bindingsDetecting[capability] = false
+  }
+}
+
+function loadJsonFileIntoConfig(
+  target: Record<string, unknown>,
+  fieldKey: string,
+  event: Event,
+): void {
+  const input = event.target as HTMLInputElement | null
+  const file = input?.files?.[0]
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    target[fieldKey] = String(reader.result ?? '')
+  }
+  reader.readAsText(file)
+  if (input) input.value = ''
+}
 
 function isCheckpointField(field: ProviderFieldSpec): boolean {
   return field.kind === 'comfyui_checkpoint'
@@ -1081,6 +1138,14 @@ watch(
                       :clearable="false"
                       @update:model-value="form.shared[field.key] = $event"
                     />
+                    <textarea
+                      v-else-if="field.kind === 'textarea'"
+                      v-model="form.shared[field.key] as string"
+                      class="field-input field-textarea"
+                      rows="5"
+                      :placeholder="fieldPlaceholder(field)"
+                      :required="field.required"
+                    />
                     <input
                       v-else
                       v-model="form.shared[field.key]"
@@ -1197,6 +1262,36 @@ watch(
                           :clearable="false"
                           @update:model-value="form.perCapability[capability].config[field.key] = $event"
                         />
+                        <template v-else-if="field.kind === 'textarea'">
+                          <div class="provider-settings__textarea-tools">
+                            <label class="provider-settings__file-btn">
+                              {{ t('admin.providerSettings.comfyuiWorkflowLoadJson') }}
+                              <input
+                                type="file"
+                                accept=".json,application/json"
+                                style="display: none"
+                                @change="loadJsonFileIntoConfig(form.perCapability[capability].config, field.key, $event)"
+                              />
+                            </label>
+                            <UiButton
+                              v-if="field.key === 'bindings_json'"
+                              size="sm"
+                              variant="ghost"
+                              type="button"
+                              :loading="bindingsDetecting[capability]"
+                              @click="detectBindingsFor(capability)"
+                            >
+                              {{ t('admin.providerSettings.comfyuiWorkflowAutoDetect') }}
+                            </UiButton>
+                          </div>
+                          <textarea
+                            v-model="form.perCapability[capability].config[field.key] as string"
+                            class="field-input field-textarea"
+                            rows="6"
+                            :placeholder="fieldPlaceholder(field)"
+                            :required="isFieldRequired(field, capability)"
+                          />
+                        </template>
                         <template v-else-if="isCheckpointField(field)">
                           <div class="provider-settings__model-row">
                             <input
@@ -1258,6 +1353,19 @@ watch(
                         />
                       </label>
                       <p v-if="fieldHint(field)" class="field-hint">{{ fieldHint(field) }}</p>
+                      <template v-if="capability === 'video' && ['video_size', 'video_duration_seconds'].includes(field.key)">
+                        <UiButton
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          :disabled="videoTesting"
+                          @click="form.perCapability[capability].config[field.key] = 'provider_default'"
+                        >{{ t('admin.providerSettings.videoTest.useProviderDefault') }}</UiButton>
+                        <p
+                          v-if="String(form.perCapability[capability].config[field.key] ?? '').trim() === 'provider_default'"
+                          class="field-hint"
+                        >{{ t('admin.providerSettings.videoTest.parameterOmitted') }}</p>
+                      </template>
                       </div>
                     </template>
 
@@ -1873,6 +1981,33 @@ watch(
   margin: 0;
   color: #ffb4a8;
   font-size: var(--font-xs);
+}
+.provider-settings__textarea-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+.provider-settings__file-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm, 6px);
+  font-size: var(--font-xs);
+  cursor: pointer;
+  color: var(--color-text-secondary);
+}
+.provider-settings__file-btn:hover {
+  color: var(--color-text-primary);
+  border-color: var(--color-text-secondary);
+}
+.field-textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
 }
 
 @media (max-width: 1080px) {

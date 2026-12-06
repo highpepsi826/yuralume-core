@@ -261,3 +261,19 @@ export async function listComfyuiCheckpoints(
   )
   return data
 }
+
+export interface ComfyDetectBindingsResponse {
+  ok: boolean
+  bindings: Record<string, unknown>
+  errors: string[]
+}
+
+export async function detectComfyuiWorkflowBindings(
+  workflowJson: string,
+): Promise<ComfyDetectBindingsResponse> {
+  const { data } = await axios.post<ComfyDetectBindingsResponse>(
+    '/api/v1/system/comfyui/detect-bindings',
+    { workflow_json: workflowJson },
+  )
+  return data
+}

@@ -300,6 +300,7 @@ Scene Access 會先比對角色所在場景與你最近的對話／狀態，否�
 - **舞台** — 角色立繪淡入輪播；桌機橫式、手機直式，支援 iOS／Android 安全區。
 - **相簿** — 側欄「圖像」分頁。
 - **`/pic`** — 聊天中即時生成。
+- **〔FORK〕ComfyUI Workflow（自架）生圖 Provider** — 管理後台 → Provider 設定新增通用 `ComfyUI Workflow（自架）` 類型。直接貼上或載入 ComfyUI「Save (API Format)」匯出的 Workflow JSON（支援 Qwen-Image-2.1、FLUX、Minimax H3、SDXL 等任意節點），並可一鍵自動偵測或自訂 Bindings；內建文生圖、圖生圖參考圖自動上傳與未使用 `LoadImage` 插槽剪枝、靜態＋動態 LoRA 串接、`Authorization: Bearer` 與自訂驗證 Header 加密儲存，以及 `/api/jobs/{id}` 與 `429` 排隊自動相容，免本機另外架設 Gateway，全部既有生圖流程（對話生圖、LumeGram、角色立繪、場景插圖）皆直接通用。
 - **看圖** — 幾乎所有圖可點開就地放大浮窗：鍵盤左右鍵／兩側箭頭／手機左右滑；Esc、點背景、下滑關閉；右上「開原圖」才開新分頁。左右可翻範圍依來源（相簿／同則訊息／同篇貼文）而定。
 
 ### 9.2 影片
@@ -495,6 +496,7 @@ Observability 追蹤聊天、背景／輔助 LLM、圖片、影片、TTS 用量�
 | Durable chat | 指令契約、效果帳本、跨裝置恢復、角色切分 | 見 `SAME_SPACE_DURABLE_CHAT_IMPLEMENTATION_REFERENCE.md` |
 | AIRP 邊界收斂 | 只有真實圖片交付需要工具證據 | `cfe3425`, `5641c8c` |
 | Node 基礎映像 | 固定到 22.23.4（2026-10 安全更新） | `f966a6d` |
+| ComfyUI Workflow（自架） | 內建通用 API Workflow 轉接層（文生圖／圖生圖參考圖／LoRA／驗證 Header／`/api/jobs` 相容），免外部 Gateway | 見 `COMFYUI_WORKFLOW_PROVIDER_IMPLEMENTATION_REFERENCE.md` |
 
 ### 14.3 文件與流程
 

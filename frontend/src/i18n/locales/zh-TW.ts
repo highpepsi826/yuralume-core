@@ -5059,6 +5059,7 @@ export const messages = {
       },
       providerDisplayNames: {
         comfyui: 'ComfyUI（自架）',
+        comfyui_workflow: 'ComfyUI Workflow（自架）',
         custom_openai_compatible: '自訂 OpenAI 相容',
         local_openai_compatible: '本機 OpenAI 相容',
         custom_media_gateway: '自訂媒體 Gateway',
@@ -5094,6 +5095,11 @@ export const messages = {
       comfyuiCheckpointFetch: '抓取 checkpoint',
       comfyuiCheckpointNeedsServer: '請先填入 ComfyUI server URL 再抓取 checkpoint',
       comfyuiCheckpointFetchFailed: '無法連到 ComfyUI 取得 checkpoint 清單；可直接手動輸入檔名',
+      comfyuiWorkflowLoadJson: '載入 JSON 檔',
+      comfyuiWorkflowAutoDetect: '自動偵測 Bindings',
+      comfyuiWorkflowNeedsJson: '請先貼上或載入 Workflow JSON 再自動偵測',
+      comfyuiWorkflowDetectSuccess: '已自動填入 Bindings，請檢查節點是否正確',
+      comfyuiWorkflowDetectFailed: '無法解析 Workflow JSON',
       providerFields: {
         api_key: { label: 'API key', placeholder: 'sk-...' },
         base_url: { label: 'Base URL', placeholder: 'https://api.example.com/v1' },
@@ -5159,6 +5165,34 @@ export const messages = {
         checkpoint: { label: 'Checkpoint（模型檔）', placeholder: 'waiNSFWIllustrious_v140.safetensors' },
         workflow_file: { label: 'Workflow JSON 路徑（留空＝內建預設）', placeholder: '/path/to/workflow_api.json' },
         lora_dir: { label: 'LoRA 目錄（ComfyUI models/loras 路徑）', placeholder: '/comfyui/models/loras' },
+        extra_headers: {
+          label: '額外驗證 Header（選填 JSON 物件）',
+          placeholder: '選填：例如 Cloudflare Access 或自訂驗證 Header',
+          hint: '選填。若有自訂驗證 Header（如 CF-Access-Client-Id 等）請填 JSON 物件；僅需 Bearer Token 時填上方 API key 即可。',
+        },
+        workflow_json: {
+          label: 'Workflow JSON（ComfyUI Save API Format）',
+          placeholder: '貼上或載入 ComfyUI 匯出的 API 格式 Workflow JSON',
+          hint: '從 ComfyUI 以「Save (API Format)」匯出後貼入或載入檔案，直接存在 Yuralume 內，不需本機另外跑 Gateway。',
+        },
+        bindings_json: {
+          label: 'Bindings JSON（留空＝自動偵測）',
+          placeholder: '留空或按「自動偵測 Bindings」',
+          hint: '指定 prompt、negativePrompt、seed、width/height、referenceImages 與 loraTarget 對應的節點 ID。',
+        },
+        prompt_mode: {
+          label: 'Prompt 模式',
+          placeholder: 'natural（預設）',
+          hint: 'natural：自然語言描述（適合 Qwen-Image-2.1、FLUX、Minimax H3）；danbooru_tags：由 LLM 改寫成英文標籤（適合 SDXL／Pony）。',
+        },
+        use_character_reference_images: {
+          label: '自動帶入角色立繪作為參考圖',
+          hint: '當 Workflow 綁定了 referenceImages（LoadImage）插槽時，自動上傳角色立繪作為參考圖；未用到的插槽會自動移除。',
+        },
+        default_negative_prompt: {
+          label: '預設負面提示詞（選填）',
+          placeholder: 'lowres, blurry, bad anatomy',
+        },
         connection_slug: {
           label: '連線代號（同一個 provider 的第一組留空即可）',
           placeholder: '例如 relay-b',

@@ -48,8 +48,12 @@ from kokoro_link.infrastructure.tools.comfyui.workflow import (
     DEFAULT_WORKFLOW_FILE,
     WorkflowBuilder,
 )
+from kokoro_link.infrastructure.tools.comfyui.workflow_generator import (
+    ComfyWorkflowImageGenerator,
+)
 
 if TYPE_CHECKING:
+    from kokoro_link.contracts.object_storage import ObjectStoragePort
     from kokoro_link.contracts.prompt_rewriter import PromptRewriterPort
 
 
@@ -59,6 +63,7 @@ class ImageProfileRegistry:
         profiles: list[ImageProfile],
         *,
         prompt_rewriter: "PromptRewriterPort | None" = None,
+        object_storage: "ObjectStoragePort | None" = None,
     ) -> None:
         # Preserve insertion order — the active-provider resolver uses
         # the first id as the fallback default when no preference layer
@@ -66,6 +71,7 @@ class ImageProfileRegistry:
         # JSON config.
         self._profiles: dict[str, ImageProfile] = {p.id: p for p in profiles}
         self._prompt_rewriter = prompt_rewriter
+        self._object_storage = object_storage
         self._cache: dict[str, ImageProviderPort] = {}
 
     @property
@@ -174,6 +180,26 @@ class ImageProfileRegistry:
                 workflow_builder=WorkflowBuilder(workflow_file),
                 checkpoint=cfg.checkpoint or None,
                 prompt_rewriter=rewriter,
+            )
+        if profile.kind == "comfyui_workflow":
+            cfg = profile.comfyui_workflow
+            assert cfg is not None
+            if not cfg.server or not cfg.workflow_json.strip():
+                return None
+            client = AsyncComfyUiClient(
+                server=cfg.server,
+                generation_timeout=cfg.generation_timeout_seconds,
+                headers=dict(cfg.headers),
+            )
+            return ComfyWorkflowImageGenerator(
+                client=client,
+                workflow_json=cfg.workflow_json,
+                bindings_json=cfg.bindings_json,
+                prompt_mode=cfg.prompt_mode,
+                use_character_reference_images=cfg.use_character_reference_images,
+                default_negative_prompt=cfg.default_negative_prompt,
+                prompt_rewriter=self._prompt_rewriter,
+                object_storage=self._object_storage,
             )
         if profile.kind == "openai":
             cfg = profile.openai

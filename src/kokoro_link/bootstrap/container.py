@@ -2107,6 +2107,7 @@ def _build_image_profile_registry(
     settings: AppSettings,
     registry: ChatModelRegistryPort,
     active_provider: ActiveLLMProviderPort | None = None,
+    object_storage: ObjectStoragePort | None = None,
 ) -> ImageProfileRegistry:
     """Materialise the operator-defined image profile list.
 
@@ -2139,7 +2140,11 @@ def _build_image_profile_registry(
         raw_config=settings.image_profiles_raw,
         default_api=default_api,
     )
-    return ImageProfileRegistry(profiles, prompt_rewriter=rewriter)
+    return ImageProfileRegistry(
+        profiles,
+        prompt_rewriter=rewriter,
+        object_storage=object_storage,
+    )
 
 
 def _build_video_profile_registry(
@@ -3987,6 +3992,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
     image_profile_registry = _build_image_profile_registry(
         settings=app_settings, registry=model_registry,
         active_provider=active_llm_provider,
+        object_storage=object_storage,
     )
     if app_settings.cloud.active:
         assert cloud_identity_resolver is not None

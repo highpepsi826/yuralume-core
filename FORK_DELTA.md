@@ -536,3 +536,22 @@ warm／neutral 增量；其餘模式行為不變。
 | 組稿低壓指令 | `src/kokoro_link/data/prompts/proactive/decider_instructions.txt`、`src/kokoro_link/infrastructure/proactive/llm_decider.py` |
 | 角色欄位與 migration | `src/kokoro_link/domain/entities/character.py`、`alembic/versions/p16c0n7act10062_contact_policy.py` |
 | 玩家 UI | `frontend/src/components/ProactiveMessageSetting.vue` |
+
+---
+
+### F-20 — ComfyUI Workflow（自架）通用生圖 Provider
+
+**類型：** feature
+**狀態：** KEEP
+
+在管理後台 Provider 設定新增通用的 `comfyui_workflow`（顯示名稱 `ComfyUI Workflow（自架）`）圖片 Provider，將 Workflow JSON 與欄位綁定（Bindings）直接內建於 Yuralume，無需玩家在本機另架外部 Custom Media Gateway。支援任意 ComfyUI API Workflow（Qwen-Image-2.1、FLUX、Minimax H3、SDXL 等）、文生圖與圖生圖參考圖上傳（`/upload/image`＋未使用 `LoadImage` 節點剪枝）、靜態與動態角色 LoRA（`LoraLoader`／`LoraLoaderModelOnly`）、`Authorization: Bearer` 與自訂加密 Header、`/history/{id}` → `/api/jobs/{id}` 自動切換與 `429` 重試。零 DB migration。
+
+| 層 | 檔案 |
+|---|---|
+| contracts | `src/kokoro_link/contracts/image_profile.py` |
+| infrastructure | `src/kokoro_link/infrastructure/tools/comfyui/client.py`、`src/kokoro_link/infrastructure/tools/comfyui/workflow_runner.py`、`src/kokoro_link/infrastructure/tools/comfyui/workflow_generator.py`、`src/kokoro_link/infrastructure/image/profile_registry.py` |
+| provider settings | `src/kokoro_link/infrastructure/provider_settings/catalog.py`、`src/kokoro_link/infrastructure/provider_settings/adapter_builders.py`、`src/kokoro_link/infrastructure/provider_settings/runtime_sync.py`、`src/kokoro_link/infrastructure/provider_settings/live_probe.py` |
+| api / bootstrap | `src/kokoro_link/api/routes/system.py`、`src/kokoro_link/bootstrap/container.py` |
+| frontend | `frontend/src/pages/admin/ProviderSettingsAdminPage.vue`、`frontend/src/components/ImageProfilesPicker.vue`、`frontend/src/utils/api/providerSettings.ts` |
+
+**相關 reference：** `COMFYUI_WORKFLOW_PROVIDER_IMPLEMENTATION_REFERENCE.md`

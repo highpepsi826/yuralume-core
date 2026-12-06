@@ -1053,6 +1053,44 @@ async def list_comfyui_checkpoints(
     return ComfyCheckpointList(available=True, checkpoints=names)
 
 
+class ComfyDetectBindingsRequest(BaseModel):
+    workflow_json: str
+
+
+class ComfyDetectBindingsResponse(BaseModel):
+    ok: bool
+    bindings: dict[str, Any] = Field(default_factory=dict)
+    errors: list[str] = Field(default_factory=list)
+
+
+@router.post(
+    "/system/comfyui/detect-bindings",
+    response_model=ComfyDetectBindingsResponse,
+)
+async def detect_comfyui_workflow_bindings(
+    payload: ComfyDetectBindingsRequest,
+) -> ComfyDetectBindingsResponse:
+    """Inspect a pasted ComfyUI API workflow JSON and suggest bindings."""
+    from kokoro_link.infrastructure.tools.comfyui.workflow_runner import (
+        WorkflowConfigError,
+        detect_workflow_bindings,
+        parse_workflow_json,
+        validate_workflow_and_bindings,
+    )
+
+    try:
+        workflow = parse_workflow_json(payload.workflow_json)
+    except WorkflowConfigError as exc:
+        return ComfyDetectBindingsResponse(ok=False, errors=[str(exc)])
+    bindings = detect_workflow_bindings(workflow)
+    errors = validate_workflow_and_bindings(workflow, bindings)
+    return ComfyDetectBindingsResponse(
+        ok=len(errors) == 0,
+        bindings=bindings,
+        errors=errors,
+    )
+
+
 @router.get(
     "/system/preferences/active-image-profile",
     response_model=ActiveImageProfilePreference,

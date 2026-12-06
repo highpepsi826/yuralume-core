@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 
-ImageProfileKind = Literal["external_api", "comfyui", "openai"]
+ImageProfileKind = Literal["external_api", "comfyui", "comfyui_workflow", "openai"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +70,26 @@ class ComfyProfileConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class ComfyWorkflowProfileConfig:
+    """Generic ComfyUI API-format workflow profile knobs.
+
+    Stores the ComfyUI API workflow JSON and declarative bindings inline
+    (no local file paths required) plus optional auth headers so any
+    model family (Qwen-Image-2.1, FLUX, Minimax H3, SDXL) can run
+    directly from Yuralume without an external gateway service.
+    """
+
+    server: str
+    workflow_json: str
+    bindings_json: str = ""
+    prompt_mode: str = "natural"
+    use_character_reference_images: bool = True
+    default_negative_prompt: str = ""
+    generation_timeout_seconds: float = 180.0
+    headers: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class OpenAIProfileConfig:
     """OpenAI GPT Image 2 profile knobs.
 
@@ -99,6 +119,7 @@ class ImageProfile:
     kind: ImageProfileKind
     api: ExternalImageApiProfileConfig | None = None
     comfyui: ComfyProfileConfig | None = None
+    comfyui_workflow: ComfyWorkflowProfileConfig | None = None
     openai: OpenAIProfileConfig | None = None
 
     def __post_init__(self) -> None:
@@ -112,6 +133,10 @@ class ImageProfile:
         if self.kind == "comfyui" and self.comfyui is None:
             raise ValueError(
                 f"profile {pid!r}: kind=comfyui requires comfyui config",
+            )
+        if self.kind == "comfyui_workflow" and self.comfyui_workflow is None:
+            raise ValueError(
+                f"profile {pid!r}: kind=comfyui_workflow requires comfyui_workflow config",
             )
         if self.kind == "openai" and self.openai is None:
             raise ValueError(
