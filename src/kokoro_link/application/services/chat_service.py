@@ -2247,8 +2247,12 @@ class ChatService:
         )
         story_events = await self._ensure_story_events(character, now=now_utc)
         today_local = to_timezone(now_utc, operator_tz).date()
-        calendar_context = self._describe_calendar(today_local, operator=operator)
-        weather_context = await self._describe_weather(today_local, operator=operator)
+        calendar_context = self._describe_calendar(
+            today_local, character=character, operator=operator,
+        )
+        weather_context = await self._describe_weather(
+            today_local, character=character, operator=operator,
+        )
         world_event_context = await self._load_world_event_context(
             character, operator,
         )
@@ -2886,8 +2890,12 @@ class ChatService:
         )
         story_events = await self._ensure_story_events(character, now=now_utc)
         today_local = to_timezone(now_utc, operator_tz).date()
-        calendar_context = self._describe_calendar(today_local, operator=operator)
-        weather_context = await self._describe_weather(today_local, operator=operator)
+        calendar_context = self._describe_calendar(
+            today_local, character=character, operator=operator,
+        )
+        weather_context = await self._describe_weather(
+            today_local, character=character, operator=operator,
+        )
         world_event_context = await self._load_world_event_context(
             character, operator,
         )
@@ -5754,17 +5762,21 @@ class ChatService:
         self,
         today_local: date,
         *,
+        character: Character,
         operator: OperatorProfile | None = None,
     ) -> str:
         """Pull today's real-world calendar block via the schedule service.
 
-        Returns an empty string when no schedule service is wired or
-        the schedule-service stand-in (test stub) does not implement
+        Returns an empty string when ``character.world_awareness_enabled``
+        is false, when no schedule service is wired, or when the
+        schedule-service stand-in (test stub) does not implement
         ``describe_calendar`` — the prompt builder then renders nothing
         for the calendar section. Failures inside the service are
         already logged and swallowed there, so this is a pure
         pass-through.
         """
+        if not getattr(character, "world_awareness_enabled", False):
+            return ""
         if self._schedule_service is None:
             return ""
         describe = getattr(self._schedule_service, "describe_calendar", None)
@@ -5778,16 +5790,21 @@ class ChatService:
         self,
         today_local: date,
         *,
+        character: Character,
         operator: OperatorProfile | None = None,
     ) -> str:
         """Pull current weather block via the schedule service.
 
         Async counterpart to :meth:`_describe_calendar` — same façade,
         but :meth:`ScheduleService.describe_weather` is async (HTTP-
-        backed Open-Meteo adapter). Returns empty string when no
-        schedule service is wired or the stand-in doesn't implement
-        ``describe_weather`` so test harnesses don't have to update.
+        backed Open-Meteo adapter). Returns empty string when
+        ``character.world_awareness_enabled`` is false, when no
+        schedule service is wired, or when the stand-in doesn't
+        implement ``describe_weather`` so test harnesses don't have to
+        update.
         """
+        if not getattr(character, "world_awareness_enabled", False):
+            return ""
         if self._schedule_service is None:
             return ""
         describe = getattr(self._schedule_service, "describe_weather", None)

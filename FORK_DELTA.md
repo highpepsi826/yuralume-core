@@ -555,3 +555,19 @@ warm／neutral 增量；其餘模式行為不變。
 | frontend | `frontend/src/pages/admin/ProviderSettingsAdminPage.vue`、`frontend/src/components/ImageProfilesPicker.vue`、`frontend/src/utils/api/providerSettings.ts` |
 
 **相關 reference：** `COMFYUI_WORKFLOW_PROVIDER_IMPLEMENTATION_REFERENCE.md`
+
+---
+
+### F-21 — `world_awareness_enabled` 閘門擴展至日曆與天氣（I-36）
+
+**類型：** feature / behavior
+**狀態：** KEEP
+
+將原本僅控制新聞／世界事件的 `character.world_awareness_enabled` 閘門擴展覆蓋聊天回合的日曆與天氣注入（`ChatService._describe_calendar`、`_describe_weather`），以及角色生活脈絡的環境資訊（`CharacterLifeContextBuilder._ambient_lines`）。關閉時回傳空值，使奇幻／異世界或手動關閉該旗標的角色不再收到現實天氣與公眾假期；零 DB migration。
+
+| 層 | 檔案 |
+|---|---|
+| application | `src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/application/services/character_life_context.py` |
+| tests | `tests/unit/test_world_awareness_calendar_weather_gate.py`、`tests/unit/test_character_life_context.py` |
+
+**相關 reference：** `WORLD_AWARENESS_CALENDAR_WEATHER_GATE_REFERENCE.md`

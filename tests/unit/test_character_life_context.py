@@ -213,7 +213,7 @@ async def test_builds_schedule_goal_and_ambient_buckets() -> None:
         schedule_service=_FakeScheduleService(),
         goal_repository=_FakeGoalRepo([_goal("學會底片沖洗")]),
     )
-    context = await builder.build(_character(), now=_NOW)
+    context = await builder.build(_character(world_awareness=True), now=_NOW)
     text = "\n".join(context.prompt_lines())
     assert "此刻行程：整理繪馬（社務所）" in text
     assert "今天已做：打掃神社前庭" in text
@@ -231,7 +231,7 @@ async def test_arc_bucket_reads_without_auto_start() -> None:
         schedule_service=_FakeScheduleService(),
         story_arc_service=arc_service,
     )
-    context = await builder.build(_character(), now=_NOW)
+    context = await builder.build(_character(world_awareness=True), now=_NOW)
     assert arc_service.auto_start_seen is False
     text = "\n".join(context.arc_lines)
     assert "想辦好第一次的夏日祭" in text
@@ -262,7 +262,7 @@ async def test_operator_dialogue_summary_is_separate_bucket() -> None:
         ),
         dialogue_summarizer=_FakeSummarizer(),
     )
-    context = await builder.build(_character(), now=_NOW)
+    context = await builder.build(_character(world_awareness=True), now=_NOW)
     assert "搬家" in context.operator_dialogue_summary
     # Privacy rail: the operator summary must NOT leak into the
     # generic prompt lines — the caller gates it on closeness tier.
@@ -299,7 +299,7 @@ async def test_ambient_uses_the_owning_operator_location_and_region() -> None:
         ),
     })
     builder = CharacterLifeContextBuilder(schedule_service=schedule)
-    context = await builder.build(_character(user_id="u-jp"), now=_NOW)
+    context = await builder.build(_character(world_awareness=True, user_id="u-jp"), now=_NOW)
     text = "\n".join(context.ambient_lines)
     assert "東京 陣雨（35.68,139.76）" in text
     assert "JP 今天是國定假日" in text
@@ -315,7 +315,7 @@ async def test_ambient_falls_back_to_site_values_without_operator_location() -> 
     schedule = _FakeScheduleService(operators={"default": _operator("default")})
     schedule.calendar = "平常的星期四"
     builder = CharacterLifeContextBuilder(schedule_service=schedule)
-    context = await builder.build(_character(), now=_NOW)
+    context = await builder.build(_character(world_awareness=True), now=_NOW)
     text = "\n".join(context.ambient_lines)
     assert "天氣：晴，午後偏熱" in text
     assert "節慶/行事曆：平常的星期四" in text
@@ -326,7 +326,7 @@ async def test_ambient_falls_back_when_no_operator_profile_is_resolvable() -> No
     # A user with no profile row (and, via the getattr guard, a legacy
     # schedule service without the façade) must not break the bucket.
     builder = CharacterLifeContextBuilder(schedule_service=_FakeScheduleService())
-    context = await builder.build(_character(user_id="u-unknown"), now=_NOW)
+    context = await builder.build(_character(world_awareness=True, user_id="u-unknown"), now=_NOW)
     assert "天氣：晴，午後偏熱" in "\n".join(context.ambient_lines)
 
 
@@ -346,8 +346,8 @@ async def test_ambient_reference_wins_for_cross_player_encounters() -> None:
         ),
     })
     builder = CharacterLifeContextBuilder(schedule_service=schedule)
-    initiator = _character(user_id="u-jp")
-    peer = _character(user_id="u-tw")
+    initiator = _character(world_awareness=True, user_id="u-jp")
+    peer = _character(world_awareness=True, user_id="u-tw")
     context = await builder.build(peer, now=_NOW, ambient_reference=initiator)
     text = "\n".join(context.ambient_lines)
     assert "東京" in text
@@ -363,7 +363,7 @@ async def test_operator_lookup_failure_is_fail_soft() -> None:
             raise RuntimeError("operator lookup exploded")
 
     builder = CharacterLifeContextBuilder(schedule_service=_ExplodingOperators())
-    context = await builder.build(_character(), now=_NOW)
+    context = await builder.build(_character(world_awareness=True), now=_NOW)
     assert "天氣：晴，午後偏熱" in "\n".join(context.ambient_lines)
 
 
@@ -373,7 +373,7 @@ async def test_every_source_is_fail_soft() -> None:
         schedule_service=_FakeScheduleService(crash=True),
         goal_repository=_FakeGoalRepo(crash=True),
     )
-    context = await builder.build(_character(), now=_NOW)
+    context = await builder.build(_character(world_awareness=True), now=_NOW)
     assert context.schedule_lines == ()
     assert context.goal_lines == ()
     assert context.operator_dialogue_summary == ""
@@ -382,9 +382,28 @@ async def test_every_source_is_fail_soft() -> None:
 @pytest.mark.asyncio
 async def test_optional_dependencies_default_to_empty_buckets() -> None:
     builder = CharacterLifeContextBuilder(schedule_service=_FakeScheduleService())
-    context = await builder.build(_character(), now=_NOW)
+    context = await builder.build(_character(world_awareness=True), now=_NOW)
     assert context.goal_lines == ()
     assert context.arc_lines == ()
     assert context.world_event_lines == ()
     assert context.operator_dialogue_summary == ""
     assert context.has_material()
+
+
+@pytest.mark.asyncio
+async def test_ambient_lines_gated_on_world_awareness() -> None:
+    schedule = _FakeScheduleService()
+    schedule.calendar = "平常的星期四"
+    builder = CharacterLifeContextBuilder(schedule_service=schedule)
+
+    off = await builder.build(_character(world_awareness=False), now=_NOW)
+    assert off.ambient_lines == ()
+    assert schedule.weather_operators == []
+    assert schedule.calendar_operators == []
+
+    on = await builder.build(_character(world_awareness=True), now=_NOW)
+    text = "\n".join(on.ambient_lines)
+    assert "天氣：晴，午後偏熱" in text
+    assert "節慶/行事曆：平常的星期四" in text
+    assert len(schedule.weather_operators) == 1
+    assert len(schedule.calendar_operators) == 1

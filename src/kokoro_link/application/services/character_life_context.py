@@ -305,6 +305,8 @@ class CharacterLifeContextBuilder:
         ``None`` inside the ``location_context`` helpers, which keeps the
         site-level fallback — self-host parity is unchanged.
         """
+        if not getattr(character, "world_awareness_enabled", False):
+            return ()
         lines: list[str] = []
         target = moment.astimezone(tz).date()
         operator = await self._resolve_ambient_operator(ambient_reference)
