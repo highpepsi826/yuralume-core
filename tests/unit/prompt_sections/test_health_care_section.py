@@ -29,8 +29,8 @@ def _text() -> str:
 
 
 def test_the_block_renders_with_no_context_at_all() -> None:
-    # Unlike honesty_discipline, nothing here branches on a per-turn or
-    # per-character fact — passing ``None`` as the context is the point.
+    # Unlike capability-gated sections, nothing here branches on a per-turn
+    # or per-character fact — passing ``None`` as the context is the point.
     assert HEALTH_CARE_HEADING in _text()
 
 
@@ -68,7 +68,7 @@ def test_the_trigger_is_scoped_away_from_throwaway_small_talk() -> None:
 # --- placement ----------------------------------------------------------
 
 
-def test_the_section_sits_right_after_honesty_in_the_cacheable_prefix() -> None:
+def test_the_section_sits_right_after_tools_in_the_cacheable_prefix() -> None:
     order = list(SECTION_ORDER)
-    assert order[order.index("honesty_discipline") + 1] == "health_care"
+    assert order[order.index("tools") + 1] == "health_care"
     assert order.index("health_care") < order.index("presence_frame")

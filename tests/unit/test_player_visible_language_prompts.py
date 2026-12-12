@@ -195,14 +195,14 @@ def test_chat_footer_uses_primary_language_fact_not_current_message_language() -
         response_format_instruction=(
             "回覆格式慣例：口語台詞直接寫，不要加引號；"
             "星號 `*...*` 內的動作、表情與狀態描寫也屬於玩家可見自然語言，"
-            "不要因為下方格式範例是中文就把動作描寫寫成中文。"
+            "不要因為前述格式範例是中文就把動作描寫寫成中文。"
         ),
     )
 
     assert "語言需與使用者相同" not in footer
     assert "玩家可見自然語言輸出語言" in footer
     assert "星號 `*...*` 內的動作、表情與狀態描寫也屬於玩家可見自然語言" in footer
-    assert "不要因為下方格式範例是中文就把動作描寫寫成中文" in footer
+    assert "不要因為前述格式範例是中文就把動作描寫寫成中文" in footer
 
 
 def test_proactive_prompt_pins_visible_message_language() -> None:

@@ -12,13 +12,12 @@ would either sound like nobody in particular or fire on the wrong turns
 (the domain's own red line against keyword/regex specialisation for a
 semantic judgement — this is a *character voice* call, not a symptom
 detector). So the fix is a standing instruction the model applies with
-its own judgement, on every turn, exactly like ``honesty_discipline``.
+its own judgement, on every turn, exactly like ``knowledge_boundary``.
 
 Constant, not conditional
 --------------------------
-Unlike ``honesty_discipline`` (whose text branches on a positive
-capability fact), this section has nothing per-turn or per-character to
-branch on — "notice, and speak about it in your own voice" is the same
+Nothing in this section varies per turn or per character —
+"notice, and speak about it in your own voice" is the same
 instruction whatever character or hop it lands on. So the block is
 rendered unconditionally and its text never varies, which is also what
 lets it sit in the cacheable prefix (DH5): a block whose bytes flip

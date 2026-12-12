@@ -369,8 +369,9 @@ class ChatOutcomeClaimAuditor:
         if not offered_tools or not text:
             # No tools this turn means no tool the character could have
             # called and lied about calling — the prompt-side red line
-            # (HV2's ``honesty_discipline`` section) is the whole defence
-            # there, and paying for a judge call would buy nothing.
+            # (HV2's image-delivery rule in ``shared/role_boundary.txt``)
+            # is the whole defence there, and paying for a judge call
+            # would buy nothing.
             return ChatHonestyAuditResult(audited=False)
         evidence = OutcomeClaimEvidence(
             offered_tools=tuple(offered_tools),

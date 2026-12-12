@@ -264,7 +264,7 @@ Telegram 綁定帳號的 allowlist 狀態在收合卡片上也顯示警告。
 
 | 層 | 檔案 |
 |---|---|
-| infrastructure | `src/kokoro_link/infrastructure/prompt/outcome_claim_honesty.py`、`src/kokoro_link/infrastructure/prompt/sections/honesty.py` |
+| infrastructure | `src/kokoro_link/infrastructure/prompt/outcome_claim_honesty.py`、`src/kokoro_link/data/prompts/shared/role_boundary.txt`（原重複 `honesty_discipline` 段於 F-23／I-37 Phase A 移除） |
 | application | `src/kokoro_link/application/services/`（outcome audit 相關） |
 
 **相關 reference：** `docs/archive/AIRP_HONESTY_BOUNDARY_REFERENCE.md`（已歸檔）、
@@ -590,3 +590,20 @@ warm／neutral 增量；其餘模式行為不變。
 | tests | `tests/unit/test_unified_channel_history.py`、`frontend/tests/unifiedChannelHistory.test.ts` |
 
 **相關 reference：** `WEB_UNIFIED_CHANNEL_HISTORY_REFERENCE.md`
+
+---
+
+### F-23 — Chat Prompt 去重、參照修復與 Footer 結構化（I-37 Phase A）
+
+**類型：** prompt / refactor
+**狀態：** KEEP
+
+清理並去重聊天 prompt 結構（零 DB migration、未改動線材傳輸）：移除與 `src/kokoro_link/data/prompts/shared/role_boundary.txt` 重複的 `honesty_discipline` section（`SECTION_ORDER` 由 65 減為 64）、合併 `src/kokoro_link/data/prompts/chat/instructions_footer.txt` 重複的留人／不准跳出戲框段落並將長牆規則分點結構化、合併 `character_state` 與 `state_behavior` 相鄰重複的 `0–100` 數值、修復 4 處失效方位參照、移除 `Schedule` 死碼參數 `suppress_location` 並於無行程時略過 `upcoming_days` 提示、以及移除 `PromptSectionContext` 重複的頂層 `turn_register_profile` 槽位。
+
+| 層 | 檔案 |
+|---|---|
+| data/prompts | `src/kokoro_link/data/prompts/chat/instructions_footer.txt`、`src/kokoro_link/data/prompts/chat/register_guidance_base.txt`、`src/kokoro_link/data/prompts/shared/role_boundary.txt` |
+| infrastructure | `src/kokoro_link/infrastructure/prompt/sections/order.py`、`src/kokoro_link/infrastructure/prompt/sections/state.py`、`src/kokoro_link/infrastructure/prompt/sections/schedule.py`、`src/kokoro_link/infrastructure/prompt/sections/dialogue.py`、`src/kokoro_link/infrastructure/prompt/sections/context.py` |
+| tests | `tests/unit/test_prompt_phase_a_cleanup.py`、`tests/unit/prompt_golden/` |
+
+**相關 reference：** `PROMPT_STRUCTURE_AND_CACHING_REFERENCE.md`

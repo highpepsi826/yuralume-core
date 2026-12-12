@@ -109,7 +109,7 @@ MARKER_PERSONA_CURIOSITY = "自然認識對方的提示："
 MARKER_HISTORY_GAP = "——（中間隔了"
 MARKER_HISTORY_GAP_TRAILING = "以下才是這次的新訊息）——"
 MARKER_BODY_STATE = "身體訊號（事實層；自然體現於對話、不需直白報告）："
-MARKER_HONESTY = "圖片交付界線（只適用於透過產品傳給玩家的真實圖片附件）："
+MARKER_HONESTY = "圖片交付界線只適用於透過產品傳給玩家的真實圖片附件："
 MARKER_NO_BROWSING = "這個環境沒有給你上網的能力："
 MARKER_SUBJECTIVE_TIME = (
     "主觀時間（話題層事實，與情緒層 idle drift 分離；話題選擇參考用，請勿照字面覆述）："

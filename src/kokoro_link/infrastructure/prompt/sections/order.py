@@ -80,21 +80,11 @@ SECTION_ORDER: Final[tuple[str, ...]] = (
     #    ``tool_outcomes`` stays behind in the material zone and says
     #    「上面的工具」 — still true, just further up.
     "tools",
-    #    ``honesty_discipline`` (HV2) is the rule the tool rail used to
-    #    carry alone — hoisted out because ``render_tools_block`` returns
-    #    nothing when no tool is offered, which is precisely the final hop
-    #    of a tool turn and every tool-less character. Its baseline text is
-    #    constant and its only variable (whether a browsing tool exists for
-    #    this character) is per-capability-set, so it belongs here at the
-    #    tail of the cacheable prefix rather than below the fold. It says
-    #    「這一輪有沒有工具可用」 without pointing at a neighbour, so it has
-    #    no positional claim to keep.
-    "honesty_discipline",
-    #    ``health_care`` (TR3) is constant for the same reason
-    #    ``honesty_discipline`` is: nothing about it varies per turn or
-    #    per character, so it belongs at the tail of the cacheable
-    #    prefix rather than below the fold. It names no neighbour, so it
-    #    has no positional claim to keep either.
+    #    ``health_care`` (TR3) is constant (nothing about it varies per turn
+    #    or per character), so it belongs here at the tail of the cacheable
+    #    prefix rather than below the fold. The duplicate chat-only
+    #    ``honesty_discipline`` slot (which echoed ``shared/role_boundary.txt``)
+    #    was removed in I-37 Phase A.
     "health_care",
     # == everything below is re-derived on most turns ================
     # -- this turn's frame and register ------------------------------

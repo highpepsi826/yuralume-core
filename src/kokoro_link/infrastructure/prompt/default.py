@@ -461,7 +461,6 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
                     "address_preference_enabled",
                 ),
             ),
-            turn_register_profile=turn_register_profile,
         )
 
 

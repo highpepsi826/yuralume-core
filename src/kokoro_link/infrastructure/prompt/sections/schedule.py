@@ -327,7 +327,6 @@ def _render_schedule_block(
     current: ScheduleActivity | None,
     upcoming: list[ScheduleActivity],
     just_finished: ScheduleActivity | None = None,
-    suppress_location: bool = False,
     local_tz: tzinfo,
     ongoing_interaction: OngoingInteraction | None = None,
 ) -> list[str]:
@@ -340,13 +339,6 @@ def _render_schedule_block(
     wording. Case two (:func:`schedule_yields_to_conversation`): the activity
     only came due during the interaction, so it is shown as a plan rather
     than as what the character is doing -- the conversation decides.
-
-    ``suppress_location`` is set by the caller when the character is
-    inside a world (the world-context block is the authoritative source
-    of "where am I") — printing schedule.location too would surface a
-    second, often-stale location string and the model would oscillate
-    between them. The schedule still runs as the *activity* source of
-    truth ("正在做什麼"); only the place token is dropped here.
     """
     if current is None and not upcoming and just_finished is None:
         return []
@@ -354,12 +346,6 @@ def _render_schedule_block(
     if yields:
         header = (
             "角色今日行程（以下是你今天的計畫；你此刻的實際處境見下方『互動狀態』）："
-        )
-    elif suppress_location:
-        header = (
-            "角色今日行程（此為你**正在做什麼**的唯一真實來源；"
-            "你**所在的地點**請參考上方『世界框架 / 此刻所在』段落，"
-            "若行程描述與當前世界位置不一致，以世界位置為準）："
         )
     else:
         header = (
@@ -369,7 +355,7 @@ def _render_schedule_block(
     lines: list[str] = [header]
 
     def _loc(act: ScheduleActivity) -> str:
-        if suppress_location or not act.location:
+        if not act.location:
             return ""
         return f"（{act.location}）"
 
@@ -669,8 +655,16 @@ def _due_promises(ctx: PromptSectionContext) -> list[str]:
 
 
 def _upcoming_days(ctx: PromptSectionContext) -> list[str]:
+    sched = ctx.schedule
+    if (
+        not sched.upcoming_day_schedules
+        and sched.current_activity is None
+        and not sched.upcoming_activities
+        and sched.just_finished_activity is None
+    ):
+        return []
     return _render_upcoming_days_block(
-        list(ctx.schedule.upcoming_day_schedules),
+        list(sched.upcoming_day_schedules),
         today_local=ctx.time.today_local,
         local_tz=ctx.time.local_tz,
     )

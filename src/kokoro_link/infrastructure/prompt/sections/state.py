@@ -183,7 +183,7 @@ def _render_emotional_overload_block(
         "  (a) 使用者做出嚴重人身攻擊、羞辱、或重大冒犯角色核心禁忌；",
         "  (b) 既有 affection/trust 已偏低，又再次受到冒犯（累積受傷爆發）；",
         "  (c) 世界事件 / 故事事件帶入重大打擊或噩耗（親人變故、背叛、"
-        "重要機會崩盤等不可抗力）；(d) 上方記憶顯示剛發生嚴重創傷。",
+        "重要機會崩盤等不可抗力）；(d) 「長期記憶」段落顯示剛發生嚴重創傷。",
         f"- 觸發門檻依角色「性格」調整（本角色性格：{traits}）："
         "玻璃心/敏感/自尊心強/情緒化類人格門檻較低，輕中度事件即可過載；"
         "豁達/鈍感/老練/理性類人格門檻較高，需明顯的重大事件才會失控。",
@@ -539,12 +539,8 @@ def _render_direction_block(
 def _character_state(ctx: PromptSectionContext) -> list[str]:
     state = ctx.state.pending_state
     return [
-        "角色當前狀態（數值 0-100，僅供內部判斷，請勿在回覆中複述數字）：",
+        "角色當前狀態（數值 0-100 僅供內部判斷，請勿在回覆中複述數字）：",
         f"- 情緒：{state.emotion}",
-        f"- 好感度：{state.affection}/100",
-        f"- 疲勞度：{state.fatigue}/100",
-        f"- 信任度：{state.trust}/100",
-        f"- 精力：{state.energy}/100",
     ]
 
 
@@ -553,7 +549,7 @@ def _state_behavior(ctx: PromptSectionContext) -> list[str]:
         state=ctx.state.pending_state,
         boundaries=ctx.identity.character.boundaries,
         content_mode=ctx.rails.content_mode,
-        turn_profile=ctx.turn_register_profile,
+        turn_profile=ctx.dialogue.turn_register_profile,
     )
 
 

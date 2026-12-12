@@ -97,7 +97,7 @@ def test_prompt_pins_action_narration_to_operator_primary_language() -> None:
 
     assert "玩家可見自然語言輸出語言：English（BCP 47：en-US）" in prompt
     assert "星號 `*...*` 內的動作、表情與狀態描寫也屬於玩家可見自然語言" in prompt
-    assert "不要因為下方格式範例是中文就把動作描寫寫成中文" in prompt
+    assert "不要因為前述格式範例是中文就把動作描寫寫成中文" in prompt
 
 
 def test_stage_prompt_invites_grounded_scene_detail_without_old_blanket_cap() -> None:

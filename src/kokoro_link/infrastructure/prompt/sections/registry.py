@@ -167,7 +167,6 @@ def _all_sections() -> tuple[PromptSection, ...]:
     from kokoro_link.infrastructure.prompt.sections import (
         dialogue,
         health_care,
-        honesty,
         identity,
         intimacy,
         schedule,
@@ -184,7 +183,6 @@ def _all_sections() -> tuple[PromptSection, ...]:
         *schedule.SECTIONS,
         *story.SECTIONS,
         *tools.SECTIONS,
-        *honesty.SECTIONS,
         *health_care.SECTIONS,
         *vision.SECTIONS,
         *dialogue.SECTIONS,

@@ -27,7 +27,6 @@ from kokoro_link.infrastructure.prompt.sections.context import RailsContext
 from kokoro_link.infrastructure.prompt.sections import (
     dialogue,
     health_care,
-    honesty,
     identity,
     intimacy,
     schedule,
@@ -58,7 +57,6 @@ SECTION_MODULES = (
     schedule,
     story,
     tools,
-    honesty,
     health_care,
     vision,
     dialogue,
