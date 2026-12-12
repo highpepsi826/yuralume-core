@@ -3,7 +3,10 @@ from datetime import datetime
 from pydantic import BaseModel, Field, model_validator
 
 from kokoro_link.application.dto.character import CharacterStatePayload, state_to_payload
-from kokoro_link.contracts.repositories import ConversationMessagePage
+from kokoro_link.contracts.repositories import (
+    ConversationMessagePage,
+    UnifiedConversationPage,
+)
 from kokoro_link.domain.entities.conversation import (
     Conversation,
     Message,
@@ -244,6 +247,7 @@ class ChatMessageResponse(BaseModel):
     attachments: list[MessageAttachmentResponse] = Field(default_factory=list)
     turn_record_id: str | None = None
     kind: str = MessageKind.CHAT.value
+    source: str = "web"
     """Message category, so the client can render non-dialogue rows
     differently. Added for 起幕 (SC1): story-scene narration is an
     ``assistant`` row like any other, and without this field a reloaded
@@ -255,6 +259,7 @@ class ChatMessageResponse(BaseModel):
         message: Message,
         *,
         turn_record_id: str | None = None,
+        source: str = "web",
     ) -> "ChatMessageResponse":
         return cls(
             role=message.role.value,
@@ -265,6 +270,7 @@ class ChatMessageResponse(BaseModel):
             ],
             turn_record_id=turn_record_id,
             kind=message.kind.value,
+            source=source,
         )
 
 
@@ -354,7 +360,7 @@ class ConversationResponse(BaseModel):
     heard of them keeps working.
     """
 
-    id: str
+    id: str | None = None
     character_id: str
     messages: list[ChatMessageResponse]
     has_more: bool = False
@@ -363,16 +369,23 @@ class ConversationResponse(BaseModel):
     """``position`` of the oldest message in this page; pass back as ``before``
     to fetch the page before it. ``None`` when ``has_more`` is false so the
     client can short-circuit — the same contract the feed's cursor has."""
+    next_before_cursor: str | None = None
+    """Opaque keyset cursor ``<utc_iso>|<row_id>`` for ``unified=true`` paging."""
 
     @classmethod
     def from_domain(cls, conversation: Conversation) -> "ConversationResponse":
         """Whole-thread rendering: there is nothing older by construction."""
+        source = conversation.source or "web"
         return cls(
             id=conversation.id,
             character_id=conversation.character_id,
-            messages=[ChatMessageResponse.from_domain(m) for m in conversation.messages],
+            messages=[
+                ChatMessageResponse.from_domain(m, source=source)
+                for m in conversation.messages
+            ],
             has_more=False,
             next_before=None,
+            next_before_cursor=None,
         )
 
     @classmethod
@@ -383,6 +396,21 @@ class ConversationResponse(BaseModel):
             messages=[ChatMessageResponse.from_domain(m) for m in page.messages],
             has_more=page.has_more,
             next_before=page.next_before,
+            next_before_cursor=None,
+        )
+
+    @classmethod
+    def from_unified_page(cls, page: UnifiedConversationPage) -> "ConversationResponse":
+        return cls(
+            id=page.web_conversation_id,
+            character_id=page.character_id,
+            messages=[
+                ChatMessageResponse.from_domain(item.message, source=item.source)
+                for item in page.items
+            ],
+            has_more=page.has_more,
+            next_before=None,
+            next_before_cursor=page.next_before_cursor,
         )
 
 

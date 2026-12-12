@@ -3665,14 +3665,26 @@ class ChatService:
         *,
         limit: int | None = DEFAULT_CONVERSATION_PAGE_SIZE,
         before_position: int | None = None,
+        unified: bool = False,
+        before_cursor: str | None = None,
     ) -> ConversationResponse | None:
         """The chat panel's thread read — one keyset page, newest last (IV10).
 
-        Which conversation is returned is unchanged; only how much of it is.
-        Opening a character used to ship the entire history to the browser and
-        render all of it, so every picture ever exchanged stayed decoded in
-        memory whether or not it was on screen.
+        When ``unified=True`` (I-39), merges messages across every channel
+        (``web``, ``telegram``, ``whatsapp``, etc.) in chronological order
+        while keeping ``id`` pinned to the latest ``web`` conversation (or
+        ``None`` if the player has never spoken on Web).
         """
+        if unified:
+            page_limit = limit if limit is not None else DEFAULT_CONVERSATION_PAGE_SIZE
+            unified_page = await self._conversation_repository.unified_page_for_character(
+                character_id,
+                limit=page_limit,
+                before_cursor=before_cursor,
+            )
+            if unified_page is None:
+                return None
+            return ConversationResponse.from_unified_page(unified_page)
         if limit is None and before_position is None:
             conversation = await self._conversation_repository.latest_for_character(
                 character_id,

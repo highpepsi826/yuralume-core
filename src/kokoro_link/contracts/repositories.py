@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
 from kokoro_link.domain.entities.character import Character
@@ -49,6 +49,62 @@ class ConversationMessagePage:
     messages: tuple[Message, ...]
     has_more: bool
     next_before: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UnifiedConversationMessage:
+    """One message in a cross-channel unified page, tagged with its origin."""
+
+    message: Message
+    source: str
+    conversation_id: str
+    row_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class UnifiedConversationPage:
+    """One cross-channel keyset page for the Web chat panel (I-39).
+
+    ``web_conversation_id`` stays pinned to the character's latest ``web``
+    thread (or ``None`` when the player has only chatted on external channels),
+    so Web replies and undo never target a Telegram/WhatsApp conversation.
+    """
+
+    web_conversation_id: str | None
+    character_id: str
+    items: tuple[UnifiedConversationMessage, ...]
+    has_more: bool
+    next_before_cursor: str | None = None
+
+
+def encode_unified_cursor(created_at: datetime, row_id: int) -> str:
+    """Encode a ``(created_at, row_id)`` keyset cursor as an opaque string."""
+    utc_dt = (
+        created_at.replace(tzinfo=timezone.utc)
+        if created_at.tzinfo is None
+        else created_at.astimezone(timezone.utc)
+    )
+    return f"{utc_dt.isoformat()}|{row_id}"
+
+
+def decode_unified_cursor(cursor: str) -> tuple[datetime, int]:
+    """Decode and validate an opaque unified pagination cursor."""
+    if not cursor or "|" not in cursor:
+        raise ValueError("Invalid unified conversation cursor")
+    ts_raw, id_raw = cursor.rsplit("|", 1)
+    try:
+        parsed_dt = datetime.fromisoformat(ts_raw)
+        row_id = int(id_raw)
+    except ValueError as exc:
+        raise ValueError("Invalid unified conversation cursor") from exc
+    if row_id <= 0:
+        raise ValueError("Invalid unified conversation cursor")
+    utc_dt = (
+        parsed_dt.replace(tzinfo=timezone.utc)
+        if parsed_dt.tzinfo is None
+        else parsed_dt.astimezone(timezone.utc)
+    )
+    return utc_dt, row_id
 
 
 class CharacterRepositoryPort(Protocol):
@@ -270,6 +326,21 @@ class ConversationRepositoryPort(Protocol):
         conversation with no messages answers with an empty page. ``limit <= 0``
         yields an empty page, mirroring
         :meth:`recent_messages_for_character`.
+        """
+
+    async def unified_page_for_character(
+        self,
+        character_id: str,
+        *,
+        limit: int,
+        before_cursor: str | None = None,
+    ) -> UnifiedConversationPage | None:
+        """Return one cross-channel page of messages for ``character_id``.
+
+        Merges every source (``web``, ``telegram``, ``whatsapp``, ``line``,
+        ``discord``) ordered by ``(created_at, id)`` and collapses outbound
+        fan-out mirrors for UI display, while keeping ``web_conversation_id``
+        pinned to the latest ``web`` thread.
         """
 
     async def recent_messages_for_character(

@@ -58,6 +58,14 @@ const emit = defineEmits<{
   insufficientCredits: []
 }>()
 
+const KNOWN_EXTERNAL_SOURCES = new Set(['telegram', 'whatsapp', 'line', 'discord'])
+const externalSourceLabel = computed<string | null>(() => {
+  const src = props.message.source
+  if (!src || src === 'web') return null
+  if (KNOWN_EXTERNAL_SOURCES.has(src)) return t(`chat.source.${src}`)
+  return src
+})
+
 const imageAttachments = computed<MessageAttachment[]>(() =>
   (props.message.attachments ?? []).filter(a => a.kind === 'image'),
 )
@@ -471,12 +479,18 @@ watch(
 
 <template>
   <div :class="['bubble', message.role]">
-    <time
-      v-if="message.created_at"
-      class="bubble-timestamp"
-      :datetime="message.created_at"
-      :title="formatDateTime(message.created_at, locale, timeZone)"
-    >{{ formatDateTime(message.created_at, locale, timeZone) }}</time>
+    <div v-if="message.created_at || externalSourceLabel" class="bubble-meta">
+      <time
+        v-if="message.created_at"
+        class="bubble-timestamp"
+        :datetime="message.created_at"
+        :title="formatDateTime(message.created_at, locale, timeZone)"
+      >{{ formatDateTime(message.created_at, locale, timeZone) }}</time>
+      <span
+        v-if="externalSourceLabel"
+        class="bubble-source-badge"
+      >{{ externalSourceLabel }}</span>
+    </div>
     <div
       v-for="(bubbleText, bubbleIdx) in displayedBubbleTexts"
       :key="`${bubbleIdx}-${bubbleText.length}`"
@@ -618,17 +632,33 @@ watch(
   align-self: flex-start;
 }
 
-.bubble-timestamp {
+.bubble-meta {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.bubble.user .bubble-meta {
+  align-self: flex-end;
+}
+
+.bubble-timestamp {
   color: var(--color-text-muted);
   font-size: 11px;
   line-height: 1.2;
   opacity: 0.78;
-  padding: 0 4px;
 }
 
-.bubble.user .bubble-timestamp {
-  align-self: flex-end;
+.bubble-source-badge {
+  font-size: 10px;
+  line-height: 1.2;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--color-text-secondary);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--color-border);
 }
 
 .bubble-row {

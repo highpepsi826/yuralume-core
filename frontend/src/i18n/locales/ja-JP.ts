@@ -617,6 +617,7 @@ export const messages: MessageSchema = {
       preparingLife: '生活リズムを準備中…',
       conversationOngoing: '会話が続いています',
       newConversation: '新しい会話',
+      refreshHistory: '最新メッセージを同期',
     },
     mode: {
       ariaLabel: '対話画面を選択',
@@ -748,7 +749,15 @@ export const messages: MessageSchema = {
       undoSuccessStateSuffix: '、キャラクター状態を復元しました。',
       undoSuccessEndDot: '。',
       undoFailedTitle: '取り消しに失敗しました',
+      undoExternalTitle: '外部チャネルのメッセージは取り消せません',
+      undoExternalDesc: '最新のメッセージは Telegram などの外部チャネルからのものであるため、Web から取り消すことはできません。',
       retry: '再生成',
+    },
+    source: {
+      telegram: 'Telegram',
+      whatsapp: 'WhatsApp',
+      line: 'LINE',
+      discord: 'Discord',
     },
     bubble: {
       you: 'あなた',

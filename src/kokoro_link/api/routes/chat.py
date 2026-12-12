@@ -65,6 +65,7 @@ from kokoro_link.bootstrap.container import ServiceContainer
 from kokoro_link.contracts.cloud_gateway import (
     CloudGatewayRequestTooLargeError,
 )
+from kokoro_link.contracts.repositories import decode_unified_cursor
 from kokoro_link.infrastructure.storage.keys import safe_key_segment
 
 _LOGGER = logging.getLogger(__name__)
@@ -522,6 +523,8 @@ async def get_latest_conversation(
         le=MAX_CONVERSATION_PAGE_SIZE,
     ),
     before: int | None = Query(default=None, ge=0),
+    unified: bool = Query(default=False),
+    before_cursor: str | None = Query(default=None),
     container: ServiceContainer = Depends(get_container),
     _owned_character_id: str = Depends(ensure_owned_character_id),
 ) -> ConversationResponse | None:
@@ -537,12 +540,30 @@ async def get_latest_conversation(
     the whole-thread response used by cached pre-IV10 clients; this is the
     compatibility seam that makes a mixed-replica rollout safe.
     """
+    use_unified = unified if isinstance(unified, bool) else False
+    cursor_val = before_cursor if isinstance(before_cursor, str) else None
+    if cursor_val is not None:
+        try:
+            decode_unified_cursor(cursor_val)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Invalid before_cursor",
+            ) from exc
+    if not use_unified and cursor_val is None:
+        return await container.chat_service.get_latest_conversation(
+            character_id,
+            limit=limit if limit is not None else (
+                DEFAULT_CONVERSATION_PAGE_SIZE if before is not None else None
+            ),
+            before_position=before,
+        )
     return await container.chat_service.get_latest_conversation(
         character_id,
-        limit=limit if limit is not None else (
-            DEFAULT_CONVERSATION_PAGE_SIZE if before is not None else None
-        ),
+        limit=limit if limit is not None else DEFAULT_CONVERSATION_PAGE_SIZE,
         before_position=before,
+        unified=use_unified,
+        before_cursor=cursor_val,
     )
 
 

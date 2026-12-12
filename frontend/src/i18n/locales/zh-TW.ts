@@ -618,6 +618,7 @@ export const messages = {
       preparingLife: '安排生活節奏中…',
       conversationOngoing: '對話持續中',
       newConversation: '新對話',
+      refreshHistory: '同步最新訊息',
     },
     mode: {
       ariaLabel: '選擇互動介面',
@@ -749,7 +750,15 @@ export const messages = {
       undoSuccessStateSuffix: '，角色狀態已還原。',
       undoSuccessEndDot: '。',
       undoFailedTitle: '撤回失敗',
+      undoExternalTitle: '無法從網頁撤回外部訊息',
+      undoExternalDesc: '最新一則訊息來自 Telegram／外部通道，請在原通訊軟體接續，或先在網頁發一輪對話後再撤回。',
       retry: '重新生成',
+    },
+    source: {
+      telegram: 'Telegram',
+      whatsapp: 'WhatsApp',
+      line: 'LINE',
+      discord: 'Discord',
     },
     bubble: {
       you: '你',

@@ -35,6 +35,8 @@ export interface ChatMessage {
   attachments?: MessageAttachment[]
   turn_record_id?: string | null
   kind?: ChatMessageKind | null
+  /** Channel origin (`'web'`, `'telegram'`, `'whatsapp'`, `'line'`, `'discord'`). */
+  source?: string | null
 }
 
 export type ChatSurface = 'web_stage' | 'web_dm' | 'messaging'
@@ -129,7 +131,8 @@ export interface ChatReplyResponse {
 }
 
 export interface ConversationSnapshot {
-  id: string
+  /** Latest web conversation id, or null when only external-channel history exists. */
+  id: string | null
   character_id: string
   /** One page of the thread, oldest-first. */
   messages: ChatMessage[]
@@ -147,6 +150,8 @@ export interface ConversationSnapshot {
    * can stop without a probing request.
    */
   next_before?: number | null
+  /** Opaque cross-channel keyset cursor when querying `unified=true`. */
+  next_before_cursor?: string | null
 }
 
 // NOTE: the client intentionally does NOT send `display_name` (plan #1 /

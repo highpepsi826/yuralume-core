@@ -202,6 +202,10 @@ export interface ConversationPageQuery {
    * means the newest page.
    */
   before?: number | null
+  /** Fetch unified cross-channel history (`web` + `telegram` + `whatsapp` + ...). */
+  unified?: boolean
+  /** Opaque cursor (`next_before_cursor`) for unified cross-channel paging. */
+  beforeCursor?: string | null
 }
 
 /**
@@ -220,6 +224,12 @@ export async function getLatestConversation(
   })
   if (query.before !== undefined && query.before !== null) {
     params.set('before', String(query.before))
+  }
+  if (query.unified) {
+    params.set('unified', 'true')
+  }
+  if (query.beforeCursor) {
+    params.set('before_cursor', query.beforeCursor)
   }
   const res = await authedFetch(
     `/api/v1/characters/${characterId}/conversations/latest?${params.toString()}`,

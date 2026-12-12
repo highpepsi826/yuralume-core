@@ -31,10 +31,13 @@ collapsed.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta, timezone
+from typing import TypeVar
 
 from kokoro_link.domain.entities.conversation import Message
+
+_T = TypeVar("_T")
 
 #: Fan-out delivery to a second channel happens within the same dispatch,
 #: so the two rows are normally seconds apart; the observed pair was 53s.
@@ -163,3 +166,50 @@ def _cluster_by_window(
     if current:
         clusters.append(current)
     return clusters
+
+
+def dedupe_unified_display_messages(
+    items: Sequence[_T],
+    *,
+    get_message: Callable[[_T], Message],
+    get_source: Callable[[_T], str],
+    window: timedelta = DEFAULT_MIRROR_WINDOW,
+) -> list[_T]:
+    """Collapse cross-channel mirror copies for UI display, preferring ``web``.
+
+    Unlike :func:`dedupe_mirrored_messages` (which must keep the earliest copy
+    so LLM checkpoint boundaries remain caller-independent), the Web chat UI
+    prefers keeping a ``source == "web"`` copy whenever an outbound fan-out
+    cluster includes one, so proactive pushes delivered to both Web and
+    Telegram render once without a misleading external-channel badge.
+    """
+    if len(items) < 2:
+        return list(items)
+
+    messages = [get_message(item) for item in items]
+    grouped: dict[_MessageKey, list[int]] = {}
+    for index, message in enumerate(messages):
+        key = _message_key(message)
+        if key is None:
+            continue
+        grouped.setdefault(key, []).append(index)
+
+    dropped: set[int] = set()
+    for indices in grouped.values():
+        if len(indices) < 2:
+            continue
+        ordered = sorted(
+            indices, key=lambda i: (_as_utc(messages[i].created_at), i),
+        )
+        for cluster in _cluster_by_window(messages, ordered, window):
+            if len(cluster) < 2:
+                continue
+            keeper = next(
+                (i for i in cluster if get_source(items[i]) == "web"),
+                cluster[0],
+            )
+            dropped.update(i for i in cluster if i != keeper)
+
+    if not dropped:
+        return list(items)
+    return [item for i, item in enumerate(items) if i not in dropped]

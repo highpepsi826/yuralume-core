@@ -619,6 +619,7 @@ export const messages: MessageSchema = {
       preparingLife: 'Preparing life rhythm…',
       conversationOngoing: 'Conversation ongoing',
       newConversation: 'New conversation',
+      refreshHistory: 'Sync latest messages',
     },
     mode: {
       ariaLabel: 'Choose interaction surface',
@@ -750,7 +751,15 @@ export const messages: MessageSchema = {
       undoSuccessStateSuffix: '; character state restored.',
       undoSuccessEndDot: '.',
       undoFailedTitle: 'Undo failed',
+      undoExternalTitle: 'Cannot undo external channel message',
+      undoExternalDesc: 'The latest message came from Telegram or another external channel, so it cannot be undone from Web.',
       retry: 'Regenerate',
+    },
+    source: {
+      telegram: 'Telegram',
+      whatsapp: 'WhatsApp',
+      line: 'LINE',
+      discord: 'Discord',
     },
     bubble: {
       you: 'You',

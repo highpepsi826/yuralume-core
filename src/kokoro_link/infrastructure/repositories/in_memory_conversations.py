@@ -1,9 +1,14 @@
 from dataclasses import replace
+from datetime import datetime, timezone
 
 from kokoro_link.contracts.repositories import (
     AppendResult,
     ConversationMessagePage,
     ConversationRepositoryPort,
+    UnifiedConversationMessage,
+    UnifiedConversationPage,
+    decode_unified_cursor,
+    encode_unified_cursor,
 )
 from kokoro_link.domain.entities.conversation import (
     Conversation,
@@ -11,6 +16,15 @@ from kokoro_link.domain.entities.conversation import (
     MessageKind,
     MessageRole,
 )
+from kokoro_link.domain.services.mirrored_message_dedup import (
+    dedupe_unified_display_messages,
+)
+
+
+def _utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 def _same_message(a: Message, b: Message) -> bool:
@@ -32,6 +46,7 @@ class InMemoryConversationRepository(ConversationRepositoryPort):
         # B1 twin: per-conversation idempotency map key -> (row_id, position),
         # mirroring the SA ``uq_messages_conversation_idempotency`` behaviour.
         self._idempotency: dict[str, dict[str, tuple[int, int]]] = {}
+        self._row_ids: dict[str, list[int]] = {}
 
     async def get(self, conversation_id: str) -> Conversation | None:
         conversation = self._conversations.get(conversation_id)
@@ -90,6 +105,16 @@ class InMemoryConversationRepository(ConversationRepositoryPort):
             self._order.remove(conversation.id)
         self._conversations[conversation.id] = merged
         self._order.append(conversation.id)
+        existing_ids = list(self._row_ids.get(conversation.id, []))
+        new_count = len(merged.messages)
+        if truncation or len(existing_ids) > new_count:
+            synced_ids = existing_ids[:new_count]
+        else:
+            synced_ids = existing_ids
+        while len(synced_ids) < new_count:
+            self._row_seq += 1
+            synced_ids.append(self._row_seq)
+        self._row_ids[conversation.id] = synced_ids
 
     def _select_latest(
         self, character_id: str, source: str | None,
@@ -149,6 +174,92 @@ class InMemoryConversationRepository(ConversationRepositoryPort):
             messages=tuple(conversation.messages[start:end]),
             has_more=has_more,
             next_before=start if has_more else None,
+        )
+
+    async def unified_page_for_character(
+        self,
+        character_id: str,
+        *,
+        limit: int,
+        before_cursor: str | None = None,
+    ) -> UnifiedConversationPage | None:
+        cursor_ts = None
+        cursor_id = None
+        if before_cursor is not None:
+            cursor_ts, cursor_id = decode_unified_cursor(before_cursor)
+
+        web_conv = self._select_latest(character_id, "web")
+        web_conversation_id = web_conv.id if web_conv is not None else None
+        char_convs = [
+            c for c in self._conversations.values() if c.character_id == character_id
+        ]
+        if not char_convs:
+            return None
+
+        if limit <= 0:
+            return UnifiedConversationPage(
+                web_conversation_id=web_conversation_id,
+                character_id=character_id,
+                items=(),
+                has_more=False,
+                next_before_cursor=None,
+            )
+
+        pool: list[UnifiedConversationMessage] = []
+        for conv in char_convs:
+            row_ids = self._row_ids.get(conv.id, [])
+            for idx, msg in enumerate(conv.messages):
+                rid = row_ids[idx] if idx < len(row_ids) else (idx + 1)
+                if cursor_ts is not None and cursor_id is not None:
+                    msg_ts = _utc(msg.created_at)
+                    if not (
+                        msg_ts < cursor_ts
+                        or (msg_ts == cursor_ts and rid < cursor_id)
+                    ):
+                        continue
+                pool.append(
+                    UnifiedConversationMessage(
+                        message=msg,
+                        source=conv.source or "web",
+                        conversation_id=conv.id,
+                        row_id=rid,
+                    ),
+                )
+
+        pool.sort(key=lambda it: (_utc(it.message.created_at), it.row_id))
+        raw_limit = min(max(limit * 2 + 2, limit + 1), 500)
+        raw_exhausted = len(pool) <= raw_limit
+        raw_asc = pool[-raw_limit:] if len(pool) > raw_limit else pool
+        deduped = dedupe_unified_display_messages(
+            raw_asc,
+            get_message=lambda it: it.message,
+            get_source=lambda it: it.source,
+        )
+
+        if len(deduped) > limit:
+            page_items = deduped[-limit:]
+            has_more = True
+            next_before_cursor = encode_unified_cursor(
+                page_items[0].message.created_at,
+                page_items[0].row_id,
+            )
+        else:
+            page_items = deduped
+            has_more = not raw_exhausted
+            if has_more and raw_asc:
+                next_before_cursor = encode_unified_cursor(
+                    raw_asc[0].message.created_at,
+                    raw_asc[0].row_id,
+                )
+            else:
+                next_before_cursor = None
+
+        return UnifiedConversationPage(
+            web_conversation_id=web_conversation_id,
+            character_id=character_id,
+            items=tuple(page_items),
+            has_more=has_more,
+            next_before_cursor=next_before_cursor,
         )
 
     async def recent_messages_for_character(
@@ -221,6 +332,7 @@ class InMemoryConversationRepository(ConversationRepositoryPort):
         # ``save()`` loaded before this append detects the mismatch and merges.
         updated = replace(updated, version=conversation.version + 1)
         self._conversations[conversation_id] = updated
+        self._row_ids.setdefault(conversation_id, []).extend(row_ids)
         if idempotency_key is not None:
             self._idempotency.setdefault(conversation_id, {})[idempotency_key] = (
                 row_ids[0], positions[0],
@@ -236,6 +348,7 @@ class InMemoryConversationRepository(ConversationRepositoryPort):
         victims = [cid for cid, conv in self._conversations.items() if conv.character_id == character_id]
         for cid in victims:
             self._conversations.pop(cid, None)
+            self._row_ids.pop(cid, None)
             if cid in self._order:
                 self._order.remove(cid)
         return len(victims)

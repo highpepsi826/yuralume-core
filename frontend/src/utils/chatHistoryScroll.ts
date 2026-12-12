@@ -8,6 +8,8 @@
  * function of numbers the caller reads off the DOM.
  */
 
+import type { ChatMessage } from '@/types/chat'
+
 /** A scroll container's geometry at one instant. */
 export interface ScrollAnchor {
   scrollTop: number
@@ -94,4 +96,71 @@ export function shiftPinnedIndex(
 ): number | null {
   if (index === null) return null
   return index + added
+}
+
+const MIRROR_WINDOW_MS = 10 * 60 * 1000
+
+export function isExternalChannelSource(source: string | null | undefined): boolean {
+  return Boolean(source && source !== 'web')
+}
+
+function mirrorSignature(msg: ChatMessage): string | null {
+  const normalized = (msg.content || '').trim().replace(/\s+/g, ' ')
+  const urls = (msg.attachments ?? []).map(a => a.url).join('\0')
+  if (!normalized && !urls) return null
+  return `${msg.role}|${msg.kind ?? 'chat'}|${normalized}|${urls}`
+}
+
+function createdAtMs(msg: ChatMessage): number | null {
+  if (!msg.created_at) return null
+  const ms = Date.parse(msg.created_at)
+  return Number.isFinite(ms) ? ms : null
+}
+
+/**
+ * Prepend an older unified page while collapsing any fan-out mirror copy
+ * straddling the page seam (keeping `web` when both exist within 10 minutes).
+ */
+export function prependOlderMessagesWithSeamDedup(
+  older: readonly ChatMessage[],
+  current: readonly ChatMessage[],
+): { messages: ChatMessage[], added: number } {
+  if (older.length === 0 || current.length === 0) {
+    return prependOlderMessages(older, current)
+  }
+  const headWindow = current.slice(0, 12)
+  const filteredOlder: ChatMessage[] = []
+  const droppedCurrentIndices = new Set<number>()
+
+  for (const oldMsg of older) {
+    const oldSig = mirrorSignature(oldMsg)
+    const oldMs = createdAtMs(oldMsg)
+    if (oldSig === null || oldMs === null) {
+      filteredOlder.push(oldMsg)
+      continue
+    }
+    let dropOld = false
+    for (let idx = 0; idx < headWindow.length; idx += 1) {
+      if (droppedCurrentIndices.has(idx)) continue
+      const curMsg = headWindow[idx]
+      const curMs = createdAtMs(curMsg)
+      if (curMs === null || Math.abs(curMs - oldMs) > MIRROR_WINDOW_MS) continue
+      if (mirrorSignature(curMsg) !== oldSig) continue
+      if (curMsg.source === 'web' || oldMsg.source !== 'web') {
+        dropOld = true
+      } else {
+        droppedCurrentIndices.add(idx)
+      }
+      break
+    }
+    if (!dropOld) filteredOlder.push(oldMsg)
+  }
+
+  const remainingCurrent = droppedCurrentIndices.size === 0
+    ? current
+    : current.filter((_, idx) => !droppedCurrentIndices.has(idx))
+  return {
+    messages: [...filteredOlder, ...remainingCurrent],
+    added: filteredOlder.length,
+  }
 }

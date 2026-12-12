@@ -30,7 +30,8 @@ import { createChatDurableOutboxStore } from '@/utils/chatDurableOutbox'
 import { ChatTurnGuard, type ChatTurnTicket } from '@/utils/chatTurnGuard'
 import { nextActiveTool, toolActivityDisplay } from '@/utils/toolActivity'
 import {
-  prependOlderMessages,
+  isExternalChannelSource,
+  prependOlderMessagesWithSeamDedup,
   restoredScrollTop,
   shiftPinnedIndex,
   shouldLoadOlder,
@@ -167,6 +168,7 @@ const {
 interface ChatHistoryPage {
   hasMore: boolean
   nextBefore: number | null
+  nextBeforeCursor?: string | null
 }
 
 const props = defineProps<{
@@ -227,7 +229,11 @@ const localMessages = ref<ChatMessage[]>([])
 // has pulled two pages back, only this panel knows where the window ends.
 const olderHasMore = ref(false)
 const olderCursor = ref<number | null>(null)
+const olderCursorStr = ref<string | null>(null)
 const loadingOlder = ref(false)
+const latestMessageIsExternal = computed(() =>
+  isExternalChannelSource(localMessages.value[localMessages.value.length - 1]?.source),
+)
 const streamingText = ref('')
 const liveTurnId = ref<string | null>(null)
 const turnRecoveryStatus = ref<'reconnecting' | 'processing' | 'recovery_required' | null>(null)
@@ -1010,6 +1016,14 @@ async function handleUndoLastTurn() {
   const character = props.character
   const conversationId = props.conversationId
   if (!character || !conversationId || undoing.value || sending.value) return
+  if (latestMessageIsExternal.value) {
+    notification.info({
+      message: t('chat.actions.undoExternalTitle'),
+      description: t('chat.actions.undoExternalDesc'),
+      duration: 3.5,
+    })
+    return
+  }
   if (localMessages.value.length < 2) {
     notification.info({
       message: t('chat.actions.undoNoneTitle'),
@@ -1071,7 +1085,8 @@ async function handleUndoLastTurn() {
     // Nothing local can reconstruct the post-undo thread from a reseeded
     // one — the reload the parent just did may even predate the deletion
     // committing. Ask for the server's copy instead of guessing.
-    if (reseeded) emit('conversationReloadRequested')
+    // Unified timeline may interleave external messages; always resync from server.
+    emit('conversationReloadRequested')
   } catch (error) {
     if (!undoTargetOnScreen(character, conversationId)) return
     const msg = error instanceof Error ? error.message : String(error)
@@ -1148,6 +1163,7 @@ watch(() => props.messages, (msgs) => {
 watch(() => props.historyPage, (page) => {
   olderHasMore.value = page?.hasMore ?? false
   olderCursor.value = page?.nextBefore ?? null
+  olderCursorStr.value = page?.nextBeforeCursor ?? null
   loadingOlder.value = false
 }, { immediate: true })
 
@@ -1489,15 +1505,21 @@ async function runChatTurn(
     // cleanly closing SSE. Once the server has issued a conversation id, the
     // persisted conversation is authoritative for either transport shape.
     if (isRecoverableStreamTransportError(err) && (liveTurnId.value || liveConversationId)) {
+      const localWebLength = localMessages.value.filter(
+        (m) => !isExternalChannelSource(m.source),
+      ).length
       const recovered = await recoverInterruptedTurn(
         request.character_id,
         liveConversationId,
         ticket,
-        localMessages.value.length,
+        localWebLength,
         liveTurnId.value,
         request.message,
       )
-      if (recovered) return
+      if (recovered) {
+        emit('conversationReloadRequested')
+        return
+      }
     }
     if (isInsufficientCreditsError(err)) {
       // Not a failure to explain away: nothing ran and nothing was charged.
@@ -1601,8 +1623,8 @@ async function recoverInterruptedTurn(
         })
       }
       try {
-        const snapshot = await getLatestConversation(characterId)
-        if (!snapshot || snapshot.id !== conversationId) continue
+        const snapshot = await getLatestConversation(characterId, { unified: false })
+        if (!snapshot?.id || snapshot.id !== conversationId) continue
         let userIndex = -1
         for (let index = snapshot.messages.length - 1; index >= 0; index -= 1) {
           const message = snapshot.messages[index]
@@ -1635,7 +1657,7 @@ async function recoverInterruptedTurn(
     try {
       const status = await getChatTurnStatus(turnId)
       if (conversationId) {
-        const snapshot = await getLatestConversation(characterId)
+        const snapshot = await getLatestConversation(characterId, { unified: false })
         let lastUserIndex = -1
         if (snapshot?.id === conversationId) {
           for (let index = snapshot.messages.length - 1; index >= 0; index -= 1) {
@@ -1657,7 +1679,7 @@ async function recoverInterruptedTurn(
           localMessages.value = [...snapshot!.messages]
           streamingText.value = ''
           turnRecoveryStatus.value = null
-          emit('conversationUpdate', snapshot!.id, [...localMessages.value], props.character!)
+          emit('conversationUpdate', conversationId, [...localMessages.value], props.character!)
           await scrollToBottom()
           return true
         }
@@ -1668,8 +1690,8 @@ async function recoverInterruptedTurn(
       }
       if (status.status === 'completed') {
         if (!conversationId) return false
-        const snapshot = await getLatestConversation(characterId)
-        if (!snapshot || snapshot.id !== conversationId) continue
+        const snapshot = await getLatestConversation(characterId, { unified: false })
+        if (!snapshot?.id || snapshot.id !== conversationId) continue
         const last = snapshot.messages[snapshot.messages.length - 1]
         if (snapshot.messages.length <= localLength || last?.role !== 'assistant') continue
         if (!turnGuard.isCurrent(ticket)) return false
@@ -1743,8 +1765,8 @@ async function runDurableChatTurn(
     if (!turnGuard.isCurrent(ticket)) return
     if (completed.status.status === 'completed') {
       try {
-        const snapshot = await getLatestConversation(request.character_id)
-        if (snapshot && snapshot.id === completed.status.conversation_id) {
+        const snapshot = await getLatestConversation(request.character_id, { unified: true })
+        if (snapshot?.id && snapshot.id === completed.status.conversation_id) {
           localMessages.value = [...snapshot.messages]
           emit('conversationUpdate', snapshot.id, [...localMessages.value], props.character!)
         }
@@ -1870,9 +1892,9 @@ async function restoreActiveDurableTurn(conversationId: string | null): Promise<
         continue
       }
       if (refreshed.status === 'completed') {
-        const snapshot = await getLatestConversation(props.character.id)
+        const snapshot = await getLatestConversation(props.character.id, { unified: true })
         if (
-          snapshot
+          snapshot?.id
           && snapshot.id === conversationId
           && seq === durableRestoreSeq
         ) {
@@ -1956,7 +1978,7 @@ async function resolveActiveDurableRecovery(): Promise<void> {
     }
     try {
       if (props.character) {
-        const snapshot = await getLatestConversation(props.character.id)
+        const snapshot = await getLatestConversation(props.character.id, { unified: true })
         if (snapshot && (!props.conversationId || snapshot.id === props.conversationId)) {
           localMessages.value = [...snapshot.messages]
         }
@@ -2039,10 +2061,11 @@ async function syncDurableOutbox(): Promise<void> {
     liveTurnId.value = result.status.turn_id
     if (result.status.status === 'completed') {
       try {
-        const snapshot = await getLatestConversation(props.character.id)
-        if (snapshot && (!props.conversationId || snapshot.id === props.conversationId)) {
+        const snapshot = await getLatestConversation(props.character.id, { unified: true })
+        const resolvedConvId = snapshot?.id ?? result.status.conversation_id
+        if (snapshot && resolvedConvId && (!props.conversationId || resolvedConvId === props.conversationId)) {
           localMessages.value = [...snapshot.messages]
-          emit('conversationUpdate', snapshot.id, [...localMessages.value], props.character)
+          emit('conversationUpdate', resolvedConvId, [...localMessages.value], props.character)
         }
       } catch {
         // Receipt completion remains authoritative; a later wake-up reloads
@@ -2373,7 +2396,7 @@ const historyReflowBlocked = computed(
  * ever do nothing.
  */
 const canLoadOlder = computed(
-  () => olderHasMore.value && olderCursor.value !== null,
+  () => olderHasMore.value && (olderCursorStr.value !== null || olderCursor.value !== null),
 )
 
 /** Re-measures the live DOM position — never trust a stale snapshot. */
@@ -2420,8 +2443,9 @@ function handleMessagesScroll() {
  */
 async function loadOlderMessages() {
   const character = props.character
+  const cursorStr = olderCursorStr.value
   const cursor = olderCursor.value
-  if (!character || cursor === null) return
+  if (!character || (cursorStr === null && cursor === null)) return
   if (!canLoadOlder.value || loadingOlder.value) return
   if (historyReflowBlocked.value) return
   const el = messagesContainer.value
@@ -2430,7 +2454,9 @@ async function loadOlderMessages() {
     : null
   loadingOlder.value = true
   try {
-    const page = await getLatestConversation(character.id, { before: cursor })
+    const page = cursorStr !== null
+      ? await getLatestConversation(character.id, { unified: true, beforeCursor: cursorStr })
+      : await getLatestConversation(character.id, { before: cursor })
     // The reader switched characters while this was in flight — the messages
     // that came back belong to a thread nobody is looking at.
     if (props.character?.id !== character.id) return
@@ -2440,17 +2466,17 @@ async function loadOlderMessages() {
     if (!page || page.messages.length === 0) {
       olderHasMore.value = false
       olderCursor.value = null
+      olderCursorStr.value = null
       return
     }
-    // A different thread became "latest" (a new web conversation started while
-    // we were reading). Positions are per-conversation, so ours mean nothing
-    // there — stop rather than splice one thread into another.
+    // A different web thread became "latest" while reading — stop rather than splice.
     if (props.conversationId && page.id !== props.conversationId) {
       olderHasMore.value = false
       olderCursor.value = null
+      olderCursorStr.value = null
       return
     }
-    const { messages, added } = prependOlderMessages(
+    const { messages, added } = prependOlderMessagesWithSeamDedup(
       page.messages, localMessages.value,
     )
     localMessages.value = messages
@@ -2459,6 +2485,7 @@ async function loadOlderMessages() {
     )
     olderHasMore.value = page.has_more ?? false
     olderCursor.value = page.next_before ?? null
+    olderCursorStr.value = page.next_before_cursor ?? null
     await nextTick()
     if (el && anchor) {
       el.scrollTop = restoredScrollTop(anchor, el.scrollHeight)
@@ -2579,6 +2606,10 @@ onUnmounted(() => {
   window.removeEventListener('online', wakeDurableChatSync)
   document.removeEventListener('visibilitychange', handleDurableVisibilityChange)
 })
+
+defineExpose({
+  isBusy: () => sending.value || undoing.value || loadingOlder.value,
+})
 </script>
 
 <template>
@@ -2610,6 +2641,17 @@ onUnmounted(() => {
           <span v-if="loadingHistory" class="header-status">{{ t('chat.header.loadingHistory') }}</span>
           <span v-else-if="conversationId" class="header-status">{{ t('chat.header.conversationOngoing') }}</span>
           <span v-else class="header-status">{{ t('chat.header.newConversation') }}</span>
+          <UiButton
+            variant="ghost"
+            size="sm"
+            class="header-refresh-btn"
+            :disabled="Boolean(loadingHistory) || sending || undoing"
+            :title="t('chat.header.refreshHistory')"
+            :aria-label="t('chat.header.refreshHistory')"
+            @click="emit('conversationReloadRequested')"
+          >
+            <ReloadOutlined />
+          </UiButton>
           <!-- 玩法總覽的常駐入口（PG1）：一次性提示錯過了也還能回來查。 -->
           <PlayerGuideEntry />
           <!-- 常駐入口：不管首次彈窗有沒有被跳過，玩家隨時能回來補人設。 -->
@@ -2964,7 +3006,8 @@ onUnmounted(() => {
                 type="button"
                 role="menuitem"
                 class="action-item"
-                :disabled="undoing || sending"
+                :disabled="undoing || sending || latestMessageIsExternal"
+                :title="latestMessageIsExternal ? t('chat.actions.undoExternalDesc') : undefined"
                 @click="handleUndoClick"
               >
                 <span class="action-icon">↶</span>

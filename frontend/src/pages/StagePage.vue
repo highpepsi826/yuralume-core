@@ -55,9 +55,15 @@ const historyLoading = ref(false)
  * the seed for its "load older" cursor. See `loadHistoryFor` for why this is
  * one object rather than two scalars.
  */
-const historyPage = ref<{ hasMore: boolean, nextBefore: number | null }>({
+const chatPanelRef = ref<{ isBusy: () => boolean } | null>(null)
+const historyPage = ref<{
+  hasMore: boolean
+  nextBefore: number | null
+  nextBeforeCursor: string | null
+}>({
   hasMore: false,
   nextBefore: null,
+  nextBeforeCursor: null,
 })
 /**
  * 上一次歷史讀取是失敗收場的。
@@ -483,6 +489,9 @@ onMounted(async () => {
       )
     }
   }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+  }
 })
 
 onBeforeUnmount(() => {
@@ -502,10 +511,41 @@ onBeforeUnmount(() => {
       )
     }
   }
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }
 })
 
+const VISIBILITY_REFRESH_COOLDOWN_MS = 10_000
+let lastVisibilityRefreshAt = 0
+
+function handleVisibilityChange() {
+  if (typeof document === 'undefined' || document.visibilityState !== 'visible') return
+  const charId = selectedCharacter.value?.id
+  if (!charId || historyLoading.value) return
+  if (chatPanelRef.value?.isBusy()) return
+  const now = Date.now()
+  if (now - lastVisibilityRefreshAt < VISIBILITY_REFRESH_COOLDOWN_MS) return
+  lastVisibilityRefreshAt = now
+  void loadHistoryFor(charId, { silent: true })
+}
+
+function sameMessageTail(a: readonly ChatMessage[], b: readonly ChatMessage[]): boolean {
+  if (a.length !== b.length) return false
+  if (a.length === 0) return true
+  const lastA = a[a.length - 1]
+  const lastB = b[b.length - 1]
+  return (
+    lastA.role === lastB.role
+    && lastA.content === lastB.content
+    && (lastA.created_at ?? null) === (lastB.created_at ?? null)
+    && (lastA.source ?? 'web') === (lastB.source ?? 'web')
+    && (lastA.attachments?.length ?? 0) === (lastB.attachments?.length ?? 0)
+  )
+}
+
 /**
- * Load the *newest page* of a character's thread (IV10).
+ * Load the *newest page* of a character's thread (IV10 / I-39 unified).
  *
  * Opening a character used to pull the whole history — 316 messages in the
  * reported case — and render every one of it, which is what kept 228 MB of
@@ -517,32 +557,50 @@ onBeforeUnmount(() => {
  * cursor over". A plain pair of props could not say that: a send also replaces
  * `messages`, and the cursor must survive one.
  */
-async function loadHistoryFor(characterId: string) {
-  historyLoading.value = true
-  historyFailed.value = false
+async function loadHistoryFor(
+  characterId: string,
+  options: { silent?: boolean } = {},
+) {
+  const silent = Boolean(options.silent)
+  if (!silent) {
+    historyLoading.value = true
+    historyFailed.value = false
+  }
   try {
-    const snapshot = await getLatestConversation(characterId)
-    if (snapshot) {
-      conversationId.value = snapshot.id
-      messages.value = snapshot.messages
-      historyPage.value = {
-        hasMore: snapshot.has_more ?? false,
-        nextBefore: snapshot.next_before ?? null,
-      }
-    } else {
-      conversationId.value = null
-      messages.value = []
-      historyPage.value = { hasMore: false, nextBefore: null }
+    const snapshot = await getLatestConversation(characterId, { unified: true })
+    if (selectedCharacter.value?.id !== characterId) return
+    const nextConvId = snapshot?.id ?? null
+    const nextMsgs = snapshot?.messages ?? []
+    const nextPage = {
+      hasMore: snapshot?.has_more ?? false,
+      nextBefore: snapshot?.next_before ?? null,
+      nextBeforeCursor: snapshot?.next_before_cursor ?? null,
     }
+    if (
+      silent
+      && conversationId.value === nextConvId
+      && historyPage.value.hasMore === nextPage.hasMore
+      && historyPage.value.nextBefore === nextPage.nextBefore
+      && historyPage.value.nextBeforeCursor === nextPage.nextBeforeCursor
+      && sameMessageTail(messages.value, nextMsgs)
+    ) {
+      return
+    }
+    conversationId.value = nextConvId
+    messages.value = nextMsgs
+    historyPage.value = nextPage
   } catch {
+    if (silent || selectedCharacter.value?.id !== characterId) return
     conversationId.value = null
     messages.value = []
-    historyPage.value = { hasMore: false, nextBefore: null }
+    historyPage.value = { hasMore: false, nextBefore: null, nextBeforeCursor: null }
     // 空陣列是「不知道」的佔位，不是「這個人沒聊過」的事實。誰要拿
     // `messages.length === 0` 下判斷，就得先看得到這一格。
     historyFailed.value = true
   } finally {
-    historyLoading.value = false
+    if (!silent) {
+      historyLoading.value = false
+    }
   }
 }
 
@@ -601,7 +659,7 @@ async function handleDeleteCharacter(char: Character) {
     selectedCharacter.value = null
     conversationId.value = null
     messages.value = []
-    historyPage.value = { hasMore: false, nextBefore: null }
+    historyPage.value = { hasMore: false, nextBefore: null, nextBeforeCursor: null }
     localStorage.removeItem('kokoro.selectedCharacterId')
   }
 }
@@ -764,6 +822,7 @@ function handleConversationReloadRequested() {
         </div>
 
         <ChatPanel
+          ref="chatPanelRef"
           :character="selectedCharacter"
           :conversation-id="conversationId"
           :messages="messages"

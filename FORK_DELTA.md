@@ -571,3 +571,22 @@ warm／neutral 增量；其餘模式行為不變。
 | tests | `tests/unit/test_world_awareness_calendar_weather_gate.py`、`tests/unit/test_character_life_context.py` |
 
 **相關 reference：** `WORLD_AWARENESS_CALENDAR_WEATHER_GATE_REFERENCE.md`
+
+---
+
+### F-22 — 網頁版跨通道統一歷史檢視（I-39）
+
+**類型：** feature
+**狀態：** KEEP
+
+讓網頁聊天面板整合顯示來自 `web`、`telegram`、`whatsapp`、`line`、`discord` 的統一時間線：在 `GET /api/v1/characters/{character_id}/conversations/latest` 新增向後相容的 `unified=true` 與 `before_cursor`（`(created_at, id)` keyset 游標），於 UI 讀取層對 10 分鐘扇出主動訊息做偏好 `web` 複本的展示去重，並保持 `id` 鎖定 `web` 對話（純外部通道角色時為 `null`）；前端加入外部通道來源標籤、分頁切回靜默刷新、手動刷新按鈕與「尾端為外部訊息時阻擋網頁撤回」防護。零 DB migration。
+
+| 層 | 檔案 |
+|---|---|
+| domain / contracts | `src/kokoro_link/domain/services/mirrored_message_dedup.py`、`src/kokoro_link/contracts/repositories.py` |
+| infrastructure / persistence | `src/kokoro_link/infrastructure/persistence/sa_conversation_repository.py`、`src/kokoro_link/infrastructure/repositories/in_memory_conversations.py` |
+| application / api | `src/kokoro_link/application/dto/chat.py`、`src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/api/routes/chat.py` |
+| frontend | `frontend/src/types/chat.ts`、`frontend/src/utils/api/chat.ts`、`frontend/src/utils/chatHistoryScroll.ts`、`frontend/src/components/ChatBubble.vue`、`frontend/src/components/ChatPanel.vue`、`frontend/src/pages/StagePage.vue`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts` |
+| tests | `tests/unit/test_unified_channel_history.py`、`frontend/tests/unifiedChannelHistory.test.ts` |
+
+**相關 reference：** `WEB_UNIFIED_CHANNEL_HISTORY_REFERENCE.md`

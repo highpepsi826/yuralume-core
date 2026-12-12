@@ -1,7 +1,8 @@
 import json
 import logging
+from datetime import timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, sessionmaker
 
@@ -9,6 +10,10 @@ from kokoro_link.contracts.repositories import (
     AppendResult,
     ConversationMessagePage,
     ConversationRepositoryPort,
+    UnifiedConversationMessage,
+    UnifiedConversationPage,
+    decode_unified_cursor,
+    encode_unified_cursor,
 )
 from kokoro_link.domain.entities.conversation import (
     Conversation,
@@ -17,6 +22,9 @@ from kokoro_link.domain.entities.conversation import (
     MessageContentMode,
     MessageKind,
     MessageRole,
+)
+from kokoro_link.domain.services.mirrored_message_dedup import (
+    dedupe_unified_display_messages,
 )
 from kokoro_link.infrastructure.persistence.models import ConversationRow, MessageRow
 
@@ -149,6 +157,122 @@ class SAConversationRepository(ConversationRepositoryPort):
                 messages=tuple(_message_row_to_domain(r) for r in page),
                 has_more=has_more,
                 next_before=page[0].position if has_more and page else None,
+            )
+
+    async def unified_page_for_character(
+        self,
+        character_id: str,
+        *,
+        limit: int,
+        before_cursor: str | None = None,
+    ) -> UnifiedConversationPage | None:
+        cursor_ts = None
+        cursor_id = None
+        if before_cursor is not None:
+            cursor_ts, cursor_id = decode_unified_cursor(before_cursor)
+
+        async with self._session_factory() as session:
+            web_row = (
+                await session.execute(
+                    _latest_conversation_stmt(character_id, "web"),
+                )
+            ).scalar_one_or_none()
+            web_conversation_id = web_row.id if web_row is not None else None
+            if web_conversation_id is None:
+                any_conv = (
+                    await session.execute(
+                        select(ConversationRow.id)
+                        .where(ConversationRow.character_id == character_id)
+                        .limit(1),
+                    )
+                ).scalar_one_or_none()
+                if any_conv is None:
+                    return None
+
+            if limit <= 0:
+                return UnifiedConversationPage(
+                    web_conversation_id=web_conversation_id,
+                    character_id=character_id,
+                    items=(),
+                    has_more=False,
+                    next_before_cursor=None,
+                )
+
+            stmt = (
+                select(MessageRow, ConversationRow.source)
+                .join(
+                    ConversationRow,
+                    ConversationRow.id == MessageRow.conversation_id,
+                )
+                .where(ConversationRow.character_id == character_id)
+            )
+            if cursor_ts is not None and cursor_id is not None:
+                bind = session.get_bind()
+                dialect_name = bind.dialect.name if bind is not None else ""
+                bound_ts = (
+                    cursor_ts.astimezone(timezone.utc).replace(tzinfo=None)
+                    if dialect_name == "sqlite"
+                    else cursor_ts.astimezone(timezone.utc)
+                )
+                stmt = stmt.where(
+                    or_(
+                        MessageRow.created_at < bound_ts,
+                        and_(
+                            MessageRow.created_at == bound_ts,
+                            MessageRow.id < cursor_id,
+                        ),
+                    ),
+                )
+
+            raw_limit = min(max(limit * 2 + 2, limit + 1), 500)
+            stmt = stmt.order_by(
+                MessageRow.created_at.desc(),
+                MessageRow.id.desc(),
+            ).limit(raw_limit + 1)
+            rows = list((await session.execute(stmt)).all())
+            raw_exhausted = len(rows) <= raw_limit
+            raw_asc = list(reversed(rows[:raw_limit]))
+
+            items = [
+                UnifiedConversationMessage(
+                    message=_message_row_to_domain(msg_row),
+                    source=src or "web",
+                    conversation_id=msg_row.conversation_id,
+                    row_id=msg_row.id,
+                )
+                for msg_row, src in raw_asc
+            ]
+            deduped = dedupe_unified_display_messages(
+                items,
+                get_message=lambda it: it.message,
+                get_source=lambda it: it.source,
+            )
+
+            if len(deduped) > limit:
+                page_items = deduped[-limit:]
+                has_more = True
+                next_before_cursor = encode_unified_cursor(
+                    page_items[0].message.created_at,
+                    page_items[0].row_id,
+                )
+            else:
+                page_items = deduped
+                has_more = not raw_exhausted
+                if has_more and raw_asc:
+                    oldest_row = raw_asc[0][0]
+                    next_before_cursor = encode_unified_cursor(
+                        oldest_row.created_at,
+                        oldest_row.id,
+                    )
+                else:
+                    next_before_cursor = None
+
+            return UnifiedConversationPage(
+                web_conversation_id=web_conversation_id,
+                character_id=character_id,
+                items=tuple(page_items),
+                has_more=has_more,
+                next_before_cursor=next_before_cursor,
             )
 
     async def recent_messages_for_character(
