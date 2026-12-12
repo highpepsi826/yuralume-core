@@ -756,23 +756,23 @@ class PromptQualitySettings:
         )
 
 
-MINIMUM_DIALOGUE_WINDOW_MESSAGES = 8
+MINIMUM_DIALOGUE_WINDOW_MESSAGES = 16
 """Floor for ``DialogueCheckpointSettings.window_messages``.
 
-Eight because that is the **pre-DH3 window**
+Sixteen because that matches the baseline non-checkpointed window
 (``chat_service._RECENT_MESSAGE_LIMIT``): turning the checkpoint on is
 allowed to widen what the prompt loads, never to narrow it below what
 the path it replaces had. Below this floor nothing fails loudly, and
 which way it fails silently depends on the number:
 
-* at or under the raw tail (three messages), the middle band is empty
+* at or under the raw tail (six messages), the middle band is empty
   on every turn — no checkpoint is ever written and the feature is
   inert while looking perfectly configured;
 * just above it, the pressure backstop's margin (three more) is already
   spent, so a merge fires on essentially *every* turn: the per-turn LLM
   call DH3 exists to remove, reinstated;
 * and at any value below the floor, the "no checkpoint yet" fallback
-  slices the last eight messages off a list that now holds fewer, so
+  slices the last 16 messages off a list that now holds fewer, so
   the prompt runs on less history than it had before the flag was
   turned on.
 

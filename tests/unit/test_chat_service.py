@@ -1974,6 +1974,8 @@ async def test_prompt_keeps_last_three_raw_messages_and_summarises_older_dialogu
         Message(role=MessageRole.ASSISTANT, content="m6"),
         Message(role=MessageRole.USER, content="m7"),
         Message(role=MessageRole.ASSISTANT, content="m8"),
+        Message(role=MessageRole.USER, content="m9"),
+        Message(role=MessageRole.ASSISTANT, content="m10"),
     ]
     for msg in seeded:
         conversation = conversation.append(msg)
@@ -1987,10 +1989,12 @@ async def test_prompt_keeps_last_three_raw_messages_and_summarises_older_dialogu
         ),
     )
 
-    assert [m.content for m in prompt_builder.last_recent_messages] == ["m6", "m7", "m8"]
+    assert [m.content for m in prompt_builder.last_recent_messages] == [
+        "m5", "m6", "m7", "m8", "m9", "m10",
+    ]
     assert prompt_builder.last_older_summary == "這是較舊對話摘要"
     assert len(summarizer.calls) == 1
-    assert [m.content for m in summarizer.calls[0]] == ["m1", "m3", "m4", "m5"]
+    assert [m.content for m in summarizer.calls[0]] == ["m1", "m3", "m4"]
 
 
 def test_nsfw_content_mode_tags_memories_before_storage() -> None:

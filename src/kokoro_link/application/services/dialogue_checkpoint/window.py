@@ -33,8 +33,12 @@ from kokoro_link.domain.entities.conversation import Message
 from kokoro_link.domain.entities.dialogue_checkpoint import DialogueCheckpoint
 from kokoro_link.llm_output.tokens import estimate_tokens
 
-PROMPT_RAW_TAIL_MESSAGES = 3
+PROMPT_RAW_TAIL_MESSAGES = 6
 """How many of the newest messages are always rendered verbatim.
+
+Six messages (~3 complete player/character exchanges) keep recent nuances,
+jokes, and conversational thread intact before older turns are collapsed
+into a checkpoint summary (I-35 Phase 1 A1, raised from 3).
 
 The canonical statement of the raw tail's width. Three consumers need
 the same number and they are in three different layers, which is why it

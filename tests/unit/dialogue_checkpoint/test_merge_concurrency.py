@@ -40,6 +40,7 @@ from __future__ import annotations
 import pytest
 
 from kokoro_link.application.services.dialogue_checkpoint import (
+    PROMPT_RAW_TAIL_MESSAGES,
     CheckpointUpdateOutcome,
     DialogueCheckpointUpdater,
 )
@@ -338,7 +339,7 @@ def _unified_updater(conversations, *, merger, checkpoints):
         merger=merger,
         conversations=conversations,
         window_messages=60,
-        raw_tail_limit=3,
+        raw_tail_limit=PROMPT_RAW_TAIL_MESSAGES,
         backlog_trigger_tokens=1,
     )
 
@@ -371,7 +372,7 @@ async def test_an_undo_in_the_write_gap_cannot_leave_the_turn_in_the_summary(
     is the only point that is after the re-read and before the write.
     """
     undo, conversations, checkpoints, web_messages = await _undo_world(
-        web_turns=12, later_pushes=3,
+        web_turns=12, later_pushes=PROMPT_RAW_TAIL_MESSAGES,
     )
     await _seed_checkpoint(
         checkpoints, web_messages[4], summary="原本的摘要",
@@ -460,7 +461,7 @@ async def test_a_turn_pushed_past_the_raw_tail_raises_the_latch() -> None:
     first.
     """
     undo, _, checkpoints, web_messages = await _undo_world(
-        web_turns=12, later_pushes=3,
+        web_turns=12, later_pushes=PROMPT_RAW_TAIL_MESSAGES,
     )
     await _seed_checkpoint(checkpoints, web_messages[4], summary="累積摘要")
 

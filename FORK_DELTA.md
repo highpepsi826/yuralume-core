@@ -625,3 +625,20 @@ warm／neutral 增量；其餘模式行為不變。
 | tests | `tests/unit/test_prompt_phase_b_caching.py`、`tests/unit/prompt_golden/` |
 
 **相關 reference：** `PROMPT_STRUCTURE_AND_CACHING_REFERENCE.md`
+
+---
+
+### F-25 — 對話原文視窗擴寬、假設分離與事實衝突優先序（I-35 Phase 1）
+
+**類型：** prompt / behavior / config
+**狀態：** KEEP
+
+放大聊天對話保留脈絡並強化跨來源邏輯一致性（含 `I-18`／`I-26` 收尾，零 DB migration）：將 `src/kokoro_link/application/services/dialogue_checkpoint/window.py` 的 `PROMPT_RAW_TAIL_MESSAGES` 由 3 調升為 6、並同步將 `src/kokoro_link/application/services/chat_service.py` 的 `_RECENT_MESSAGE_LIMIT` 與 `src/kokoro_link/bootstrap/settings.py` 的 `MINIMUM_DIALOGUE_WINDOW_MESSAGES` 由 8 調升為 16；於 `src/kokoro_link/data/prompts/post_turn/processor.txt` 加入「事實與假設區分紀律」（禁止將假設、玩笑或腦洞升級為既成事實記憶、行程調整或約定訊息）；並於 `src/kokoro_link/infrastructure/prompt/sections/identity.py`（快取前綴 `core_principles` 內）新增「事實衝突優先序」（最新明確對話決定 ＞ 即時天氣與物理現實 ＞ 原訂今日行程 ＞ 較舊記憶／故事節拍）與「假設與玩笑區分」，同時軟化 `src/kokoro_link/infrastructure/prompt/sections/schedule.py` 的標題宣稱以免與現場共識／天氣衝突。另移除 `FEATURE_MANUAL.md` 過時的 `I-18` 已知限制條目。
+
+| 層 | 檔案 |
+|---|---|
+| bootstrap / application | `src/kokoro_link/bootstrap/settings.py`、`src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/application/services/dialogue_checkpoint/window.py` |
+| data/prompts / infrastructure | `src/kokoro_link/data/prompts/post_turn/processor.txt`、`src/kokoro_link/infrastructure/prompt/sections/identity.py`、`src/kokoro_link/infrastructure/prompt/sections/schedule.py` |
+| tests | `tests/unit/test_i35_phase1_coherence.py`、`tests/unit/test_dialogue_checkpoint_settings.py`、`tests/unit/dialogue_checkpoint/test_merge_concurrency.py`、`tests/unit/test_chat_service.py`、`tests/unit/prompt_golden/` |
+
+**相關 reference：** `LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md`

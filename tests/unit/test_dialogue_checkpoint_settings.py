@@ -61,8 +61,12 @@ def test_the_default_trigger_is_reachable_at_the_default_window() -> None:
     ordinary Traditional-Chinese chat can weigh, at the low end of the
     per-message range, or it is unsatisfiable in practice.
     """
+    from kokoro_link.application.services.dialogue_checkpoint.window import (
+        PROMPT_RAW_TAIL_MESSAGES,
+    )
+
     settings = DialogueCheckpointSettings()
-    raw_tail = 3
+    raw_tail = PROMPT_RAW_TAIL_MESSAGES
     middle_capacity = settings.window_messages - raw_tail
     lean_tokens_per_message = 20
     assert settings.backlog_trigger_tokens < (
@@ -129,7 +133,7 @@ def test_a_nonsense_number_cannot_produce_a_zero_window(
 # --- the window has a floor, not just a positivity check ---------------
 
 
-@pytest.mark.parametrize("raw", ["1", "3", "5", "7"])
+@pytest.mark.parametrize("raw", ["1", "3", "5", "7", "15"])
 def test_a_window_below_the_floor_is_raised_to_it(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,

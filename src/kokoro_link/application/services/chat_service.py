@@ -437,7 +437,7 @@ from kokoro_link.infrastructure.state.recovery import apply_rest_recovery
 
 _MEMORY_POOL_SIZE = 80
 _MEMORY_PROMPT_TOP_K = 8
-_RECENT_MESSAGE_LIMIT = 8
+_RECENT_MESSAGE_LIMIT = 16
 _PROMPT_RAW_RECENT_MESSAGE_LIMIT = PROMPT_RAW_TAIL_MESSAGES
 """How many turns stay verbatim. One fact, stated in
 ``dialogue_checkpoint.window``: the undo guard has to reason about the
