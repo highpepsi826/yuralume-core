@@ -607,3 +607,21 @@ warm／neutral 增量；其餘模式行為不變。
 | tests | `tests/unit/test_prompt_phase_a_cleanup.py`、`tests/unit/prompt_golden/` |
 
 **相關 reference：** `PROMPT_STRUCTURE_AND_CACHING_REFERENCE.md`
+
+---
+
+### F-24 — Prompt 前綴重分層與 `system_prompt` 線材快取邊界（I-37 Phase B）
+
+**類型：** prompt / llm
+**狀態：** KEEP
+
+將聊天 prompt 依實際變動頻率重分層為 `PromptParts(stable_prefix, volatile_turn)`（零 DB migration）：拆分 `emotional_overload_rules` 與 `emotional_overload_trigger`、將常駐核心紀律提煉至前綴區 `core_principles`（當 `chat/instructions_footer` 啟用 Admin/請求覆寫時自動隱藏以免重複或衝突）、將 24h 滾動 `residue` 移至動態區、將 `birthday` 與 `tools` 置於前綴最尾端（避免工具跳數或強制工具使前方靜態規範失效）；擴充 `ChatModelPort`（`system_prompt: str | None = None`）、三個裝飾器（保留合併 token 計費／用量紀錄／舊測試替身自動折疊相容）與正式適配器（`AnthropicChatModel` 送出 `cache_control: {"type": "ephemeral"}`、`OpenAICompatibleChatModel` 與 `CloudGatewayChatModel` 置於 `system`/`instructions`）。
+
+| 層 | 檔案 |
+|---|---|
+| contracts | `src/kokoro_link/contracts/prompt.py`、`src/kokoro_link/contracts/llm.py` |
+| infrastructure | `src/kokoro_link/infrastructure/prompt/default.py`、`src/kokoro_link/infrastructure/prompt/sections/order.py`、`src/kokoro_link/infrastructure/prompt/sections/registry.py`、`src/kokoro_link/infrastructure/prompt/sections/identity.py`、`src/kokoro_link/infrastructure/prompt/sections/state.py`、`src/kokoro_link/infrastructure/prompts/loader.py`、`src/kokoro_link/infrastructure/llm/anthropic.py`、`src/kokoro_link/infrastructure/llm/openai_compatible.py`、`src/kokoro_link/infrastructure/llm/cloud_gateway_model.py`、`src/kokoro_link/infrastructure/llm/script_normalizer.py`、`src/kokoro_link/infrastructure/observability/llm_metadata_wrapper.py`、`src/kokoro_link/infrastructure/usage/llm_metering.py` |
+| application | `src/kokoro_link/application/services/chat_service.py` |
+| tests | `tests/unit/test_prompt_phase_b_caching.py`、`tests/unit/prompt_golden/` |
+
+**相關 reference：** `PROMPT_STRUCTURE_AND_CACHING_REFERENCE.md`

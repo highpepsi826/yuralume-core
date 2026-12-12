@@ -18,7 +18,11 @@ from kokoro_link.contracts.generation_usage import (
     UsageEventDraft,
     UsageEventRecorderPort,
 )
-from kokoro_link.contracts.llm import ChatModelPort
+from kokoro_link.contracts.llm import (
+    ChatModelPort,
+    accepts_system_prompt,
+    combine_system_and_user_prompt,
+)
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.entities.generation_usage import (
     CAPABILITY_LLM,
@@ -154,11 +158,21 @@ class MeteredChatModel(ChatModelPort):
         return _last_request_id(self._inner)
 
     async def generate(
-        self, prompt: str, *, image_urls: Sequence[str] = (), model: str | None = None,
+        self,
+        prompt: str,
+        *,
+        image_urls: Sequence[str] = (),
+        model: str | None = None,
+        system_prompt: str | None = None,
     ) -> str:
         with diagnostic_scope(captured=self._diagnostic_context,
                               character_id=_character_id(self._character), feature_key=self._feature_key):
-            return await self._generate(prompt, image_urls=image_urls, model=model)
+            return await self._generate(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+            )
 
     @observed("generation.feature")
     async def _generate(
@@ -167,11 +181,22 @@ class MeteredChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> str:
         recorder = self._recorder()
+        use_system = bool(
+            system_prompt and accepts_system_prompt(self._inner.generate)
+        )
         if recorder is None:
+            if use_system:
+                return await self._inner.generate(
+                    prompt,
+                    image_urls=image_urls,
+                    model=model,
+                    system_prompt=system_prompt,
+                )
             return await self._inner.generate(
-                prompt,
+                combine_system_and_user_prompt(prompt, system_prompt),
                 image_urls=image_urls,
                 model=model,
             )
@@ -179,11 +204,19 @@ class MeteredChatModel(ChatModelPort):
         output = ""
         error: BaseException | None = None
         try:
-            output = await self._inner.generate(
-                prompt,
-                image_urls=image_urls,
-                model=model,
-            )
+            if use_system:
+                output = await self._inner.generate(
+                    prompt,
+                    image_urls=image_urls,
+                    model=model,
+                    system_prompt=system_prompt,
+                )
+            else:
+                output = await self._inner.generate(
+                    combine_system_and_user_prompt(prompt, system_prompt),
+                    image_urls=image_urls,
+                    model=model,
+                )
             return output
         except (Exception, asyncio.CancelledError) as exc:  # record cancellation, never suppress it
             error = exc
@@ -191,7 +224,7 @@ class MeteredChatModel(ChatModelPort):
         finally:
             await self._record_usage(
                 recorder=recorder,
-                prompt=prompt,
+                prompt=combine_system_and_user_prompt(prompt, system_prompt),
                 output=output,
                 elapsed_ms=int((time.monotonic() - start) * 1000),
                 model=model,
@@ -201,11 +234,21 @@ class MeteredChatModel(ChatModelPort):
             )
 
     def generate_stream(
-        self, prompt: str, *, image_urls: Sequence[str] = (), model: str | None = None,
+        self,
+        prompt: str,
+        *,
+        image_urls: Sequence[str] = (),
+        model: str | None = None,
+        system_prompt: str | None = None,
     ) -> AsyncIterator[str]:
         with diagnostic_scope(captured=self._diagnostic_context,
                               character_id=_character_id(self._character), feature_key=self._feature_key):
-            return self._generate_stream(prompt, image_urls=image_urls, model=model)
+            return self._generate_stream(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+            )
 
     @observed_stream("generation.feature_stream")
     async def _generate_stream(
@@ -214,25 +257,49 @@ class MeteredChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> AsyncIterator[str]:
         recorder = self._recorder()
+        use_system = bool(
+            system_prompt and accepts_system_prompt(self._inner.generate_stream)
+        )
         if recorder is None:
-            async for chunk in self._inner.generate_stream(
-                prompt,
-                image_urls=image_urls,
-                model=model,
-            ):
+            stream = (
+                self._inner.generate_stream(
+                    prompt,
+                    image_urls=image_urls,
+                    model=model,
+                    system_prompt=system_prompt,
+                )
+                if use_system
+                else self._inner.generate_stream(
+                    combine_system_and_user_prompt(prompt, system_prompt),
+                    image_urls=image_urls,
+                    model=model,
+                )
+            )
+            async for chunk in stream:
                 yield chunk
             return
         start = time.monotonic()
         chunks: list[str] = []
         error: BaseException | None = None
         try:
-            async for chunk in self._inner.generate_stream(
-                prompt,
-                image_urls=image_urls,
-                model=model,
-            ):
+            stream = (
+                self._inner.generate_stream(
+                    prompt,
+                    image_urls=image_urls,
+                    model=model,
+                    system_prompt=system_prompt,
+                )
+                if use_system
+                else self._inner.generate_stream(
+                    combine_system_and_user_prompt(prompt, system_prompt),
+                    image_urls=image_urls,
+                    model=model,
+                )
+            )
+            async for chunk in stream:
                 chunks.append(chunk)
                 yield chunk
         except (Exception, asyncio.CancelledError, GeneratorExit) as exc:
@@ -241,7 +308,7 @@ class MeteredChatModel(ChatModelPort):
         finally:
             await self._record_usage(
                 recorder=recorder,
-                prompt=prompt,
+                prompt=combine_system_and_user_prompt(prompt, system_prompt),
                 output="".join(chunks),
                 elapsed_ms=int((time.monotonic() - start) * 1000),
                 model=model,

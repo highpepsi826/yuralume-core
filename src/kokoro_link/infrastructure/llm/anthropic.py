@@ -196,7 +196,18 @@ class AnthropicChatModel(ChatModelPort):
         image_urls: Sequence[str] = (),
         model: str | None = None,
         max_tokens_override: int | None = None,
+        system_prompt: str | None = None,
     ) -> dict:
+        if system_prompt and system_prompt.strip() and max_tokens_override is None:
+            system_field: str | list[dict] = [
+                {
+                    "type": "text",
+                    "text": f"{_SYSTEM_PROMPT}\n\n{system_prompt}",
+                    "cache_control": {"type": "ephemeral"},
+                },
+            ]
+        else:
+            system_field = _SYSTEM_PROMPT
         payload: dict = {
             "model": self._resolve_model(model),
             "max_tokens": (
@@ -204,7 +215,7 @@ class AnthropicChatModel(ChatModelPort):
                 if max_tokens_override is not None
                 else self._max_tokens
             ),
-            "system": _SYSTEM_PROMPT,
+            "system": system_field,
             "messages": [
                 {
                     "role": "user",
@@ -265,9 +276,13 @@ class AnthropicChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> str:
         payload = self._build_payload(
-            prompt, image_urls=image_urls, model=model,
+            prompt,
+            image_urls=image_urls,
+            model=model,
+            system_prompt=system_prompt,
         )
         async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
             response = await client.post(
@@ -286,9 +301,14 @@ class AnthropicChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> AsyncIterator[str]:
         payload = self._build_payload(
-            prompt, stream=True, image_urls=image_urls, model=model,
+            prompt,
+            stream=True,
+            image_urls=image_urls,
+            model=model,
+            system_prompt=system_prompt,
         )
         async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
             async with client.stream(

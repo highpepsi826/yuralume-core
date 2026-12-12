@@ -34,6 +34,7 @@ from kokoro_link.infrastructure.llm.cloud_refusal import (
 
 _LOGGER = logging.getLogger(__name__)
 
+_SYSTEM_PROMPT = "You are a roleplay character backend."
 _DEFAULT_MAX_REQUEST_BYTES = 224 * 1024
 _IMAGE_REJECTION_STATUSES = frozenset({400, 404, 413, 415, 422})
 
@@ -107,11 +108,13 @@ class CloudGatewayChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> str:
         payload = self._build_payload(
             prompt,
             image_urls=image_urls,
             model=model,
+            system_prompt=system_prompt,
         )
         body = self._encode_request(payload)
         async with httpx.AsyncClient(timeout=self._timeout) as client:
@@ -139,12 +142,14 @@ class CloudGatewayChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> AsyncIterator[str]:
         payload = self._build_payload(
             prompt,
             image_urls=image_urls,
             model=model,
             stream=True,
+            system_prompt=system_prompt,
         )
         request_body = self._encode_request(payload)
         async with httpx.AsyncClient(timeout=self._timeout) as client:
@@ -184,7 +189,13 @@ class CloudGatewayChatModel(ChatModelPort):
         image_urls: Sequence[str],
         model: str | None,
         stream: bool = False,
+        system_prompt: str | None = None,
     ) -> dict:
+        sys_text = (
+            f"{_SYSTEM_PROMPT}\n\n{system_prompt}"
+            if system_prompt and system_prompt.strip()
+            else _SYSTEM_PROMPT
+        )
         if image_urls:
             content: list[dict] = [{"type": "text", "text": prompt}]
             for url in image_urls:
@@ -201,7 +212,7 @@ class CloudGatewayChatModel(ChatModelPort):
             "messages": [
                 {
                     "role": "system",
-                    "content": "You are a roleplay character backend.",
+                    "content": sys_text,
                 },
                 user_message,
             ],

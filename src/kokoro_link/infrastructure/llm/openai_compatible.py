@@ -372,6 +372,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         image_urls: Sequence[str] = (),
         model: str | None = None,
         max_tokens_override: int | None = None,
+        system_prompt: str | None = None,
     ) -> dict:
         if self._uses_responses_api:
             return self._build_responses_payload(
@@ -380,14 +381,20 @@ class OpenAICompatibleChatModel(ChatModelPort):
                 image_urls=image_urls,
                 model=model,
                 max_tokens_override=max_tokens_override,
+                system_prompt=system_prompt,
             )
         resolved_model = self._resolve_model(model)
         quirks = self._quirks_for(resolved_model)
+        sys_text = (
+            f"{_SYSTEM_PROMPT}\n\n{system_prompt}"
+            if system_prompt and system_prompt.strip()
+            else _SYSTEM_PROMPT
+        )
         if quirks.merge_system_into_user:
             # This model's chat template rejected the system role
             # (see _is_system_role_rejection) — carry the instruction
             # inside the user turn instead of a system message.
-            prompt = f"{_SYSTEM_PROMPT}\n\n{prompt}"
+            prompt = f"{sys_text}\n\n{prompt}"
         # When images are offered AND we're told the model supports
         # vision, emit the OpenAI multimodal ``content`` array shape —
         # ``[{"type": "text", "text": ...}, {"type": "image_url", ...}]``.
@@ -409,7 +416,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
             messages: list[dict] = [user_message]
         else:
             messages = [
-                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "system", "content": sys_text},
                 user_message,
             ]
         payload: dict = {
@@ -486,16 +493,23 @@ class OpenAICompatibleChatModel(ChatModelPort):
         image_urls: Sequence[str] = (),
         model: str | None = None,
         max_tokens_override: int | None = None,
+        system_prompt: str | None = None,
     ) -> dict:
         """Build the native ``POST /responses`` request shape.
 
-        ``instructions`` carries the small adapter-owned system instruction;
-        the feature prompt itself stays intact as ``input``. When vision is
-        enabled, Responses uses ``input_text`` / ``input_image`` parts rather
-        than Chat Completions' ``text`` / ``image_url`` message content.
+        ``instructions`` carries the adapter-owned system instruction (plus
+        any hoisted ``system_prompt``); the feature prompt itself stays
+        intact as ``input``. When vision is enabled, Responses uses
+        ``input_text`` / ``input_image`` parts rather than Chat
+        Completions' ``text`` / ``image_url`` message content.
         """
         resolved_model = self._resolve_model(model)
         quirks = self._quirks_for(resolved_model)
+        sys_text = (
+            f"{_SYSTEM_PROMPT}\n\n{system_prompt}"
+            if system_prompt and system_prompt.strip()
+            else _SYSTEM_PROMPT
+        )
         if self._uses_structured_streaming_responses_profile:
             # This narrow relay profile was verified with a canonical
             # Responses message-content array and SSE only. Keep it isolated
@@ -504,7 +518,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
             # escape-hatch parameters) because the upstream rejects them.
             input_content: list[dict] = [{
                 "type": "input_text",
-                "text": f"{_SYSTEM_PROMPT}\n\n{prompt}",
+                "text": f"{sys_text}\n\n{prompt}",
             }]
             if image_urls and self.supports_vision:
                 for url in image_urls:
@@ -545,7 +559,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
             request_input = prompt
         payload: dict = {
             "model": resolved_model,
-            "instructions": _SYSTEM_PROMPT,
+            "instructions": sys_text,
             "input": request_input,
         }
         if max_tokens_override is not None:
@@ -1432,6 +1446,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str],
         model: str | None,
+        system_prompt: str | None = None,
     ) -> str:
         """Consume a required Responses SSE stream for ``generate()``.
 
@@ -1448,6 +1463,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
                     prompt,
                     image_urls=image_urls,
                     model=model,
+                    system_prompt=system_prompt,
                 )
             ]
             content = "".join(chunks)
@@ -1471,10 +1487,14 @@ class OpenAICompatibleChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> str:
         """Send one normal completion to this adapter's primary protocol."""
         payload = self._build_payload(
-            prompt, image_urls=image_urls, model=model,
+            prompt,
+            image_urls=image_urls,
+            model=model,
+            system_prompt=system_prompt,
         )
         async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
             attempt = 0
@@ -1515,6 +1535,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
                         stream=False,
                         image_urls=image_urls,
                         model=model,
+                        system_prompt=system_prompt,
                     )
                     if adapted is None:
                         break
@@ -1565,6 +1586,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> str:
         """Generate one complete response.
 
@@ -1578,12 +1600,14 @@ class OpenAICompatibleChatModel(ChatModelPort):
                 prompt,
                 image_urls=image_urls,
                 model=model,
+                system_prompt=system_prompt,
             )
         else:
             content = await self._generate_primary(
                 prompt,
                 image_urls=image_urls,
                 model=model,
+                system_prompt=system_prompt,
             )
         if self._strip_think_tags:
             return strip_think_tags_text(content)
@@ -1595,9 +1619,13 @@ class OpenAICompatibleChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> AsyncIterator[str]:
         raw = self._raw_generate_stream(
-            prompt, image_urls=image_urls, model=model,
+            prompt,
+            image_urls=image_urls,
+            model=model,
+            system_prompt=system_prompt,
         )
         if not self._strip_think_tags:
             # Default path: zero extra buffering, byte-identical to before.
@@ -1616,6 +1644,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> AsyncIterator[str]:
         if (
             self._disable_streaming
@@ -1626,7 +1655,10 @@ class OpenAICompatibleChatModel(ChatModelPort):
             # complete text chunk after the provider finishes generation.
             try:
                 fallback = await self._generate_primary(
-                    prompt, image_urls=image_urls, model=model,
+                    prompt,
+                    image_urls=image_urls,
+                    model=model,
+                    system_prompt=system_prompt,
                 )
             except OpenAICompatibleResponseShapeError:
                 return
@@ -1644,7 +1676,10 @@ class OpenAICompatibleChatModel(ChatModelPort):
             # never leak a non-str into the ``AsyncIterator[str]``.
             try:
                 fallback = await self._generate_primary(
-                    prompt, image_urls=image_urls, model=model,
+                    prompt,
+                    image_urls=image_urls,
+                    model=model,
+                    system_prompt=system_prompt,
                 )
             except OpenAICompatibleResponseShapeError:
                 return
@@ -1652,7 +1687,11 @@ class OpenAICompatibleChatModel(ChatModelPort):
                 yield fallback
             return
         payload = self._build_payload(
-            prompt, stream=True, image_urls=image_urls, model=model,
+            prompt,
+            stream=True,
+            image_urls=image_urls,
+            model=model,
+            system_prompt=system_prompt,
         )
         async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
             # Same signal-driven adaptation loop as generate(); the
@@ -1712,6 +1751,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
                         stream=True,
                         image_urls=image_urls,
                         model=model,
+                        system_prompt=system_prompt,
                     )
                     if adapted is None:
                         # 4xx surfaces before the first token — classify
@@ -1739,7 +1779,10 @@ class OpenAICompatibleChatModel(ChatModelPort):
         # upstream ``content: null`` ends the stream with zero chunks.
         try:
             fallback = await self._generate_primary(
-                prompt, image_urls=image_urls, model=model,
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
             )
         except OpenAICompatibleResponseShapeError:
             return
@@ -1798,6 +1841,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         image_urls: Sequence[str],
         model: str | None,
         max_tokens_override: int | None = None,
+        system_prompt: str | None = None,
     ) -> dict | None:
         """Turn a server-prescribed rejection into a rebuilt payload.
 
@@ -1831,6 +1875,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
                 image_urls=image_urls,
                 model=None,
                 max_tokens_override=max_tokens_override,
+                system_prompt=system_prompt,
             )
         elif (
             not self._uses_responses_api
@@ -1849,6 +1894,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
                 image_urls=image_urls,
                 model=model,
                 max_tokens_override=max_tokens_override,
+                system_prompt=system_prompt,
             )
         elif (
             not self._uses_responses_api
@@ -1865,6 +1911,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
                 image_urls=image_urls,
                 model=model,
                 max_tokens_override=max_tokens_override,
+                system_prompt=system_prompt,
             )
         else:
             rejected = _named_unrecognized_params(
@@ -1882,6 +1929,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
                     image_urls=image_urls,
                     model=model,
                     max_tokens_override=max_tokens_override,
+                    system_prompt=system_prompt,
                 )
         if adapted is None:
             return None

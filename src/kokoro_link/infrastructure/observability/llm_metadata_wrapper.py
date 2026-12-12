@@ -30,7 +30,11 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
-from kokoro_link.contracts.llm import ChatModelPort
+from kokoro_link.contracts.llm import (
+    ChatModelPort,
+    accepts_system_prompt,
+    combine_system_and_user_prompt,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -63,6 +67,7 @@ class _StreamCapture:
     _prompt: str
     _image_urls: tuple[str, ...]
     _model: str | None
+    _system_prompt: str | None = None
     _accumulated: list[str] = field(default_factory=list)
     metadata: LLMCallMetadata | None = None
 
@@ -70,11 +75,25 @@ class _StreamCapture:
         start = time.monotonic()
         error: str | None = None
         try:
-            async for chunk in self._wrapper._inner.generate_stream(
-                self._prompt,
-                image_urls=self._image_urls,
-                model=self._model,
+            if (
+                self._system_prompt
+                and accepts_system_prompt(self._wrapper._inner.generate_stream)
             ):
+                stream = self._wrapper._inner.generate_stream(
+                    self._prompt,
+                    image_urls=self._image_urls,
+                    model=self._model,
+                    system_prompt=self._system_prompt,
+                )
+            else:
+                stream = self._wrapper._inner.generate_stream(
+                    combine_system_and_user_prompt(
+                        self._prompt, self._system_prompt,
+                    ),
+                    image_urls=self._image_urls,
+                    model=self._model,
+                )
+            async for chunk in stream:
                 self._accumulated.append(chunk)
                 yield chunk
         except Exception as exc:  # noqa: BLE001 — record + re-raise
@@ -121,9 +140,19 @@ class MetadataCapturingChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> str:
+        if system_prompt and accepts_system_prompt(self._inner.generate):
+            return await self._inner.generate(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+            )
         return await self._inner.generate(
-            prompt, image_urls=image_urls, model=model,
+            combine_system_and_user_prompt(prompt, system_prompt),
+            image_urls=image_urls,
+            model=model,
         )
 
     async def generate_stream(
@@ -132,10 +161,22 @@ class MetadataCapturingChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> AsyncIterator[str]:
-        async for chunk in self._inner.generate_stream(
-            prompt, image_urls=image_urls, model=model,
-        ):
+        if system_prompt and accepts_system_prompt(self._inner.generate_stream):
+            stream = self._inner.generate_stream(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+            )
+        else:
+            stream = self._inner.generate_stream(
+                combine_system_and_user_prompt(prompt, system_prompt),
+                image_urls=image_urls,
+                model=model,
+            )
+        async for chunk in stream:
             yield chunk
 
     async def list_models(self) -> list[str]:
@@ -147,23 +188,35 @@ class MetadataCapturingChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> CapturedGeneration:
         start = time.monotonic()
         error: str | None = None
         text = ""
         try:
-            text = await self._inner.generate(
-                prompt, image_urls=image_urls, model=model,
-            )
+            if system_prompt and accepts_system_prompt(self._inner.generate):
+                text = await self._inner.generate(
+                    prompt,
+                    image_urls=image_urls,
+                    model=model,
+                    system_prompt=system_prompt,
+                )
+            else:
+                text = await self._inner.generate(
+                    combine_system_and_user_prompt(prompt, system_prompt),
+                    image_urls=image_urls,
+                    model=model,
+                )
         except Exception as exc:  # noqa: BLE001
             error = repr(exc)
             raise
         finally:
             elapsed_ms = int((time.monotonic() - start) * 1000)
+            combined = combine_system_and_user_prompt(prompt, system_prompt)
             metadata = LLMCallMetadata(
                 model_id=_resolve_model_id(self._inner, model),
                 latency_ms=elapsed_ms,
-                prompt_tokens=_estimate_tokens(prompt),
+                prompt_tokens=_estimate_tokens(combined),
                 completion_tokens=_estimate_tokens(text) if text else None,
                 error=error,
             )
@@ -176,21 +229,24 @@ class MetadataCapturingChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> AsyncIterator[_StreamCapture]:
         capture = _StreamCapture(
             _wrapper=self,
             _prompt=prompt,
             _image_urls=tuple(image_urls),
             _model=model,
+            _system_prompt=system_prompt,
         )
         try:
             yield capture
         finally:
             if capture.metadata is not None and capture.metadata.completion_tokens is None:
+                combined = combine_system_and_user_prompt(prompt, system_prompt)
                 capture.metadata = LLMCallMetadata(
                     model_id=capture.metadata.model_id,
                     latency_ms=capture.metadata.latency_ms,
-                    prompt_tokens=_estimate_tokens(prompt),
+                    prompt_tokens=_estimate_tokens(combined),
                     completion_tokens=_estimate_tokens(capture.accumulated_text())
                     if capture.accumulated_text()
                     else None,

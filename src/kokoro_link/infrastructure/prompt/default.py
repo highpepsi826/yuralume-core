@@ -17,6 +17,7 @@ all live in ``infrastructure.prompt.sections`` — see ``sections/order.py``
 for the section table and ``sections/registry.py`` for the resolvers.
 """
 
+from contextlib import nullcontext
 from dataclasses import fields, is_dataclass
 from datetime import date as date_type, datetime, timezone, tzinfo
 from typing import Mapping
@@ -24,6 +25,7 @@ from typing import Mapping
 from kokoro_link.application.services.nsfw_mode import CONTENT_MODE_NORMAL
 from kokoro_link.contracts.prompt import (
     PromptContextBuilderPort,
+    PromptParts,
     PromptToolDescriptor,
     ToolOutcomeMessage,
 )
@@ -68,7 +70,10 @@ from kokoro_link.infrastructure.prompt.sections.context import (
     ToolsContext,
     VisionContext,
 )
-from kokoro_link.infrastructure.prompt.sections.registry import assemble
+from kokoro_link.infrastructure.prompt.sections.registry import (
+    assemble,
+    assemble_parts,
+)
 from kokoro_link.infrastructure.prompt.sections.schedule import (
     _operator_timezone,
 )
@@ -206,13 +211,133 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         ongoing_interaction: "OngoingInteraction | None" = None,
         due_promises: "tuple[DuePromise, ...]" = (),
     ) -> str:
-        """Render the chat prompt.
+        """Render the chat prompt as one combined string."""
+        return self.build_parts(
+            character=character,
+            conversation=conversation,
+            recent_messages=recent_messages,
+            memories=memories,
+            pending_state=pending_state,
+            latest_user_message=latest_user_message,
+            active_goals=active_goals,
+            current_activity=current_activity,
+            upcoming_activities=upcoming_activities,
+            just_finished_activity=just_finished_activity,
+            completed_today_activities=completed_today_activities,
+            pending_invite_activities=pending_invite_activities,
+            now=now,
+            idle_minutes=idle_minutes,
+            available_tools=available_tools,
+            tool_outcomes=tool_outcomes,
+            forced_tool_name=forced_tool_name,
+            character_tool_names=character_tool_names,
+            story_events=story_events,
+            story_arc=story_arc,
+            upcoming_arc_beats=upcoming_arc_beats,
+            story_scene=story_scene,
+            today_local=today_local,
+            older_dialogue_summary=older_dialogue_summary,
+            vision_markers=vision_markers,
+            image_recognition_context=image_recognition_context,
+            recent_proactive_messages=recent_proactive_messages,
+            recent_feed_posts=recent_feed_posts,
+            self_repetition_hint=self_repetition_hint,
+            phrase_habit_lines=phrase_habit_lines,
+            presence_frame=presence_frame,
+            operator=operator,
+            operator_persona_lines=operator_persona_lines,
+            player_persona_note=player_persona_note,
+            template_overrides=template_overrides,
+            peer_roster_lines=peer_roster_lines,
+            initial_relationship_lines=initial_relationship_lines,
+            persona_curiosity_plan=persona_curiosity_plan,
+            calendar_context=calendar_context,
+            weather_context=weather_context,
+            world_event_context=world_event_context,
+            world_event_recall=world_event_recall,
+            upcoming_day_schedules=upcoming_day_schedules,
+            emotion_events=emotion_events,
+            self_reflections=self_reflections,
+            address_preference=address_preference,
+            experiment_overlay=experiment_overlay,
+            content_tolerance=content_tolerance,
+            content_mode=content_mode,
+            material_digest=material_digest,
+            turn_register_profile=turn_register_profile,
+            reply_diversity_evidence=reply_diversity_evidence,
+            retry_directive=retry_directive,
+            resolved_player_address=resolved_player_address,
+            resolved_character_address=resolved_character_address,
+            address_change_lines=address_change_lines,
+            stage_nudge=stage_nudge,
+            ongoing_interaction=ongoing_interaction,
+            due_promises=due_promises,
+        ).combined
 
-        Two steps and nothing else: snapshot the turn into a frozen
-        :class:`PromptSectionContext`, then let the section registry
-        render and concatenate it. Every block's content, order and
-        mutual exclusion lives in ``infrastructure.prompt.sections``.
-        """
+    def build_parts(
+        self,
+        *,
+        character: Character,
+        conversation: Conversation,
+        recent_messages: list[Message],
+        memories: list[MemoryItem],
+        pending_state: CharacterState,
+        latest_user_message: str,
+        active_goals: list[CharacterGoal] | None = None,
+        current_activity: ScheduleActivity | None = None,
+        upcoming_activities: list[ScheduleActivity] | None = None,
+        just_finished_activity: ScheduleActivity | None = None,
+        completed_today_activities: list[ScheduleActivity] | None = None,
+        pending_invite_activities: list[ScheduleActivity] | None = None,
+        now: datetime | None = None,
+        idle_minutes: float | None = None,
+        available_tools: list[PromptToolDescriptor] | None = None,
+        tool_outcomes: list[ToolOutcomeMessage] | None = None,
+        forced_tool_name: str | None = None,
+        character_tool_names: "tuple[str, ...] | None" = None,
+        story_events: list[StoryEvent] | None = None,
+        story_arc: "StoryArc | None" = None,
+        upcoming_arc_beats: "list[StoryArcBeat] | None" = None,
+        story_scene: "StorySceneSession | None" = None,
+        today_local: "date_type | None" = None,
+        older_dialogue_summary: str | None = None,
+        vision_markers: "Mapping[int, list[int]] | None" = None,
+        image_recognition_context: str = "",
+        recent_proactive_messages: "tuple[ProactiveAttempt, ...] | None" = None,
+        recent_feed_posts: "tuple[FeedPost, ...] | None" = None,
+        self_repetition_hint: str | None = None,
+        phrase_habit_lines: list[str] | None = None,
+        presence_frame: "PresenceFrame | None" = None,
+        operator: "OperatorProfile | None" = None,
+        operator_persona_lines: "list[str] | None" = None,
+        player_persona_note: str | None = None,
+        template_overrides: Mapping[str, str] | None = None,
+        peer_roster_lines: "list[str] | None" = None,
+        initial_relationship_lines: "list[str] | None" = None,
+        persona_curiosity_plan: PersonaCuriosityPlan | None = None,
+        calendar_context: str = "",
+        weather_context: str = "",
+        world_event_context: "tuple[str, ...] | None" = None,
+        world_event_recall: "tuple[str, ...] | None" = None,
+        upcoming_day_schedules: "list[DailySchedule] | None" = None,
+        emotion_events: "list | None" = None,
+        self_reflections: "list | None" = None,
+        address_preference=None,  # noqa: ANN001 - optional, type checked at use
+        experiment_overlay: "dict[str, str] | None" = None,
+        content_tolerance: str = CONTENT_TOLERANCE_FRONTIER,
+        content_mode: str = CONTENT_MODE_NORMAL,
+        material_digest: PromptMaterialDigest | None = None,
+        turn_register_profile: RegisterProfile | None = None,
+        reply_diversity_evidence: ReplyDiversityEvidence | None = None,
+        retry_directive: str | None = None,
+        resolved_player_address: "ResolvedAddress | None" = None,
+        resolved_character_address: "ResolvedAddress | None" = None,
+        address_change_lines: "list[str] | None" = None,
+        stage_nudge: bool = False,
+        ongoing_interaction: "OngoingInteraction | None" = None,
+        due_promises: "tuple[DuePromise, ...]" = (),
+    ) -> PromptParts:
+        """Render the chat prompt split into ``(stable_prefix, volatile_turn)``."""
         context = self._build_context(
                 character=character,
                 conversation=conversation,
@@ -273,14 +398,19 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
                 ongoing_interaction=ongoing_interaction,
                 due_promises=due_promises,
         )
-        with request_template_overrides(template_overrides or {}):
+        override_ctx = (
+            request_template_overrides(template_overrides)
+            if template_overrides is not None
+            else nullcontext()
+        )
+        with override_ctx:
             self.last_prompt_pack_hash = get_default_loader().prompt_pack_hash(
                 prompt_pack_hash_snapshot(
                     self._humanization_settings,
                     self._prompt_quality_settings,
                 ),
             )
-            return assemble(context)
+            return assemble_parts(context)
 
     def _build_context(
         self,

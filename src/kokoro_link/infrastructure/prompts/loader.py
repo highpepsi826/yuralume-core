@@ -69,6 +69,11 @@ def _effective_template_overrides() -> dict[str, str]:
     return {**_ADMIN_TEMPLATE_OVERRIDES, **_REQUEST_TEMPLATE_OVERRIDES.get()}
 
 
+def is_template_overridden(name: str) -> bool:
+    """Return True when an admin or per-request override is active for ``name``."""
+    return bool(_effective_template_overrides().get(name))
+
+
 class PromptTemplateNotFoundError(LookupError):
     """Raised when a prompt template name does not resolve to a file."""
 
@@ -422,6 +427,7 @@ __all__ = [
     "PromptTemplateNotFoundError",
     "PromptVariableMissingError",
     "get_default_loader",
+    "is_template_overridden",
     "request_template_overrides",
     "reset_default_loader_for_tests",
 ]

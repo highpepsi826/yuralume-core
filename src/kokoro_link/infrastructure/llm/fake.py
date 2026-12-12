@@ -18,7 +18,9 @@ class FakeChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> str:
+        del system_prompt
         # A silent 示意 renders no latest-user-message line at all, and
         # ``split`` would then hand back the whole prompt — echoing the
         # system context as if the character had said it. No marker means
@@ -42,8 +44,11 @@ class FakeChatModel(ChatModelPort):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> AsyncIterator[str]:
-        full_text = await self.generate(prompt, image_urls=image_urls)
+        full_text = await self.generate(
+            prompt, image_urls=image_urls, model=model, system_prompt=system_prompt,
+        )
         for char in full_text:
             yield char
             await asyncio.sleep(0.02)

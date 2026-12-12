@@ -33,6 +33,8 @@ moving anything.
 from types import MappingProxyType
 from typing import Final, Mapping
 
+PREFIX_BOUNDARY_SECTION: Final[str] = "presence_frame"
+
 SECTION_ORDER: Final[tuple[str, ...]] = (
     # == the cacheable prefix ========================================
     # -- who is talking to whom (per-operator; rewritten by a rename
@@ -55,37 +57,23 @@ SECTION_ORDER: Final[tuple[str, ...]] = (
     "body_state",
     "register",
     "phrase_habit",
-    "birthday",
-    #    ``knowledge_boundary`` is 「right after the birthday block」 by
-    #    its own docstring — persona + age + scope read as one unit.
+    #    ``knowledge_boundary`` is 「right after the birthday block」 -> actually
+    #    grouped here with the pure-static rulebook ahead of semi-stable tail.
     "knowledge_boundary",
-    #    ``residue`` keeps its prime position (its 24h window exists so
-    #    a stale aftermath *stops* crowding the start of the prompt);
-    #    it changes only when an aftermath lands or ages out.
-    "residue",
-    # -- the tool rail (per-capability-set) --------------------------
-    #    Hoisted out of the material zone: it is the single largest
-    #    block that is *usually* turn-invariant, so leaving it
-    #    downstream of the logistics zone meant re-sending it every
-    #    turn on the common path. Not an absolute invariant, though: a
-    #    forced-tool turn threads ``ctx.tools.forced_tool_name`` into
-    #    ``render_tools_block`` (see ``sections/tools.py``), which
-    #    appends a per-turn 「這回合必須呼叫」 directive here — that
-    #    turn's tools block differs from the previous one, so its
-    #    upstream cache prefix breaks at this block same as any other
-    #    turn-derived section. Known and accepted: forced-tool turns are
-    #    infrequent, and paying for a cache miss there is cheaper than
-    #    moving the whole tool rail downstream for the common case it
-    #    exists to serve.
-    #    ``tool_outcomes`` stays behind in the material zone and says
-    #    「上面的工具」 — still true, just further up.
-    "tools",
-    #    ``health_care`` (TR3) is constant (nothing about it varies per turn
-    #    or per character), so it belongs here at the tail of the cacheable
-    #    prefix rather than below the fold. The duplicate chat-only
-    #    ``honesty_discipline`` slot (which echoed ``shared/role_boundary.txt``)
-    #    was removed in I-37 Phase A.
+    #    ``health_care`` (TR3), ``emotional_overload_rules`` (static rules
+    #    split out of per-turn overload trigger), and ``core_principles``
+    #    (immutable guardrails hoisted out of ``instructions_footer`` when not
+    #    overridden) are constant across turns, so they sit ahead of birthday
+    #    and tools to maximize cache-prefix durability.
     "health_care",
+    "emotional_overload_rules",
+    "core_principles",
+    # -- semi-stable tail of the cacheable prefix -------------------
+    #    ``birthday`` flips at most once per day within 7 days of birthday;
+    #    ``tools`` sits last in the prefix so tool-hop completion or forced
+    #    tools never invalidate the static rulebook above it.
+    "birthday",
+    "tools",
     # == everything below is re-derived on most turns ================
     # -- this turn's frame and register ------------------------------
     #    ``presence_frame`` flips with the surface and with whether the
@@ -104,7 +92,7 @@ SECTION_ORDER: Final[tuple[str, ...]] = (
     # -- current inner state ----------------------------------------
     "character_state",
     "state_behavior",
-    "emotional_overload",
+    "emotional_overload_trigger",
     "direction",
     # -- the scripted scene, above logistics on purpose -------------
     "story_scene",
@@ -128,6 +116,7 @@ SECTION_ORDER: Final[tuple[str, ...]] = (
     #    them; ``recent_feed``, the fifth, sits in the conversation
     #    zone where the rest of the recall rails live.
     "material_digest",
+    "residue",
     "emotion_events",
     "self_reflection",
     "tool_outcomes",

@@ -68,7 +68,7 @@ def test_the_trigger_is_scoped_away_from_throwaway_small_talk() -> None:
 # --- placement ----------------------------------------------------------
 
 
-def test_the_section_sits_right_after_tools_in_the_cacheable_prefix() -> None:
+def test_the_section_sits_ahead_of_tools_in_the_cacheable_prefix() -> None:
     order = list(SECTION_ORDER)
-    assert order[order.index("tools") + 1] == "health_care"
-    assert order.index("health_care") < order.index("presence_frame")
+    assert order[order.index("knowledge_boundary") + 1] == "health_care"
+    assert order.index("health_care") < order.index("tools") < order.index("presence_frame")

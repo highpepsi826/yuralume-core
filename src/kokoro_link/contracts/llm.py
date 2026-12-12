@@ -1,6 +1,31 @@
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
+import inspect
 from typing import Protocol
+
+
+def combine_system_and_user_prompt(
+    prompt: str,
+    system_prompt: str | None,
+) -> str:
+    """Fold ``system_prompt`` ahead of ``prompt`` for traces and legacy stubs."""
+    if system_prompt and system_prompt.strip():
+        return f"{system_prompt}\n\n{prompt}" if prompt else system_prompt
+    return prompt
+
+
+def accepts_system_prompt(fn: object) -> bool:
+    """Return True when ``fn`` accepts ``system_prompt`` as a keyword arg."""
+    try:
+        sig = inspect.signature(fn)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    if "system_prompt" in sig.parameters:
+        return True
+    return any(
+        param.kind is inspect.Parameter.VAR_KEYWORD
+        for param in sig.parameters.values()
+    )
 
 
 class ImageInputRejectedError(Exception):
@@ -78,6 +103,7 @@ class ChatModelPort(Protocol):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> str:
         """Generate a chat reply.
 
@@ -90,7 +116,10 @@ class ChatModelPort(Protocol):
         ``model`` optionally overrides the provider's default model
         for this one call. ``None`` uses whatever the adapter was
         constructed with. Adapters that don't support per-call
-        overrides may ignore it."""
+        overrides may ignore it.
+
+        ``system_prompt`` optionally passes the cacheable prompt prefix
+        separately from the per-turn user message."""
 
     async def generate_stream(
         self,
@@ -98,6 +127,7 @@ class ChatModelPort(Protocol):
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> AsyncIterator[str]:
         """Generate a chat reply as a stream of text chunks."""
         ...

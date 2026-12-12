@@ -261,6 +261,8 @@ from kokoro_link.contracts.llm import (
     ChatModelPort,
     ChatModelRegistryPort,
     ImageInputRejectedError,
+    accepts_system_prompt,
+    combine_system_and_user_prompt,
 )
 from kokoro_link.contracts.nsfw_safe_summary import NsfwSafeSummaryPort
 from kokoro_link.contracts.clock import ClockPort, ensure_utc
@@ -316,6 +318,7 @@ from kokoro_link.contracts.self_repetition import SelfRepetitionExtractorPort
 from kokoro_link.contracts.prompt import (
     DuePromise,
     PromptContextBuilderPort,
+    PromptParts,
     PromptToolDescriptor,
     ToolOutcomeMessage,
 )
@@ -774,6 +777,14 @@ def _log_image_rejection_degrade(
     )
 
 
+def _build_chat_prompt_parts(builder: object, **kwargs: object) -> PromptParts:
+    """Use ``build_parts`` when supported, falling back to single-string stubs."""
+    build_parts = getattr(builder, "build_parts", None)
+    if callable(build_parts):
+        return build_parts(**kwargs)
+    return PromptParts(stable_prefix="", volatile_turn=builder.build(**kwargs))
+
+
 @observed("chat.generation")
 async def _generate_capturing(
     model,
@@ -781,6 +792,7 @@ async def _generate_capturing(
     *,
     image_urls: tuple[str, ...] = (),
     model_id: str | None = None,
+    system_prompt: str | None = None,
 ) -> tuple[str, ChatGenerationTrace]:
     """Call a chat model and return replay-ready metadata.
 
@@ -797,25 +809,54 @@ async def _generate_capturing(
         if hasattr(model, "generate_capturing")
         else MetadataCapturingChatModel(model)
     )
-    sent_prompt = prompt
+    use_system = bool(
+        system_prompt and accepts_system_prompt(wrapper.generate_capturing)
+    )
+    base_prompt = (
+        prompt
+        if use_system
+        else combine_system_and_user_prompt(prompt, system_prompt)
+    )
+    sent_prompt = base_prompt
     try:
-        captured = await wrapper.generate_capturing(
-            prompt,
-            image_urls=image_urls,
-            model=model_id,
-        )
+        if use_system:
+            captured = await wrapper.generate_capturing(
+                base_prompt,
+                image_urls=image_urls,
+                model=model_id,
+                system_prompt=system_prompt,
+            )
+        else:
+            captured = await wrapper.generate_capturing(
+                base_prompt,
+                image_urls=image_urls,
+                model=model_id,
+            )
     except ImageInputRejectedError as exc:
         if not image_urls:
             raise
         _log_image_rejection_degrade(model, model_id=model_id, error=exc)
-        sent_prompt = prompt + _image_drop_placeholder(len(image_urls))
-        captured = await wrapper.generate_capturing(
-            sent_prompt,
-            image_urls=(),
-            model=model_id,
-        )
+        sent_prompt = base_prompt + _image_drop_placeholder(len(image_urls))
+        if use_system:
+            captured = await wrapper.generate_capturing(
+                sent_prompt,
+                image_urls=(),
+                model=model_id,
+                system_prompt=system_prompt,
+            )
+        else:
+            captured = await wrapper.generate_capturing(
+                sent_prompt,
+                image_urls=(),
+                model=model_id,
+            )
+    trace_prompt = (
+        combine_system_and_user_prompt(sent_prompt, system_prompt)
+        if use_system
+        else sent_prompt
+    )
     return captured.text, _trace_from_metadata(
-        prompt=sent_prompt,
+        prompt=trace_prompt,
         metadata=captured.metadata,
         fallback_model_id=model_id,
     )
@@ -827,6 +868,7 @@ async def _stream_capturing(
     *,
     image_urls: tuple[str, ...] = (),
     model_id: str | None = None,
+    system_prompt: str | None = None,
 ) -> tuple[AsyncIterator[str], object, str]:
     """Token-streaming counterpart to ``_generate_capturing``.
 
@@ -839,8 +881,8 @@ async def _stream_capturing(
     retry's, when a degrade happened), preserving the metadata contract.
 
     Returns ``(stream, capture, sent_prompt)``. ``sent_prompt`` is the
-    prompt that was ACTUALLY sent upstream — the original, or original +
-    drop placeholder after a degrade retry — so trace construction
+    full combined prompt that was ACTUALLY sent upstream — the original, or
+    original + drop placeholder after a degrade retry — so trace construction
     records what the model really saw, not the pre-degrade prompt.
     """
     wrapper = (
@@ -848,18 +890,35 @@ async def _stream_capturing(
         if hasattr(model, "generate_stream_capturing")
         else MetadataCapturingChatModel(model)
     )
+    use_system = bool(
+        system_prompt
+        and accepts_system_prompt(wrapper.generate_stream_capturing)
+    )
+    base_prompt = (
+        prompt
+        if use_system
+        else combine_system_and_user_prompt(prompt, system_prompt)
+    )
 
     async def _open(call_prompt: str, call_image_urls: tuple[str, ...]):
-        ctx = wrapper.generate_stream_capturing(
-            call_prompt,
-            image_urls=call_image_urls,
-            model=model_id,
-        )
+        if use_system:
+            ctx = wrapper.generate_stream_capturing(
+                call_prompt,
+                image_urls=call_image_urls,
+                model=model_id,
+                system_prompt=system_prompt,
+            )
+        else:
+            ctx = wrapper.generate_stream_capturing(
+                call_prompt,
+                image_urls=call_image_urls,
+                model=model_id,
+            )
         capture = await ctx.__aenter__()
         return ctx, capture, capture.chunks()
 
-    ctx, capture, chunk_iter = await _open(prompt, image_urls)
-    sent_prompt = prompt
+    ctx, capture, chunk_iter = await _open(base_prompt, image_urls)
+    sent_prompt = base_prompt
     have_first = False
     first_chunk = ""
     try:
@@ -872,7 +931,7 @@ async def _stream_capturing(
         if not image_urls:
             raise
         _log_image_rejection_degrade(model, model_id=model_id, error=exc)
-        retry_prompt = prompt + _image_drop_placeholder(len(image_urls))
+        retry_prompt = base_prompt + _image_drop_placeholder(len(image_urls))
         ctx, capture, chunk_iter = await _open(retry_prompt, ())
         sent_prompt = retry_prompt
         try:
@@ -906,10 +965,15 @@ async def _stream_capturing(
         else:
             await active_ctx.__aexit__(None, None, None)
 
+    trace_prompt = (
+        combine_system_and_user_prompt(sent_prompt, system_prompt)
+        if use_system
+        else sent_prompt
+    )
     return (
         _chunks(ctx, chunk_iter, buffered=first_chunk, has_buffered=have_first),
         capture,
-        sent_prompt,
+        trace_prompt,
     )
 
 
@@ -3253,8 +3317,9 @@ class ChatService:
         )
         async def build_stream_prompt(
             retry_directive: str | None = None,
-        ) -> tuple[str, str, tuple[str, ...]]:
-            prompt_context = self._prompt_context_builder.build(
+        ) -> tuple[str, str | None, str, tuple[str, ...]]:
+            prompt_parts = _build_chat_prompt_parts(
+                self._prompt_context_builder,
                 character=character,
                 conversation=conversation,
                 recent_messages=prompt_messages_for_model,
@@ -3320,20 +3385,21 @@ class ChatService:
             prompt_pack_hash = _last_prompt_pack_hash(self._prompt_context_builder)
             prompt_context, image_urls = await _prepare_vision_prompt(
                 model=model,
-                prompt=prompt_context,
+                prompt=prompt_parts.volatile_turn,
                 attachment_urls=vision_urls,
                 public_base_url=self._public_base_url,
                 uploads_dir=self._uploads_dir,
                 object_storage=self._object_storage,
                 image_context=image_recognition_context,
             )
-            return prompt_context, prompt_pack_hash, image_urls
+            system_prompt = prompt_parts.stable_prefix or None
+            return prompt_context, system_prompt, prompt_pack_hash, image_urls
 
         async def generate_buffered_stream_once(
             retry_directive: str | None = None,
         ) -> tuple[str, ChatGenerationTrace]:
-            prompt_context, prompt_pack_hash, image_urls = await build_stream_prompt(
-                retry_directive,
+            prompt_context, system_prompt, prompt_pack_hash, image_urls = (
+                await build_stream_prompt(retry_directive)
             )
             try:
                 buffered_text, trace = await _generate_capturing(
@@ -3341,10 +3407,13 @@ class ChatService:
                     prompt_context,
                     image_urls=image_urls,
                     model_id=model_id,
+                    system_prompt=system_prompt,
                 )
             except Exception as exc:
                 failed_trace = _failed_generation_trace(
-                    prompt=prompt_context,
+                    prompt=combine_system_and_user_prompt(
+                        prompt_context, system_prompt,
+                    ),
                     prompt_pack_hash=prompt_pack_hash,
                     model_id=(
                         model_id
@@ -3443,7 +3512,9 @@ class ChatService:
             )
             return token_stream, finalizer
 
-        prompt_context, prompt_pack_hash, image_urls = await build_stream_prompt()
+        prompt_context, system_prompt, prompt_pack_hash, image_urls = (
+            await build_stream_prompt()
+        )
         # ``sent_prompt`` may differ from ``prompt_context`` when the
         # upstream rejected the image parts and the stream degraded to a
         # no-image retry — the trace must record what was actually sent.
@@ -3452,6 +3523,7 @@ class ChatService:
             prompt_context,
             image_urls=image_urls,
             model_id=model_id,
+            system_prompt=system_prompt,
         )
 
         finalizer = StreamFinalizer(
@@ -4839,7 +4911,8 @@ class ChatService:
             async def generate_no_tool_once(
                 retry_directive: str | None = None,
             ) -> tuple[str, ChatGenerationTrace]:
-                prompt = self._prompt_context_builder.build(
+                prompt_parts = _build_chat_prompt_parts(
+                    self._prompt_context_builder,
                     character=character,
                     conversation=conversation,
                     recent_messages=recent_messages,
@@ -4900,23 +4973,27 @@ class ChatService:
                 prompt_pack_hash = _last_prompt_pack_hash(self._prompt_context_builder)
                 prompt, image_urls = await _prepare_vision_prompt(
                     model=model,
-                    prompt=prompt,
+                    prompt=prompt_parts.volatile_turn,
                     attachment_urls=vision_urls,
                     public_base_url=self._public_base_url,
                     uploads_dir=self._uploads_dir,
                     object_storage=self._object_storage,
                     image_context=image_recognition_context,
                 )
+                system_prompt = prompt_parts.stable_prefix or None
                 try:
                     generated_text, trace = await _generate_capturing(
                         model,
                         prompt,
                         image_urls=image_urls,
                         model_id=model_id,
+                        system_prompt=system_prompt,
                     )
                 except Exception as exc:
                     failed_trace = _failed_generation_trace(
-                        prompt=prompt,
+                        prompt=combine_system_and_user_prompt(
+                            prompt, system_prompt,
+                        ),
                         prompt_pack_hash=prompt_pack_hash,
                         model_id=(
                             model_id
@@ -5107,7 +5184,8 @@ class ChatService:
             forced_directive = (
                 _FORCED_IMAGE_TOOL_NAME if forced_pending and tools_for_hop else None
             )
-            prompt = self._prompt_context_builder.build(
+            prompt_parts = _build_chat_prompt_parts(
+                self._prompt_context_builder,
                 character=character,
                 conversation=conversation,
                 recent_messages=recent_messages,
@@ -5170,23 +5248,27 @@ class ChatService:
             prompt_pack_hash = _last_prompt_pack_hash(self._prompt_context_builder)
             prompt_for_model, image_urls = await _prepare_vision_prompt(
                 model=model,
-                prompt=prompt,
+                prompt=prompt_parts.volatile_turn,
                 attachment_urls=vision_urls,
                 public_base_url=self._public_base_url,
                 uploads_dir=self._uploads_dir,
                 object_storage=self._object_storage,
                 image_context=image_recognition_context,
             )
+            system_prompt = prompt_parts.stable_prefix or None
             try:
                 text, trace = await _generate_capturing(
                     model,
                     prompt_for_model,
                     image_urls=image_urls,
                     model_id=model_id,
+                    system_prompt=system_prompt,
                 )
             except Exception as exc:
                 failed_trace = _failed_generation_trace(
-                    prompt=prompt_for_model,
+                    prompt=combine_system_and_user_prompt(
+                        prompt_for_model, system_prompt,
+                    ),
                     prompt_pack_hash=prompt_pack_hash,
                     model_id=(
                         model_id
@@ -5452,7 +5534,8 @@ class ChatService:
         async def generate_tool_retry_once(
             retry_directive: str,
         ) -> tuple[str, ChatGenerationTrace]:
-            prompt = self._prompt_context_builder.build(
+            prompt_parts = _build_chat_prompt_parts(
+                self._prompt_context_builder,
                 character=character,
                 conversation=conversation,
                 recent_messages=recent_messages,
@@ -5516,23 +5599,27 @@ class ChatService:
             prompt_pack_hash = _last_prompt_pack_hash(self._prompt_context_builder)
             prompt_for_model, image_urls = await _prepare_vision_prompt(
                 model=model,
-                prompt=prompt,
+                prompt=prompt_parts.volatile_turn,
                 attachment_urls=vision_urls,
                 public_base_url=self._public_base_url,
                 uploads_dir=self._uploads_dir,
                 object_storage=self._object_storage,
                 image_context=image_recognition_context,
             )
+            system_prompt = prompt_parts.stable_prefix or None
             try:
                 retry_text, trace = await _generate_capturing(
                     model,
                     prompt_for_model,
                     image_urls=image_urls,
                     model_id=model_id,
+                    system_prompt=system_prompt,
                 )
             except Exception as exc:
                 failed_trace = _failed_generation_trace(
-                    prompt=prompt_for_model,
+                    prompt=combine_system_and_user_prompt(
+                        prompt_for_model, system_prompt,
+                    ),
                     prompt_pack_hash=prompt_pack_hash,
                     model_id=(
                         model_id

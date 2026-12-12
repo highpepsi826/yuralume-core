@@ -62,6 +62,20 @@ class DuePromise:
     intent: str
 
 
+@dataclass(frozen=True, slots=True)
+class PromptParts:
+    """Chat prompt split at the cacheable-prefix boundary (I-37 Phase B)."""
+
+    stable_prefix: str
+    volatile_turn: str
+
+    @property
+    def combined(self) -> str:
+        if self.stable_prefix and self.volatile_turn:
+            return f"{self.stable_prefix}\n{self.volatile_turn}"
+        return self.stable_prefix or self.volatile_turn
+
+
 class PromptContextBuilderPort(Protocol):
     def build(
         self,

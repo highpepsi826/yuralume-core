@@ -29,7 +29,11 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
-from kokoro_link.contracts.llm import ChatModelPort
+from kokoro_link.contracts.llm import (
+    ChatModelPort,
+    accepts_system_prompt,
+    combine_system_and_user_prompt,
+)
 from kokoro_link.infrastructure.localization.chinese_script import (
     normalize_to_traditional_reporting,
     targets_traditional_chinese,
@@ -77,10 +81,21 @@ class ScriptNormalizingChatModel:
         *,
         image_urls: Sequence[str] = (),
         model: str | None = None,
+        system_prompt: str | None = None,
     ) -> str:
-        raw = await self._inner.generate(
-            prompt, image_urls=image_urls, model=model,
-        )
+        if system_prompt and accepts_system_prompt(self._inner.generate):
+            raw = await self._inner.generate(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+            )
+        else:
+            raw = await self._inner.generate(
+                combine_system_and_user_prompt(prompt, system_prompt),
+                image_urls=image_urls,
+                model=model,
+            )
         normalized, corrected = normalize_to_traditional_reporting(raw)
         if corrected:
             # The only place script drift is observable — the reply the

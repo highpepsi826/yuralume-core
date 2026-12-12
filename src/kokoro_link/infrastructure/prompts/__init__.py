@@ -16,6 +16,7 @@ from kokoro_link.infrastructure.prompts.loader import (
     PromptTemplateNotFoundError,
     PromptVariableMissingError,
     get_default_loader,
+    is_template_overridden,
     reset_default_loader_for_tests,
 )
 
@@ -25,5 +26,6 @@ __all__ = [
     "PromptTemplateNotFoundError",
     "PromptVariableMissingError",
     "get_default_loader",
+    "is_template_overridden",
     "reset_default_loader_for_tests",
 ]

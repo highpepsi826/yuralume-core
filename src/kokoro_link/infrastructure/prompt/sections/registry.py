@@ -24,10 +24,14 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from kokoro_link.contracts.prompt import PromptParts
 from kokoro_link.infrastructure.prompt.sections.context import (
     PromptSectionContext,
 )
-from kokoro_link.infrastructure.prompt.sections.order import SECTION_ORDERS
+from kokoro_link.infrastructure.prompt.sections.order import (
+    PREFIX_BOUNDARY_SECTION,
+    SECTION_ORDERS,
+)
 
 SectionRenderer = Callable[[PromptSectionContext], list[str]]
 """A section's whole contract: read the frozen context, return lines."""
@@ -205,13 +209,13 @@ def default_registry() -> PromptSectionRegistry:
     return _DEFAULT_REGISTRY
 
 
-def assemble(
+def assemble_parts(
     ctx: PromptSectionContext,
     *,
     registry: PromptSectionRegistry | None = None,
     resolvers: Sequence[SectionResolver] = DEFAULT_RESOLVERS,
-) -> str:
-    """Render every section, apply the resolvers, join in table order."""
+) -> PromptParts:
+    """Render sections, run resolvers, and split at the cache-prefix boundary."""
     active = registry if registry is not None else default_registry()
     sections = active.ordered()
     rendered: RenderedSections = {
@@ -219,7 +223,27 @@ def assemble(
     }
     for resolver in resolvers:
         resolver(ctx, rendered)
-    lines: list[str] = []
+    boundary_order = SECTION_ORDERS[PREFIX_BOUNDARY_SECTION]
+    prefix_lines: list[str] = []
+    volatile_lines: list[str] = []
     for entry in sections:
-        lines.extend(rendered[entry.name])
-    return "\n".join(lines)
+        if entry.order < boundary_order:
+            prefix_lines.extend(rendered[entry.name])
+        else:
+            volatile_lines.extend(rendered[entry.name])
+    return PromptParts(
+        stable_prefix="\n".join(prefix_lines),
+        volatile_turn="\n".join(volatile_lines),
+    )
+
+
+def assemble(
+    ctx: PromptSectionContext,
+    *,
+    registry: PromptSectionRegistry | None = None,
+    resolvers: Sequence[SectionResolver] = DEFAULT_RESOLVERS,
+) -> str:
+    """Render every section, apply the resolvers, join in table order."""
+    return assemble_parts(
+        ctx, registry=registry, resolvers=resolvers,
+    ).combined

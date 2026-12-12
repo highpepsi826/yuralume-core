@@ -157,7 +157,7 @@ def _humanize_cause(kind: str) -> str:
 
 def _render_emotional_overload_block(
     personality: list[str],
-    state: CharacterState,
+    state: CharacterState | None = None,
 ) -> list[str]:
     """Authorise an "emotional overload" reply register for rare, severe moments.
 
@@ -198,9 +198,12 @@ def _render_emotional_overload_block(
         "（語氣仍低落但句子回到完整），避免連續多輪都在崩潰變成戲劇疲乏。"
         "使用者若在過載後主動安撫或道歉，請自然地往收斂方向走。",
     ]
-    trigger_line = _overload_active_trigger_line(state=state, personality=personality)
-    if trigger_line is not None:
-        lines.append(trigger_line)
+    if state is not None:
+        trigger_line = _overload_active_trigger_line(
+            state=state, personality=personality,
+        )
+        if trigger_line is not None:
+            lines.append(trigger_line)
     return lines
 
 
@@ -553,11 +556,19 @@ def _state_behavior(ctx: PromptSectionContext) -> list[str]:
     )
 
 
-def _emotional_overload(ctx: PromptSectionContext) -> list[str]:
+def _emotional_overload_rules(ctx: PromptSectionContext) -> list[str]:
     return _render_emotional_overload_block(
         personality=ctx.identity.character.personality,
-        state=ctx.state.pending_state,
+        state=None,
     )
+
+
+def _emotional_overload_trigger(ctx: PromptSectionContext) -> list[str]:
+    line = _overload_active_trigger_line(
+        state=ctx.state.pending_state,
+        personality=ctx.identity.character.personality,
+    )
+    return [line] if line is not None else []
 
 
 def _direction(ctx: PromptSectionContext) -> list[str]:
@@ -612,7 +623,8 @@ def _relationship_anchor(ctx: PromptSectionContext) -> list[str]:
 SECTIONS: tuple[PromptSection, ...] = (
     section("character_state", _character_state),
     section("state_behavior", _state_behavior),
-    section("emotional_overload", _emotional_overload),
+    section("emotional_overload_rules", _emotional_overload_rules),
+    section("emotional_overload_trigger", _emotional_overload_trigger),
     section("direction", _direction),
     section("emotion_events", _emotion_events),
     section("self_reflection", _self_reflection),
