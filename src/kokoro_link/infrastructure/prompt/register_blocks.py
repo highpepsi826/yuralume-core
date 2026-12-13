@@ -142,4 +142,7 @@ def render_diversity_evidence_block(
     for item in evidence.phrase_frequency_lines[:4]:
         if item.strip():
             lines.append("- 頻率窗：" + _clip(item.strip(), 180))
+    for item in evidence.cadence_evidence_lines[:3]:
+        if item.strip():
+            lines.append("- 節奏與句構觀測：" + _clip(item.strip(), 180))
     return lines

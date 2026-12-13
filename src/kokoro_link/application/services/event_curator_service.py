@@ -84,7 +84,7 @@ class EventCuratorService:
         window_days: int = 7,
         candidate_pool_size: int = 300,
         per_character_inbox_cap: int = 30,
-        match_threshold: float = 0.30,
+        match_threshold: float = 0.38,
         exclude_threshold: float = 0.55,
         max_new_per_pass: int = 8,
         operator_persona_service: OperatorWorldEventRelevancePort | None = None,

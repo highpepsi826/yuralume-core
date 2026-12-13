@@ -49,7 +49,7 @@ RAIN_BLOCK = "台北目前天氣（事實層）：\n- 現在：大雨，氣溫 2
 SUNNY_BLOCK = "台北目前天氣（事實層）：\n- 現在：晴朗，氣溫 31.0°C"
 
 
-def _character() -> Character:
+def _character(*, world_awareness_enabled: bool = True) -> Character:
     return Character.create(
         name="Airi",
         summary="高中二年級的甜點愛好者",
@@ -60,6 +60,7 @@ def _character() -> Character:
         state=CharacterState(
             emotion="平靜", affection=50, fatigue=20, trust=50, energy=80,
         ),
+        world_awareness_enabled=world_awareness_enabled,
     )
 
 

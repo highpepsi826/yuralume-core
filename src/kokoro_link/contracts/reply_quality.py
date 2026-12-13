@@ -12,6 +12,7 @@ class ReplyDiversityEvidence:
     mean_self_similarity: float | None = None
     self_repetition_hint: str = ""
     phrase_frequency_lines: tuple[str, ...] = ()
+    cadence_evidence_lines: tuple[str, ...] = ()
     language_mix_lines: tuple[str, ...] = ()
     """QG5 — ``script_mix_lines`` over this character's recent outputs.
 
@@ -28,6 +29,10 @@ class ReplyDiversityEvidence:
     @property
     def has_frequency_evidence(self) -> bool:
         return bool(self.self_repetition_hint.strip() or self.phrase_frequency_lines)
+
+    @property
+    def has_cadence_evidence(self) -> bool:
+        return bool(self.cadence_evidence_lines)
 
     @property
     def has_script_mix_evidence(self) -> bool:

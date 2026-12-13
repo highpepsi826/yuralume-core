@@ -548,8 +548,9 @@ def _render_recent_self_lines_block(
     selected = assistant_turns[-_SELF_LINES_BUDGET:]
     lines: list[str] = [
         "你本對話最近自己說過的話（新→舊；**這些是你自己已經講過的**，"
-        "本輪不要再用同樣的措辭、同樣的開場、同樣的提問或同樣的比喻；"
-        "若話題沒有變化，可以換切入點或先聽對方說）：",
+        "本輪不要再用同樣的措辭、同樣的開場、同樣的提問或同樣的比喻，"
+        "也不要套用同樣的句子結構、段數節奏或收尾方式——例如上一輪以問句或微動作收尾，這輪就主動換掉；"
+        "若話題沒有變化，可以換切入點、只短短接一句或先聽對方說）：",
     ]
     # newest first so the first bullet is the line the model most
     # likely to mechanically echo if not warned.

@@ -486,13 +486,11 @@ the LLM during normal back-and-forth (lunch break, meeting, sleep
 after a late-night chat). Going higher misses overnight gaps that
 clearly should colour the morning's first reply. Tunable per
 deployment via constructor."""
-_DEFAULT_SELF_REPETITION_INTERVAL = 5
-"""Default chat turns between self-repetition extractor runs.
+_DEFAULT_SELF_REPETITION_INTERVAL = 3
+"""Default chat turns between cross-channel self-repetition extractor runs.
 
-Smaller than goal-review (every 10) because phrasing habits form
-faster than goal progress; large enough that one cheap LLM call
-amortises over ~5 turns of chat. Operators can override per character
-via constructor."""
+Shorter than before (5 -> 3) so syntax/cadence habits are caught before
+context pollution solidifies across Web and Telegram turns."""
 _SELF_REPETITION_WINDOW = 10
 """How many of the character's most recent assistant turns the
 extractor reads. Larger than the prompt's literal-lines rail (which
@@ -1249,12 +1247,16 @@ class ChatService:
         self._self_repetition_extractor = self_repetition_extractor
         self._self_repetition_interval = max(1, self_repetition_interval)
         self._behavioral_patterns = behavioral_pattern_repository
-        # Per-conversation hint cache: ``conversation_id ->
-        # (turn_index_when_extracted, hint_text)``. Lost on restart and
-        # not shared across backend instances — both acceptable because
-        # the extractor reruns within ``_self_repetition_interval``
-        # turns and the chat path treats a missing hint as "no rail".
-        self._self_repetition_cache: dict[str, tuple[int, str]] = {}
+        # Per-character cross-channel hint cache:
+        # ``character_id -> ((conversation_id, turn_index), hint_text)``.
+        # Lost on restart and not shared across instances — acceptable because
+        # the extractor reruns every ``_self_repetition_interval`` turns across
+        # all channels for the character.
+        self._self_repetition_cache: dict[
+            str, tuple[tuple[str, int], str]
+        ] = {}
+        self._self_repetition_turn_counts: dict[str, int] = {}
+        self._self_repetition_seen_turns: set[tuple[str, int]] = set()
         self._schedule_service = schedule_service
         self._schedule_memorializer = schedule_memorializer
         self._feed_reaction_memorializer = feed_reaction_memorializer
@@ -2340,7 +2342,7 @@ class ChatService:
             payload.character_id,
         )
         self_repetition_hint = self._read_self_repetition_hint(
-            conversation.id,
+            character.id,
         )
 
         user_attachments = tuple(
@@ -2985,7 +2987,7 @@ class ChatService:
             payload.character_id,
         )
         self_repetition_hint = self._read_self_repetition_hint(
-            conversation.id,
+            character.id,
         )
 
         user_attachments = tuple(
@@ -5931,7 +5933,7 @@ class ChatService:
         try:
             seeds = await self._event_seed_dispenser.peek(
                 character_id=character.id,
-                limit=3,
+                limit=2,
             )
         except Exception:
             _LOGGER.exception(
@@ -9056,14 +9058,14 @@ class ChatService:
                 kwargs[name] = value
         return await reviewer.review(**kwargs)
 
-    def _read_self_repetition_hint(self, conversation_id: str) -> str | None:
-        """Return the cached anti-repetition hint for this conversation.
+    def _read_self_repetition_hint(self, character_id: str) -> str | None:
+        """Return the cached anti-repetition hint for this character.
 
-        Returns ``None`` when no extraction has run yet or the cache
-        was cleared (e.g. process restart). The prompt builder treats
-        ``None`` and ``""`` identically — the rail is just skipped.
+        Keyed by ``character_id`` so syntax/cadence habits detected on one
+        channel (e.g. Telegram) guide replies on another (e.g. Web). Returns
+        ``None`` when no extraction has run yet or the cache was cleared.
         """
-        entry = self._self_repetition_cache.get(conversation_id)
+        entry = self._self_repetition_cache.get(character_id)
         if entry is None:
             return None
         _, hint = entry
@@ -9075,23 +9077,22 @@ class ChatService:
         character: Character,
         conversation: Conversation,
     ) -> None:
-        """Fire-and-forget self-repetition extractor every N turns.
-
-        Counts completed user-assistant exchanges and triggers on a
-        cadence (default 5). No-op when the extractor isn't wired or
-        the cadence hasn't hit. Same scheduling shape as
-        ``_maybe_schedule_goal_review`` so behaviour stays predictable
-        across aux LLM paths.
-        """
+        """Fire-and-forget cross-channel self-repetition extractor every N turns."""
         if self._self_repetition_extractor is None:
             return
         turn_count = len(conversation.messages) // 2
-        if turn_count == 0 or turn_count % self._self_repetition_interval != 0:
+        if turn_count == 0:
             return
-        cached = self._self_repetition_cache.get(conversation.id)
-        # Same turn_index already extracted → skip. Guards against the
-        # tool-cycle + finalize path double-firing for the same turn.
-        if cached is not None and cached[0] == turn_count:
+        dedup_key = (conversation.id, turn_count)
+        if dedup_key in self._self_repetition_seen_turns:
+            return
+        self._self_repetition_seen_turns.add(dedup_key)
+        char_turns = self._self_repetition_turn_counts.get(character.id, 0) + 1
+        self._self_repetition_turn_counts[character.id] = char_turns
+        if char_turns % self._self_repetition_interval != 0:
+            return
+        cached = self._self_repetition_cache.get(character.id)
+        if cached is not None and cached[0] == dedup_key:
             return
         coro = self._do_repetition_check(
             character_id=character.id,
@@ -9107,26 +9108,34 @@ class ChatService:
         conversation_id: str,
         turn_index: int,
     ) -> None:
-        """Actual extractor invocation. Loads fresh conversation +
-        character (the in-memory ones passed by the chat path may be
-        stale by the time this background task runs), runs the LLM,
-        and writes the result into the cache for the next turn to
-        consume. Swallow every exception — a flaky extractor must not
-        break the chat path.
-        """
+        """Actual extractor invocation over unified cross-channel history."""
         if self._self_repetition_extractor is None:
             return
         try:
             character = await self._character_repository.get(character_id)
             if character is None:
                 return
-            conversation = await self._conversation_repository.get(
-                conversation_id,
-            )
-            if conversation is None:
-                return
+            recent_unified: list[Message] = []
+            try:
+                recent_unified = await self._conversation_repository.recent_messages_for_character(
+                    character_id, limit=_SELF_REPETITION_WINDOW * 3,
+                )
+            except Exception:
+                _LOGGER.debug(
+                    "self-repetition unified load failed; falling back to conversation",
+                    exc_info=True,
+                )
+            if recent_unified:
+                messages = dedupe_mirrored_messages(recent_unified)
+            else:
+                conversation = await self._conversation_repository.get(
+                    conversation_id,
+                )
+                if conversation is None:
+                    return
+                messages = list(conversation.messages)
             assistant_msgs = [
-                m for m in conversation.messages
+                m for m in messages
                 if m.role is MessageRole.ASSISTANT
                 and m.kind is MessageKind.CHAT
                 and m.content.strip()
@@ -9145,10 +9154,12 @@ class ChatService:
         except Exception:
             _LOGGER.exception("self-repetition check crashed")
             return
-        # Store even an empty hint so we don't keep re-extracting on
-        # every turn within the same window when the LLM has already
-        # said "nothing to flag" — the turn_index gate handles dedup.
-        self._self_repetition_cache[conversation_id] = (turn_index, hint or "")
+        # Store even an empty hint; ``_self_repetition_seen_turns`` and
+        # the interval counter prevent redundant extraction until the next stride.
+        self._self_repetition_cache[character_id] = (
+            (conversation_id, turn_index),
+            hint or "",
+        )
 
     async def _track(
         self,
@@ -9849,6 +9860,8 @@ def _reply_quality_risk_score(
         ):
             scores.append(diversity_evidence.max_self_similarity)
         if diversity_evidence.has_frequency_evidence:
+            scores.append(0.7)
+        if diversity_evidence.has_cadence_evidence:
             scores.append(0.7)
         # D3 — sticky escalation. A character whose last few replies have
         # visibly drifted into mixed script is the one whose *next* reply is

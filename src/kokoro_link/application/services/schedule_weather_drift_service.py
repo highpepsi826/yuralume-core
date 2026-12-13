@@ -140,6 +140,8 @@ class ScheduleWeatherDriftService:
         """
         if self._drift_port is None or self._weather_context_port is None:
             return None
+        if not getattr(character, "world_awareness_enabled", False):
+            return None
         moment = _as_utc(now)
         try:
             return await self._vet(character, moment)

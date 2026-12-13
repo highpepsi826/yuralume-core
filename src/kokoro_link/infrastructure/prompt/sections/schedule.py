@@ -248,7 +248,8 @@ def _render_calendar_block(calendar_context: str) -> list[str]:
         return []
     return [
         "今日真實世界行事曆（事實層；學生／上班族／自由工作者該怎麼過今天，"
-        "由你依角色設定與性格判斷）：",
+        "由你依角色設定與性格判斷；若有臨近假期／連假或剛過完節日，"
+        "可依性格自然流露期待、隨口問起或回味，不需刻意播報日期）：",
         calendar_context.strip(),
     ]
 

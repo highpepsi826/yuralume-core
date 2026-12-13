@@ -256,6 +256,7 @@ def _render_diversity_evidence(evidence: ReplyDiversityEvidence | None) -> str:
         + (_clip(evidence.self_repetition_hint, 360) or "（無）"),
     ]
     lines.extend(_render_evidence_items("frequency", evidence.phrase_frequency_lines))
+    lines.extend(_render_evidence_items("cadence", evidence.cadence_evidence_lines))
     lines.extend(_render_evidence_items("language_mix", evidence.language_mix_lines))
     return "\n".join(lines)
 

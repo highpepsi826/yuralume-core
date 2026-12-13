@@ -642,3 +642,20 @@ warm／neutral 增量；其餘模式行為不變。
 | tests | `tests/unit/test_i35_phase1_coherence.py`、`tests/unit/test_dialogue_checkpoint_settings.py`、`tests/unit/dialogue_checkpoint/test_merge_concurrency.py`、`tests/unit/test_chat_service.py`、`tests/unit/prompt_golden/` |
 
 **相關 reference：** `LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md`
+
+---
+
+### F-26 — 破除重複句構與語感三層防線暨 I-35 Phase 2A（I-42、I-35 Phase 2A）
+
+**類型：** prompt / behavior / quality
+**狀態：** KEEP
+
+在零 DB migration 下實作 `I-42`（破除「換話題但句構與語感重複」）三層防線與 `I-35 Phase 2A`（`E1`／`C2`／`D1`／`D2`／`B3`／`E2`）：（1）於 `src/kokoro_link/data/prompts/chat/instructions_footer_style.txt` 與 `src/kokoro_link/infrastructure/prompt/sections/dialogue.py` 補入去 AI 味／破除對稱排比與固定收尾的指引，同時納入 `E1` 非對稱主動性；（2）升級 `src/kokoro_link/data/prompts/self_repetition/extractor.txt` 稽核句型骨架與節奏慣性，並讓 `src/kokoro_link/application/services/chat_service.py` 改以 `character_id` 快取、每 3 輪跨通道讀取統一近期助理回覆；（3）於 `src/kokoro_link/contracts/reply_quality.py` 與 `src/kokoro_link/infrastructure/diversity/reply_evidence.py` 新增純觀測的 `cadence_evidence_lines`（連續問句收尾、相似開場、均勻句長），串接 `src/kokoro_link/infrastructure/prompt/register_blocks.py`、`src/kokoro_link/infrastructure/prompt/llm_novelty_gate.py`、風險計分與 `src/kokoro_link/data/prompts/novelty_gate/gate.txt` 的 `formulaic` 定義；（4）`src/kokoro_link/infrastructure/prompt/sections/schedule.py` 與 `src/kokoro_link/infrastructure/prompt/weather_freshness.py` 補入節慶前中後語氣（`C2`）與天氣顯著性原則（`D2`）；（5）調緊 `src/kokoro_link/application/services/event_curator_service.py` 預設 `match_threshold` 至 `0.38` 及聊天 `peek(limit=2)`（`D1`）；（6）為 `src/kokoro_link/application/services/schedule_weather_drift_service.py` 補齊 `world_awareness_enabled` 閘門並在 `src/kokoro_link/data/prompts/schedule/weather_drift.txt` 要求改寫戶外活動時保留轉折原因（`B3`）。
+
+| 層 | 檔案 |
+|---|---|
+| contracts / application | `src/kokoro_link/contracts/reply_quality.py`、`src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/application/services/event_curator_service.py`、`src/kokoro_link/application/services/schedule_weather_drift_service.py` |
+| infrastructure / prompts | `src/kokoro_link/infrastructure/diversity/reply_evidence.py`、`src/kokoro_link/infrastructure/prompt/register_blocks.py`、`src/kokoro_link/infrastructure/prompt/llm_novelty_gate.py`、`src/kokoro_link/infrastructure/prompt/sections/dialogue.py`、`src/kokoro_link/infrastructure/prompt/sections/schedule.py`、`src/kokoro_link/infrastructure/prompt/weather_freshness.py`、`src/kokoro_link/data/prompts/chat/instructions_footer_style.txt`、`src/kokoro_link/data/prompts/self_repetition/extractor.txt`、`src/kokoro_link/data/prompts/novelty_gate/gate.txt`、`src/kokoro_link/data/prompts/schedule/weather_drift.txt` |
+| tests | `tests/unit/test_i35_phase2a_coherence.py`、`tests/unit/test_schedule_weather_drift_service.py`、`tests/unit/prompt_golden/` |
+
+**相關 reference：** `LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md`
