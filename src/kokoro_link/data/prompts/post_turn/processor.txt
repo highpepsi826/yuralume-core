@@ -16,7 +16,7 @@ ${operator_section}
 ${history_section}
 ${schedule_section}${boundary_section}${promise_section}
 ${arc_section}
-${disclosure_section}
+${disclosure_section}${open_loop_section}
 
 本輪對話：
 使用者說：${user_message}
@@ -25,7 +25,7 @@ ${character_name} 回覆：${assistant_message}
 輸出規則：
 - 只輸出一個 JSON 物件，不要任何散文、前言或 code fence。
 - 物件包含以下欄位（各欄位規則見下方對應段落）：memories、state、schedule_adjustments、
-  arc_adjustments、message_promises、address_changes、emotion_events。
+  arc_adjustments、message_promises、new_open_loops、address_changes、emotion_events。
 - 若上方出現「玩家還不知道的記憶」區段，再多輸出一個欄位 disclosed_memory_ids（見下方說明）；
   沒有那個區段就完全不要輸出這個欄位。
 
@@ -265,6 +265,24 @@ address_changes 欄位（稱呼／叫法變更；多數輪是空陣列）：
   (f) 對方在陳述**自己的身分事實**（性別、年齡、職業等），例：「我是女的」「我是男生」「我已經三十歲了」，或在糾正你對他的身分誤解（例：「我是女的！你又打錯了！」）——這是**身分事實**，由人物畫像抽取器處理，**不是**稱呼設定。即使句中夾帶「女朋友／男朋友／老公／老婆」這類關係稱謂，也不能把那個稱謂當成「對方要被這樣叫」的 new_value；address_changes 只保留給「對方明確下令以後要怎麼叫誰」的指示。
 - 判斷準則：必須是對方**祈使式、刻意指定**「之後一直要這樣叫」的稱呼。模糊或不確定就給空陣列（寧缺勿錯）。同一輪通常最多 1 筆。
 - 寫了 address_changes 的那件事，就**不要**再寫成 memories（見上方 memories 規則）。
+
+new_open_loops 欄位（玩家提到、尚未有結果的近況或待辦事件；多數輪是空陣列）：
+- 是一個 JSON 陣列（每輪最多 2 筆，沒有就給 []）。
+- **與 message_promises 的區分**：message_promises 是「角色自己答應到了某時間要主動聯繫」；
+  new_open_loops 是「**使用者本人**接下來要面對、還沒出結果的事件，值得角色之後自然關心問一句」
+  （例如：「下週二外商面試」「明天去看牙醫」「這兩天趕報表」「剛吃感冒藥看有沒有退燒」）。
+- **嚴格禁止寫入以下情境（寧缺勿錯）**：
+  (a) 假設、玩笑、誇張比喻或語氣助詞（「如果哪天我中樂透」「我明天去火星好了」「改天請你吃十頓」）。
+  (b) 已經在本輪結束／當場交代完結果的事、或過於瑣碎的日常（「我去倒杯水」「剛剛吃太飽」）。
+  (c) 已經在上方進行中的 open_loops 清單裡的同一件事（已有就不要重複建立）。
+  (d) NSFW 模式下的露骨情境一律不寫；若要留也只能留完全中性的生活件事。
+- 每筆包含欄位：
+  - topic：精簡短標籤（15 字以內，例「外商公司面試」「重感冒看醫生」）。
+  - context_note：一句中性事實脈絡，須遵守「時間紀律」將「明天／下週」換算成絕對日期
+    （例「使用者提到 2026-12-15（週二）下午要去外商公司二面，有些緊張」）。
+  - follow_up_after_iso：適合自然關心的最早時間點（`YYYY-MM-DDTHH:MM`，使用者時區；
+    事件結束後或隔天清晨之後。若未提到具體時間可填 null，系統會預設 +18 小時）。
+  - expires_at_iso：最晚保留期限（`YYYY-MM-DDTHH:MM`；若沒把握可填 null，預設延後 7 天）。
 
 disclosed_memory_ids 欄位（只有在上方出現「玩家還不知道的記憶」區段時才輸出）：
 - 是一個字串陣列，元素只能是那個區段裡列出的 id。

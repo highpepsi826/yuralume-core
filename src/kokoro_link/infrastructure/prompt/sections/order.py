@@ -138,6 +138,7 @@ SECTION_ORDER: Final[tuple[str, ...]] = (
     "diversity_evidence",
     "persona_self_check",
     "persona_curiosity",
+    "open_loops",
     "recent_dialogue",
     "relationship_milestones",
     "memory",

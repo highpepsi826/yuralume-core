@@ -61,6 +61,7 @@ from kokoro_link.contracts.initial_relationship import (
     CharacterOperatorRelationshipSeedRepositoryPort,
 )
 from kokoro_link.contracts.memory import MemoryRepositoryPort
+from kokoro_link.contracts.open_loop import OpenLoopRepositoryPort
 from kokoro_link.contracts.operator_address_preference import (
     OperatorAddressPreferenceRepositoryPort,
 )
@@ -133,6 +134,7 @@ class TurnUndoService:
         persona_curiosity_repository: (
             PersonaCuriosityRepositoryPort | None
         ) = None,
+        open_loop_repository: OpenLoopRepositoryPort | None = None,
         story_event_repository: StoryEventRepositoryPort | None = None,
         dialogue_checkpoint_repository: (
             DialogueCheckpointRepositoryPort | None
@@ -162,6 +164,7 @@ class TurnUndoService:
             scene_sessions=scene_session_repository,
             encounter_intents=encounter_intent_repository,
             persona_curiosity=persona_curiosity_repository,
+            open_loops=open_loop_repository,
             story_events=story_event_repository,
             dialogue_checkpoints=dialogue_checkpoint_repository,
             material_digest_cache=material_digest_cache,

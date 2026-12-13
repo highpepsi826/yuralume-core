@@ -15,6 +15,7 @@ from typing import Protocol
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.entities.conversation import Message
 from kokoro_link.domain.entities.memory_item import MemoryItem
+from kokoro_link.domain.entities.open_loop import OpenLoop
 from kokoro_link.domain.entities.operator_profile import OperatorProfile
 from kokoro_link.domain.entities.schedule import DailySchedule
 from kokoro_link.domain.entities.story_arc import StoryArc
@@ -205,6 +206,28 @@ class PromiseUpdate:
     reason: str = ""
 
 
+OPEN_LOOP_UPDATE_ACTIONS = frozenset({"asked", "resolved", "dismissed"})
+
+
+@dataclass(frozen=True, slots=True)
+class OpenLoopCandidate:
+    """One unresolved player-mentioned topic extracted during post-turn."""
+
+    topic: str
+    context_note: str
+    follow_up_after: datetime | None = None
+    expires_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OpenLoopUpdate:
+    """A post-turn lifecycle transition targeting one shown open loop."""
+
+    loop_id: str
+    action: str  # "asked" | "resolved" | "dismissed"
+    reason: str = ""
+
+
 @dataclass(frozen=True, slots=True)
 class PeerMeetIntent:
     """A chat-extracted agreement for this character to meet a known peer."""
@@ -315,6 +338,8 @@ class PostTurnResult:
     arc_adjustments: list[ArcAdjustmentSignal] = field(default_factory=list)
     message_promises: list[MessagePromise] = field(default_factory=list)
     promise_updates: list[PromiseUpdate] = field(default_factory=list)
+    new_open_loops: list[OpenLoopCandidate] = field(default_factory=list)
+    open_loop_updates: list[OpenLoopUpdate] = field(default_factory=list)
     """Verdicts about promises that were already open (fulfilled in the
     conversation / no longer needed / moved to another time). Empty when
     the processor was shown no open promises."""
@@ -376,6 +401,7 @@ class PostTurnProcessorPort(Protocol):
         disclosure_candidates: list[MemoryItem] | None = None,
         boundary_crossing: BoundaryCrossing | None = None,
         open_promises: list[OpenPromise] | None = None,
+        active_open_loops: list[OpenLoop] | None = None,
     ) -> PostTurnResult:
         """Extract memories, suggest state updates, propose schedule
         adjustments, and — when an arc is active — emit optional arc

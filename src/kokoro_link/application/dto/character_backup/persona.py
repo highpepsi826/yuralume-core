@@ -97,3 +97,22 @@ class PersonaCuriosityAttemptBackupRecord(BackupRecord):
     cooldown_until: datetime | None = None
     response_turn_id: str | None = None
     metadata_json: str = "{}"
+
+
+class ConversationOpenLoopBackupRecord(BackupRecord):
+    id: str
+    character_id: str
+    operator_id: str
+    conversation_id: str | None = None
+    source_turn_id: str | None = None
+    topic: str
+    context_note: str
+    follow_up_after: datetime
+    expires_at: datetime
+    status: str = "open"
+    asked_at: datetime | None = None
+    asked_surface: str | None = None
+    closed_at: datetime | None = None
+    close_reason: str | None = None
+    created_at: datetime
+    updated_at: datetime

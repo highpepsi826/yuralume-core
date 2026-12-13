@@ -131,6 +131,9 @@ from kokoro_link.application.services.character_social_knowledge_service import 
 from kokoro_link.application.services.persona_extraction_service import (
     PersonaExtractionService,
 )
+from kokoro_link.application.services.open_loop_service import (
+    OpenLoopService,
+)
 from kokoro_link.application.services.persona_curiosity_service import (
     PersonaCuriosityService,
 )
@@ -370,6 +373,7 @@ from kokoro_link.domain.entities.conversation import (
     MessageRole,
 )
 from kokoro_link.domain.entities.memory_item import MemoryItem
+from kokoro_link.domain.entities.open_loop import OpenLoop
 from kokoro_link.domain.entities.operator_profile import (
     DEFAULT_OPERATOR_ID,
     DEFAULT_PRIMARY_LANGUAGE,
@@ -1159,6 +1163,7 @@ class ChatService:
         ) = None,
         persona_curiosity_service: "PersonaCuriosityService | None" = None,
         persona_curiosity_planner: "PersonaCuriosityPlannerPort | None" = None,
+        open_loop_service: "OpenLoopService | None" = None,
         prompt_material_digester: PromptMaterialDigestPort | None = None,
         prompt_material_digest_enabled: bool = False,
         prompt_material_digest_store: (
@@ -1341,6 +1346,7 @@ class ChatService:
         self._relationship_seed_repository = relationship_seed_repository
         self._persona_curiosity_service = persona_curiosity_service
         self._persona_curiosity_planner = persona_curiosity_planner
+        self._open_loop_service = open_loop_service
         self._prompt_material_digester = prompt_material_digester
         self._prompt_material_digest_enabled = bool(prompt_material_digest_enabled)
         # DIGEST_OFFPATH — the digest is no longer an aux-LLM call on the
@@ -2467,6 +2473,9 @@ class ChatService:
         due_promises = await self._load_due_promises(
             character_id=character.id, now=now_utc,
         )
+        due_open_loops = await self._load_due_open_loops(
+            character=character, now=now_utc,
+        )
 
         # Persist the user's turn BEFORE the LLM call so a timeout /
         # network drop can't lose it. The client refreshes → reads the
@@ -2505,6 +2514,7 @@ class ChatService:
             pending_invite_activities=pending_invite_activities,
             ongoing_interaction=ongoing_interaction,
             due_promises=due_promises,
+            due_open_loops=due_open_loops,
             story_events=story_events,
             story_arc=story_arc,
             upcoming_arc_beats=upcoming_arc_beats,
@@ -3090,6 +3100,9 @@ class ChatService:
         due_promises = await self._load_due_promises(
             character_id=character.id, now=now_utc,
         )
+        due_open_loops = await self._load_due_open_loops(
+            character=character, now=now_utc,
+        )
 
         # Persist the user's turn BEFORE we kick off streaming so a
         # mid-stream network drop / timeout cannot lose it — client
@@ -3163,6 +3176,7 @@ class ChatService:
                 pending_invite_activities=pending_invite_activities,
                 ongoing_interaction=ongoing_interaction,
                 due_promises=due_promises,
+                due_open_loops=due_open_loops,
                 story_events=story_events,
                 story_arc=story_arc,
                 upcoming_arc_beats=upcoming_arc_beats,
@@ -3336,6 +3350,7 @@ class ChatService:
                 pending_invite_activities=pending_invite_activities,
                 ongoing_interaction=ongoing_interaction,
                 due_promises=due_promises,
+                due_open_loops=due_open_loops,
                 now=now_utc,
                 idle_minutes=idle_minutes,
                 # HV2 — this generator is the streaming branch, reached only
@@ -4753,6 +4768,7 @@ class ChatService:
         pending_invite_activities: list[ScheduleActivity] | None = None,
         ongoing_interaction: "OngoingInteraction | None" = None,
         due_promises: "tuple[DuePromise, ...]" = (),
+        due_open_loops: "tuple[OpenLoop, ...]" = (),
         story_events: list[StoryEvent] | None = None,
         story_arc: "StoryArc | None" = None,
         upcoming_arc_beats: "list[StoryArcBeat] | None" = None,
@@ -4929,6 +4945,7 @@ class ChatService:
                     pending_invite_activities=pending_invite_activities,
                     ongoing_interaction=ongoing_interaction,
                     due_promises=due_promises,
+                    due_open_loops=due_open_loops,
                     now=now,
                     idle_minutes=idle_minutes,
                     character_tool_names=character_tool_names,
@@ -5202,6 +5219,7 @@ class ChatService:
                 pending_invite_activities=pending_invite_activities,
                 ongoing_interaction=ongoing_interaction,
                 due_promises=due_promises,
+                due_open_loops=due_open_loops,
                 now=now,
                 idle_minutes=idle_minutes,
                 available_tools=tools_for_hop,
@@ -5552,6 +5570,7 @@ class ChatService:
                 pending_invite_activities=pending_invite_activities,
                 ongoing_interaction=ongoing_interaction,
                 due_promises=due_promises,
+                due_open_loops=due_open_loops,
                 now=now,
                 idle_minutes=idle_minutes,
                 available_tools=[],
@@ -7880,6 +7899,21 @@ class ChatService:
         disclosure_candidates = await self._load_disclosure_candidates(
             character_id=character.id, memory_ids=private_memory_ids,
         )
+        owner_user_id = getattr(character, "user_id", DEFAULT_OPERATOR_ID)
+        active_open_loops: list[OpenLoop] = []
+        if self._open_loop_service is not None:
+            try:
+                active_open_loops = await self._open_loop_service.list_active_for_post_turn(
+                    character.id,
+                    owner_user_id,
+                    now=post_turn_started,
+                )
+            except Exception:
+                _LOGGER.exception(
+                    "Failed to load active open loops for post-turn character=%s",
+                    character.id,
+                )
+                active_open_loops = []
 
         try:
             kwargs = {
@@ -7949,6 +7983,10 @@ class ChatService:
                 )
                 if crossing is not None:
                     kwargs["boundary_crossing"] = crossing
+            if active_open_loops and _accepts_keyword(
+                self._post_turn_processor.process, "active_open_loops",
+            ):
+                kwargs["active_open_loops"] = active_open_loops
             result = await self._post_turn_processor.process(**kwargs)
         except Exception as exc:
             _LOGGER.exception("Post-turn processing crashed")
@@ -8179,6 +8217,28 @@ class ChatService:
             except Exception:
                 _LOGGER.exception(
                     "Failed to apply promise updates character=%s",
+                    character.id,
+                )
+
+        if self._open_loop_service is not None and (
+            getattr(result, "new_open_loops", None)
+            or getattr(result, "open_loop_updates", None)
+        ):
+            try:
+                await self._open_loop_service.apply_post_turn_changes(
+                    character_id=character.id,
+                    operator_id=owner_user_id,
+                    conversation_id=conversation_id,
+                    source_turn_id=turn_record_id,
+                    new_candidates=list(getattr(result, "new_open_loops", ()) or ()),
+                    updates=list(getattr(result, "open_loop_updates", ()) or ()),
+                    shown_active_loops=active_open_loops,
+                    content_mode=content_mode,
+                    now=self._resolve_now(),
+                )
+            except Exception:
+                _LOGGER.exception(
+                    "Failed to apply open-loop updates character=%s",
                     character.id,
                 )
 
@@ -8653,6 +8713,27 @@ class ChatService:
                     "scheduled-promise persist failed character=%s",
                     character_id,
                 )
+
+    async def _load_due_open_loops(
+        self, *, character: Character, now: datetime,
+    ) -> "tuple[OpenLoop, ...]":
+        """Bounded, oldest-due-first open loops for chat context."""
+        service = self._open_loop_service
+        if service is None:
+            return ()
+        owner_user_id = getattr(character, "user_id", DEFAULT_OPERATOR_ID)
+        try:
+            loops = await service.get_due_for_chat(
+                character.id,
+                owner_user_id,
+                now=now,
+            )
+            return tuple(loops)
+        except Exception:
+            _LOGGER.exception(
+                "Failed to load due open loops character=%s", character.id,
+            )
+            return ()
 
     async def _load_due_promises(
         self, *, character_id: str, now: datetime,

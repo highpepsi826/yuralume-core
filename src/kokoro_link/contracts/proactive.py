@@ -20,6 +20,7 @@ from kokoro_link.contracts.persona_curiosity import PersonaCuriosityPlan
 from kokoro_link.contracts.prompt import PromptToolDescriptor
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.entities.deferred_intent import DeferredIntent
+from kokoro_link.domain.entities.open_loop import OpenLoop
 from kokoro_link.domain.entities.operator_address_preference import (
     OperatorAddressPreference,
 )
@@ -195,6 +196,9 @@ class ProactiveContext:
     operator on the proactive surface. This is only a candidate intent
     for the intention judge / decider to weigh; it is not a fixed
     question and does not write persona facts."""
+    due_open_loops: tuple[OpenLoop, ...] = ()
+    """Due unresolved player threads (max 1) available as soft proactive
+    check-in material."""
     deferred_intents: tuple[DeferredIntent, ...] = ()
     """Still-active motives that the intention judge previously blocked
     but kept around under TTL (HUMANIZATION_ROADMAP §3.4). The next

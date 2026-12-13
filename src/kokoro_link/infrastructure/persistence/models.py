@@ -2508,6 +2508,55 @@ class PersonaCuriosityAttemptRow(Base):
     metadata_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
 
 
+class ConversationOpenLoopRow(Base):
+    """Per-character, per-operator open-loop persistence (I-35 Phase 2B)."""
+
+    __tablename__ = "conversation_open_loops"
+    __table_args__ = (
+        Index(
+            "ix_open_loops_due_lookup",
+            "character_id",
+            "operator_id",
+            "status",
+            "follow_up_after",
+        ),
+        Index("ix_open_loops_source_turn", "source_turn_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    character_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("characters.id", ondelete="CASCADE"), nullable=False,
+    )
+    operator_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    conversation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    source_turn_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    topic: Mapped[str] = mapped_column(String(80), nullable=False)
+    context_note: Mapped[str] = mapped_column(String(280), nullable=False)
+    follow_up_after: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="open",
+    )
+    asked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    asked_surface: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    close_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+
+
 class AppRuntimeSettingRow(Base):
     """Global per-installation runtime-mutable KV (HUMANIZATION_ROADMAP §4.5).
 

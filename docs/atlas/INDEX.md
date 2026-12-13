@@ -86,6 +86,9 @@ flowchart LR
 | `DIAGNOSTIC_COMPLETENESS_IMPLEMENTATION_REFERENCE.md` | observability | 2026-10-15 | `change-map` #10 |
 | `FIRST_MEETING_PREMATURE_COMPLETION_FIX_REFERENCE.md` | story | 進行中 | `change-map` #7 |
 | `FIRST_MEETING_REASSESSMENT_REFERENCE.md` | story | 已批准，source 與資料未動 | `change-map` #7 |
+| `LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md` | chat / prompt / memory | **Phase 1（`e095082`）與 Phase 2A（`ae7d601`，`I-42`＋`E1`/`C2`/`D1`/`D2`/`B3`/`E2`，零 migration）均已部署驗證上線**；Phase 2B (`A2`) 見 `OPEN_LOOP_TRACKING_IMPLEMENTATION_REFERENCE.md`；C1 診斷已結案並清理 `FEATURE_MANUAL.md` | `flows/chat-turn.md`（對話視窗 `16`/`6`/`16`、三層反重複／語感防線、`EventCuratorService` 策展、天氣漂移閘門、`describe_calendar` 診斷） |
+| `OPEN_LOOP_TRACKING_IMPLEMENTATION_REFERENCE.md` | chat / proactive / memory | 已實作並通過本地單元／migration／CB0／golden 測試（`I-35 Phase 2B`／`A2`，migration `a2o9p3n10064`）；待 owner 確認後執行正式機備份、DB migration 與 Coolify 部署（2026-12-13，by Antigravity） | `flows/chat-turn.md`、`change-map` #2、#4、#9、#11 |
+| `WORLD_AWARENESS_CALENDAR_WEATHER_GATE_REFERENCE.md` | chat / character | Draft，owner 已選定重用現有旗標的方案（I-36）；等待 owner 確認此設計文件後才可實作 | `flows/chat-turn.md`（同上，三個呼叫點的缺口） |
 | `ONGOING_INTERACTION_WRITEBACK_REFERENCE.md` | chat / scheduling | 已發布 `a37af30`、`53ab447`（I-21 第二期，2026-11-22）；待 owner 試玩 | `flows/chat-turn.md`、`change-map` #5 |
 | `ONGOING_INTERACTION_HOLD_REFERENCE.md` | chat / scheduling | 第一期已發布 `2aa978a`（I-21，2026-11-22） | `flows/chat-turn.md`、`change-map` #2、#6 |
 | `GENDER_AND_ADDRESS_SEPARATION_IMPLEMENTATION_REFERENCE.md` | character | **清單 1–12 在工作區完成；未 commit／未部署** | `change-map` #9 |
@@ -96,6 +99,7 @@ flowchart LR
 | `PROACTIVE_INTENTION_JUDGE_PROMPT_FIX_REFERENCE.md` | proactive | 進行中 | `change-map` #4 |
 | `PROMPT_CUSTOMIZATION_IMPLEMENTATION_REFERENCE.md` | prompt | 進行中 | `change-map` #3 |
 | `PROMPT_PLAYGROUND_IMPLEMENTATION_REFERENCE.md` | prompt | 進行中 | `change-map` #3 |
+| `PROMPT_STRUCTURE_AND_CACHING_REFERENCE.md` | prompt / llm | Phase A (`0bc80a4`) 與 Phase B (`bef71ac`) 已於 2026-12-13 部署驗證上線（`I-37` 完成，含回滾帳本與 digest） | `change-map` #2 |
 | `SAME_SPACE_DETAIL_GUIDANCE_REFERENCE.md` | prompt / chat | 已批准，source-only prompt 調整 | `change-map` #2 |
 | `SAME_SPACE_DURABLE_CHAT_IMPLEMENTATION_REFERENCE.md` | chat | P5 完成，全域觀察窗口 | `change-map` #1、#9 |
 | `VIDEO_PROVIDER_GENERATION_TEST_REFERENCE.md` | media | 進行中 | `change-map` #8 |

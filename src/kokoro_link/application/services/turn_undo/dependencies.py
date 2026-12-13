@@ -36,6 +36,7 @@ from kokoro_link.contracts.initial_relationship import (
     CharacterOperatorRelationshipSeedRepositoryPort,
 )
 from kokoro_link.contracts.memory import MemoryRepositoryPort
+from kokoro_link.contracts.open_loop import OpenLoopRepositoryPort
 from kokoro_link.contracts.operator_address_preference import (
     OperatorAddressPreferenceRepositoryPort,
 )
@@ -118,6 +119,8 @@ class UndoDependencies:
     """TU6 — "we already agreed to meet" records."""
     persona_curiosity: PersonaCuriosityRepositoryPort | None = None
     """TU6 — "I already asked that" records."""
+    open_loops: OpenLoopRepositoryPort | None = None
+    """TU6 — unresolved player threads recorded on the undone turn."""
     story_events: StoryEventRepositoryPort | None = None
     """TU6 — arc beat realisations, which are one-shot and do not
     regenerate with the daily ``ensure_today`` pass."""

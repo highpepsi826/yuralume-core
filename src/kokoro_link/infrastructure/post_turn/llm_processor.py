@@ -22,7 +22,10 @@ from kokoro_link.contracts.post_turn import (
     ArcAdjustmentSignal,
     EmotionEventCandidate,
     GoalAdjustmentSignal,
+    OPEN_LOOP_UPDATE_ACTIONS,
     PROMISE_UPDATE_ACTIONS,
+    OpenLoopCandidate,
+    OpenLoopUpdate,
     OpenPromise,
     PeerMeetIntent,
     PostTurnProcessorPort,
@@ -37,6 +40,7 @@ from kokoro_link.domain.entities.memory_item import (
     PLAYER_KNOWLEDGE_SHARED,
     MemoryItem,
 )
+from kokoro_link.domain.entities.open_loop import OpenLoop
 from kokoro_link.domain.entities.operator_profile import OperatorProfile
 from kokoro_link.domain.entities.schedule import (
     DailySchedule,
@@ -146,6 +150,7 @@ class LLMPostTurnProcessor(PostTurnProcessorPort):
         disclosure_candidates: list[MemoryItem] | None = None,
         boundary_crossing: BoundaryCrossing | None = None,
         open_promises: list[OpenPromise] | None = None,
+        active_open_loops: list[OpenLoop] | None = None,
     ) -> PostTurnResult:
         # Short-circuit when the operator picked the fake provider —
         # fake emits deterministic text that won't parse as the JSON
@@ -153,6 +158,8 @@ class LLMPostTurnProcessor(PostTurnProcessorPort):
         if await self._resolver.is_fake(character=character):
             return PostTurnResult()
         candidates = tuple(disclosure_candidates or ())
+        resolved_open_loops = tuple(active_open_loops or ())
+        resolved_local_tz = _operator_timezone(operator, self._local_tz)
         prompt = _build_prompt(
             character=character,
             user_message=user_message,
@@ -163,7 +170,7 @@ class LLMPostTurnProcessor(PostTurnProcessorPort):
             upcoming_schedules=upcoming_schedules,
             active_goals=active_goals,
             operator=operator,
-            local_tz=_operator_timezone(operator, self._local_tz),
+            local_tz=resolved_local_tz,
             now=now,
             content_mode=content_mode,
             peer_context_lines=peer_context_lines or [],
@@ -172,6 +179,7 @@ class LLMPostTurnProcessor(PostTurnProcessorPort):
             disclosure_candidates=candidates,
             boundary_crossing=boundary_crossing,
             open_promises=tuple(open_promises or ()),
+            active_open_loops=resolved_open_loops,
         )
         try:
             raw = await self._resolver.generate(prompt, character=character)
@@ -227,6 +235,8 @@ class LLMPostTurnProcessor(PostTurnProcessorPort):
             # the port can never hand back an id the prompt never showed.
             known_disclosure_ids={item.id for item in candidates},
             open_promises=tuple(open_promises or ()),
+            active_open_loops=resolved_open_loops,
+            local_tz=resolved_local_tz,
             future_activity_dates=future_activity_dates,
         )
 
@@ -250,6 +260,7 @@ def _build_prompt(
     disclosure_candidates: "tuple[MemoryItem, ...]" = (),
     boundary_crossing: BoundaryCrossing | None = None,
     open_promises: "tuple[OpenPromise, ...]" = (),
+    active_open_loops: "tuple[OpenLoop, ...]" = (),
 ) -> str:
     state = character.state
     ref_now = ensure_utc(now) if now is not None else datetime.now(timezone.utc)
@@ -315,6 +326,9 @@ def _build_prompt(
         ),
         promise_section="\n".join(
             _render_open_promise_section(open_promises, local_tz=local_tz),
+        ),
+        open_loop_section="\n".join(
+            _render_open_loop_section(active_open_loops, local_tz=local_tz),
         ),
         boundary_rule=(
             _BOUNDARY_CROSSING_RULE if boundary_crossing is not None else ""
@@ -447,6 +461,55 @@ def _render_open_promise_section(
         "就對該 activity_id 在 schedule_adjustments 輸出 modify，把 start 改成實際開始的時間；"
         '今日行程沒有對應活動，就 add 一筆從現在起的共同活動，operator_involvement 填 '
         '"operator_confirmed_shared"。',
+    ])
+    return lines
+
+
+OPEN_LOOP_SHORT_ID_CHARS = 8
+"""Length of the id prefix shown to the model for an active open loop."""
+
+_MAX_OPEN_LOOPS_SHOWN = 5
+_MAX_NEW_OPEN_LOOPS = 2
+_MAX_OPEN_LOOP_UPDATES = 5
+
+
+def _open_loop_short_id(loop: OpenLoop) -> str:
+    return loop.id[:OPEN_LOOP_SHORT_ID_CHARS]
+
+
+def _render_open_loop_section(
+    active_loops: "tuple[OpenLoop, ...]",
+    *,
+    local_tz: tzinfo,
+) -> list[str]:
+    """I-35 Phase 2B -- active player open loops for lifecycle tracking.
+
+    Empty when there is none, keeping prompts without open loops concise.
+    """
+    if not active_loops:
+        return []
+    lines = [
+        "",
+        "",
+        "進行中的使用者近況／開放話題（id 供 open_loop_updates 引用）：",
+    ]
+    for loop in active_loops[:_MAX_OPEN_LOOPS_SHOWN]:
+        when = to_timezone(loop.follow_up_after, local_tz).strftime(
+            "%Y-%m-%d %H:%M",
+        )
+        lines.append(
+            f"- id={_open_loop_short_id(loop)} status={loop.status} "
+            f"追問最早={when}｜主題={loop.topic}｜脈絡={loop.context_note}",
+        )
+    lines.extend([
+        "",
+        "請依對話脈絡額外輸出欄位 open_loop_updates（JSON 陣列，預設空陣列 []）：",
+        "- 預設不動。只有對話明確符合下列條件時才輸出一筆：",
+        "- 每筆欄位：loop_id（必須是上方清單 id）、action、reason（一句話）。",
+        "- action 只能是：",
+        "  - asked：該筆原本 status=open，且「角色剛才的回覆」確實主動關懷／問了這件事。",
+        "  - resolved：對方已經在本輪說出這件事的結果或進度（無論是否被問到）。",
+        "  - dismissed：這件事已取消、改成不重要，或對方明確表示別再問了。",
     ])
     return lines
 
@@ -733,6 +796,8 @@ def _parse_response(
     known_peer_lines: list[str] | None = None,
     known_disclosure_ids: set[str] | None = None,
     open_promises: "tuple[OpenPromise, ...]" = (),
+    active_open_loops: "tuple[OpenLoop, ...]" = (),
+    local_tz: tzinfo = timezone.utc,
     future_activity_dates: dict[str, str] | None = None,
 ) -> PostTurnResult:
     # This processor asks for the single largest JSON object any prompt
@@ -765,6 +830,12 @@ def _parse_response(
     promise_updates = _parse_promise_updates(
         obj.get("promise_updates"), open_promises=open_promises,
     )
+    new_open_loops = _parse_new_open_loops(
+        obj.get("new_open_loops"), local_tz=local_tz,
+    )
+    open_loop_updates = _parse_open_loop_updates(
+        obj.get("open_loop_updates"), active_open_loops=active_open_loops,
+    )
     goal_adjustments = _parse_goal_adjustments(obj.get("goal_adjustments"), goal_key_ids=goal_key_ids or {})
     peer_ids, peer_names = _known_peers_from_lines(known_peer_lines or [])
     peer_meet_intents = _parse_peer_meet_intents(
@@ -787,6 +858,8 @@ def _parse_response(
         arc_adjustments=arc_adjustments,
         message_promises=message_promises,
         promise_updates=promise_updates,
+        new_open_loops=new_open_loops,
+        open_loop_updates=open_loop_updates,
         goal_adjustments=goal_adjustments,
         peer_meet_intents=peer_meet_intents,
         emotion_events=emotion_events,
@@ -1051,6 +1124,107 @@ def _parse_promise_updates(
                 promise_id=promise.id,
                 action=action,
                 scheduled_for_iso=scheduled,
+                reason=_coerce_adj_text(entry.get("reason"), limit=_MAX_REASON_CHARS) or "",
+            )
+        )
+    return out
+
+
+def _coerce_open_loop_datetime(
+    raw: Any,
+    *,
+    local_tz: tzinfo,
+    default_hour: int = 9,
+) -> datetime | None:
+    if raw is None or not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if len(text) <= 10 and parsed.hour == 0 and parsed.minute == 0:
+        parsed = parsed.replace(hour=default_hour, minute=0)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=local_tz)
+    return ensure_utc(parsed)
+
+
+def _parse_new_open_loops(
+    raw: Any,
+    *,
+    local_tz: tzinfo,
+) -> list[OpenLoopCandidate]:
+    if not isinstance(raw, list):
+        return []
+    out: list[OpenLoopCandidate] = []
+    for entry in raw[:_MAX_NEW_OPEN_LOOPS]:
+        if not isinstance(entry, dict):
+            continue
+        topic = _coerce_adj_text(entry.get("topic"), limit=80)
+        context_note = _coerce_adj_text(entry.get("context_note"), limit=280)
+        if not topic or not context_note:
+            continue
+        follow_up_after = _coerce_open_loop_datetime(
+            entry.get("follow_up_after_iso"),
+            local_tz=local_tz,
+            default_hour=9,
+        )
+        expires_at = _coerce_open_loop_datetime(
+            entry.get("expires_at_iso"),
+            local_tz=local_tz,
+            default_hour=23,
+        )
+        out.append(
+            OpenLoopCandidate(
+                topic=topic,
+                context_note=context_note,
+                follow_up_after=follow_up_after,
+                expires_at=expires_at,
+            )
+        )
+    return out
+
+
+def _parse_open_loop_updates(
+    raw: Any,
+    *,
+    active_open_loops: "tuple[OpenLoop, ...]",
+) -> list[OpenLoopUpdate]:
+    if not active_open_loops or not isinstance(raw, list):
+        return []
+    shown = active_open_loops[:_MAX_OPEN_LOOPS_SHOWN]
+    out: list[OpenLoopUpdate] = []
+    seen: set[str] = set()
+    for entry in raw[:_MAX_OPEN_LOOP_UPDATES]:
+        if not isinstance(entry, dict):
+            continue
+        ref = _coerce_plain_str(entry.get("loop_id")).strip()
+        if not ref:
+            continue
+        matches = [loop for loop in shown if loop.id == ref]
+        if not matches and len(ref) == OPEN_LOOP_SHORT_ID_CHARS:
+            matches = [
+                loop for loop in shown if _open_loop_short_id(loop) == ref
+            ]
+        if len(matches) != 1:
+            continue
+        loop = matches[0]
+        if loop.id in seen:
+            continue
+        action_raw = entry.get("action")
+        if not isinstance(action_raw, str):
+            continue
+        action = action_raw.strip().lower()
+        if action not in OPEN_LOOP_UPDATE_ACTIONS:
+            continue
+        seen.add(loop.id)
+        out.append(
+            OpenLoopUpdate(
+                loop_id=loop.id,
+                action=action,
                 reason=_coerce_adj_text(entry.get("reason"), limit=_MAX_REASON_CHARS) or "",
             )
         )

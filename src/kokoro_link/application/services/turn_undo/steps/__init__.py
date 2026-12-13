@@ -38,6 +38,9 @@ from kokoro_link.application.services.turn_undo.steps.material_digest_cache impo
 from kokoro_link.application.services.turn_undo.steps.memories import (
     MemoryDeleteStep,
 )
+from kokoro_link.application.services.turn_undo.steps.open_loops import (
+    OpenLoopDeleteStep,
+)
 from kokoro_link.application.services.turn_undo.steps.pending_follow_ups import (
     PendingFollowUpRestoreStep,
 )
@@ -75,6 +78,7 @@ __all__ = [
     "GoalRestoreStep",
     "MaterialDigestCacheInvalidateStep",
     "MemoryDeleteStep",
+    "OpenLoopDeleteStep",
     "PendingFollowUpRestoreStep",
     "PersonaCuriosityDeleteStep",
     "PersonaEvidenceRejectStep",

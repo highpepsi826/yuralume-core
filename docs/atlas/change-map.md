@@ -18,7 +18,13 @@ sources:
   - src/kokoro_link/data/prompts/busy/scheduled_promise_composer.txt
   - src/kokoro_link/application/services/ongoing_interaction.py
   - src/kokoro_link/infrastructure/prompt/sections/schedule.py
+  - src/kokoro_link/infrastructure/llm/openai_compatible.py
+  - src/kokoro_link/infrastructure/llm/anthropic.py
+  - src/kokoro_link/infrastructure/llm/cloud_gateway_model.py
+  - src/kokoro_link/infrastructure/prompt/open_loops.py
+  - src/kokoro_link/application/services/open_loop_service.py
 symbols:
+  - src/kokoro_link/application/services/feature_keys.py::FEATURE_GROUP_MEMBERS
   - src/kokoro_link/application/services/active_llm_provider.py::PreferenceBackedActiveLLMProvider
   - src/kokoro_link/application/services/chat_service.py::ChatService
   - src/kokoro_link/infrastructure/prompt/sections/order.py::SECTION_ORDER
@@ -33,6 +39,13 @@ symbols:
   - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_parse_promise_updates
   - src/kokoro_link/infrastructure/prompt/sections/schedule.py::_render_due_promises_block
   - src/kokoro_link/application/services/chat_service.py::_rescheduled_promise
+  - src/kokoro_link/infrastructure/llm/openai_compatible.py::OpenAICompatibleChatModel
+  - src/kokoro_link/infrastructure/llm/anthropic.py::AnthropicChatModel
+  - src/kokoro_link/infrastructure/llm/cloud_gateway_model.py::CloudGatewayChatModel
+  - src/kokoro_link/infrastructure/prompt/sections/state.py::_render_emotional_overload_block
+  - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_render_response_format_instruction
+  - src/kokoro_link/infrastructure/prompt/open_loops.py::render_open_loops_lines
+  - src/kokoro_link/application/services/open_loop_service.py::OpenLoopService
 ---
 
 # 改動地圖
@@ -90,6 +103,21 @@ symbols:
 
 Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 
+**功能群組（Admin「LLM 路由」的分組卡片）：** `feature_keys.py::FEATURE_GROUP_MEMBERS`
+把功能分成 8 組，`FEATURE_TO_GROUP` 反查。群組設定只是上表第 5 步；第 4 步
+全域 `feature_models[key]` 優先於群組，所以單一功能可以從群組裡抽出來改用別的模型。
+群組的「建議模型能力」文字（`FEATURE_GROUP_MODEL_GUIDANCE`）只是說明，不影響路由。
+- `core_structured_memory`（核心結構化記憶，8）：`post_turn`、`persona_extract`、
+  `memory_consolidate`、`dialogue_summary`、`goal_review`、`persona_curiosity`、
+  `character_encounter_reflect`、`peer_knowledge_consolidate`。輸出會寫入長期狀態；
+  其中 `post_turn` 的輸入最廣（見 §聊天回合寫行程、約定），也寫最多種狀態。
+- `light_observers`（輕量觀察與短判斷，13）：`activity_aftermath`、
+  `schedule_weather_drift`、`idle_drift`、`busy_reply_decide`、`chat_repetition_check`、
+  `address_preference_observer`、`chat_assist`、`story_scene_chips`、
+  `outcome_claim_judge`、`player_knowledge_disclosure`、`prompt_material_digest`、
+  `register_profile`、`sillytavern_normalize`。
+（查證於 fdd5630，2026-12-03）
+
 **不可違反：**
 - 順序固定。新增分支必須插在正確位置，且補上對應的 `routing_source` 標籤。
 - NSFW target 的 provider 未註冊時**拋錯，不得 fallback**（`_require_registered_nsfw_provider` :708）。
@@ -100,6 +128,13 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 **必跑測試：** `tests/unit/test_active_llm_provider.py`（62）
 雲端變體另跑 `tests/unit/test_cloud_active_llm_provider.py`（19）。
 
+**輔助呼叫的 NSFW 路由隔離（PF-20 已修）：** `register_profile`、`novelty_gate`、
+`prompt_material_digest` 已與 `image_recognition` 對齊，改依本輪 `content_mode`
+（`routing_content_tolerance`）路由並對歷史訊息做 `sanitize_messages_for_tolerance`，
+主聊天掛自訂 provider 時不再於 NORMAL 回合誤走 NSFW target。細節見
+[domains/nsfw.md](domains/nsfw.md)「輔助呼叫的 tolerance 分離」。
+（查證於 2026-12-06，by Antigravity）
+
 ---
 
 ## 2. Prompt 組裝與 section 順序
@@ -107,27 +142,26 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 **層：** `infrastructure`（組裝在 `application` 被呼叫）
 
 **檔案：**
-- `infrastructure/prompt/sections/order.py` — `SECTION_ORDER` :36–167，**79 個 section**
-- `infrastructure/prompt/sections/registry.py` — `assemble()` :208、`default_registry()` :195、`PromptSectionRegistry.ordered()` :85
-- `infrastructure/prompt/sections/` — `identity.py`(565)、`dialogue.py`(764)、`state.py`(556)、`schedule.py`(572)、`story.py`(543)、`context.py`(220)、`vision.py`(113)、`honesty.py`(36)、`health_care.py`(93)、`tools.py`(35)、`text.py`(24)
-- `infrastructure/prompt/default.py` — `build()` :141、`assemble` :272
-- 解析器順序：`DEFAULT_RESOLVERS` :153–157
+- `infrastructure/prompt/sections/order.py` — `SECTION_ORDER` :38–178，**66 個 section**、`PREFIX_BOUNDARY_SECTION = "presence_frame"`（I-37 Phase B 重分層；I-35 Phase 2B 於 volatile 區 `persona_curiosity` 後加入 `"open_loops"`，查證於 2026-12-13，by Antigravity）
+- `infrastructure/prompt/sections/registry.py` — `assemble_parts()`、`assemble()`、`default_registry()`、`PromptSectionRegistry.ordered()`
+- `infrastructure/prompt/sections/` — `identity.py`、`dialogue.py`、`state.py`、`schedule.py`、`story.py`、`intimacy.py`、`context.py`、`vision.py`、`health_care.py`、`tools.py`、`text.py`
+- `infrastructure/prompt/default.py` — `build_parts()`、`build()`、`assemble_parts`
+- 解析器順序：`DEFAULT_RESOLVERS`
 
 **組裝流程：** 每個 section 先渲染 → 依序跑 resolvers（`resolve_experiment_overlay`
 → `resolve_material_digest_takeover` → `resolve_scene_exclusivity`）→ 按
-`SECTION_ORDER` 的 order 值排序輸出。**表格決定順序，不是模組 import 順序。**
+`SECTION_ORDER` 的 order 值在 `presence_frame` 切分為 `PromptParts(stable_prefix, volatile_turn)`（`ChatService` 將 `stable_prefix` 經 `system_prompt` 送出，`AnthropicChatModel` 加掛 `cache_control: ephemeral`）。**表格決定順序，不是模組 import 順序。**
 
-**區段大綱（10 段）：**
-1. 可快取前綴（operator zone）— `operator_language` … `companion_roster`
-2. 角色設定 — `character_profile` … `residue`
-3. 工具軌 — `tools`、`honesty_discipline`、`health_care`
-4. 回合框架 — `presence_frame`、`turn_register`
-5. 內在狀態 — `character_state` … `direction`
+**區段大綱（9 段；前 3 段屬可快取前綴 `system_prompt`）：**
+1. 可快取前綴（operator & character identity）— `operator_language` … `phrase_habit`
+2. 可快取前綴（常駐規則）— `knowledge_boundary`、`health_care`、`emotional_overload_rules`、`core_principles`
+3. 可快取前綴（半穩定尾）— `birthday`、`tools`
+4. 回合框架（volatile 起點）— `presence_frame`、`turn_register`、`intimacy_directive`
+5. 內在狀態 — `character_state`、`state_behavior`、`emotional_overload_trigger`、`direction`
 6. 腳本化場景 — `story_scene`、`today_scene`
 7. 時地與行程 — `timing` … `upcoming_days`
-8. 素材與敘事 — `material_digest` … `arc_history`
-9. 對話 — `conversation_id` … `relationship_anchor`
-10. 回合尾 — `stage_nudge` … `instructions_footer`
+8. 素材與敘事（含 24h `residue`）— `material_digest`、`residue`、`emotion_events` … `arc_history`
+9. 對話與回合尾 — `conversation_id` … `persona_curiosity`、`open_loops` … `due_promises`、`stage_nudge` … `instructions_footer`
 
 **不可違反：**
 - 前綴必須穩定，否則 prefix cache 失效（order.py 檔頭 :1–31）。
@@ -138,12 +172,28 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 
 **必跑測試：**
 - `tests/unit/prompt_sections/test_section_registry.py`（17，含順序不變式）
-- `tests/unit/prompt_golden/`（9 個測試、19 個 `GOLDEN_CASES`，byte-identical 快照）
+- `tests/unit/prompt_golden/`（**24 個 `GOLDEN_CASES`**，byte-identical 快照；查證於 `58502e5`，2026-12-13）
 - `tests/unit/test_prompt_*.py`（45 個檔，合計 440 個測試函式）
 
 **改完快照的處理：** 只有確認變更是刻意的，才用
 `ALLOW_PROMPT_GOLDEN_UPDATE=1 python scripts/regen_prompt_goldens.py` 重生。
 不要手改 snapshot。
+
+**I-37 結構與傳輸稽核事實（查證於 58502e5，2026-12-13，by Antigravity）：**
+1. **傳輸與快取邊界實況**：`DefaultPromptContextBuilder.build()` 輸出單一純文字字串；三條正式 LLM 適配器（`OpenAICompatibleChatModel._build_payload` / `_build_responses_payload`、`AnthropicChatModel._build_payload`、`CloudGatewayChatModel._build_payload`）均只放固定 6 字 `_SYSTEM_PROMPT = "You are a roleplay character backend."` 於 system 欄，將整份組裝字串（含前綴、volatile、`recent_dialogue`、`latest_user_message`、`instructions_footer`）塞進單一 `role="user"` 訊息（Responses non-structured 路徑為頂層 `instructions`＋`input`）。`LATEST_USER_MESSAGE_MARKER` 僅在 `fake.py` 解析。`AnthropicChatModel` 未送出任何 `cache_control` 斷點（Anthropic 原生端點不會對 DH5 前綴做快取；OpenAI / DeepSeek / OpenRouter 僅靠 `messages[1].content` 隱式前綴比對）。
+2. **前綴佔比與靜態規則分布**：抽樣 5 個 golden case（`minimal` 6,270 chars 至 `full_material` 11,832 chars），DH5 前綴（`SECTION_ORDER[:19]`）無工具時僅佔 **28.0%–33.7%**（有工具 `tools_and_outcomes` 佔 **48.1%**）。反觀完全不隨單輪變動的靜態規則大幅留在 volatile 區：`instructions_footer`（#65，2,368 chars，佔 `minimal` 37.8% / `full_material` 20.0%）、`emotional_overload` 本體（#25，609 chars 常駐，僅末行閾值依 state 動態附加）、`presence_frame` 靜態規約（#20，381 chars）；且 `upcoming_days`（#37）無任何行程時仍固定輸出 101 chars 提示。
+3. **前綴區內的實際變動點**：`tools`（#17）在多跳工具最終跳清空（`tools_for_hop=[]`）或強制工具（`forced_tool_name`）時會變動，使後面的 `honesty_discipline`（#18）與 `health_care`（#19）一併失效；`residue`（#16）依 24 小時滑動窗與 `ctx.time.now` 進出；`birthday`（#14）於生日前 7 天逐日變化；`body_state`（#11）目前僅由角色更新 API 寫入，不在回合間自動漂移。
+4. **已查證的重複規則與失效方向參照**：
+   - 圖片交付／虛構照片／角色生活免工具規則於前綴區連續出現 **3 次**（`role_boundary.txt` #15、`tools_block.py` #17、`honesty.py` #18）。
+   - 「保護脆弱」出現 3 處（`turn_register`、`material_digest` / `self_reflection`、`instructions_footer`）；「保護脆弱 ≠ 接受離開／不准跳出戲框」於 `turn_register` 與 `instructions_footer`（第 2 段＋第 5 段「另外兩條紀律」）重複 3–4 次。
+   - `character_state`（#23）與 `state_behavior`（#24）相鄰重複印出同一組四項 0–100 數值。
+   - 失效 `上方`／`下方` 參照：`state.py::_render_emotional_overload_block`（#25）稱「上方記憶」但 `memory` 在 #58；`role_boundary.txt`（#15）稱「上面的『過去事件』『關係筆記』」但 `memory` 在 #58；`dialogue.py::_render_response_format_instruction`（#65）稱「下方格式範例」但範例在同一段前方；`schedule.py::_render_schedule_block` 的 `suppress_location`（引用「上方『世界框架 / 此刻所在』」）全程式無任何呼叫點傳 `True`。
+   - `PromptSectionContext` 同時在 `ctx.dialogue.turn_register_profile` 與頂層 `ctx.turn_register_profile` 保存同一欄位。
+5. **`material_digest` 實際縮減量**：預設啟用（`bootstrap/settings.py` `material_digest_enabled=True`），但於 `full_material`（11,832 chars，50 段）vs `material_digest_hit`（10,970 chars，46 段）僅縮減 **862 chars（7.3%）**，因被抑制的 5 段體積遠小於未受抑制的常駐規則與對話軌。
+
+**I-37 Phase A／Phase B 已落地調整（2026-12-13，by Antigravity）：**
+- **Phase A**：移除重複 `honesty_discipline`（以 `shared/role_boundary.txt` 為單一權威）、拆細 `instructions_footer.txt` 並移除重複段、精簡 `register_guidance_base.txt`、`character_state` 與 `state_behavior` 合併數值、修正 4 處失效方位參照、移除 `schedule.py` 死碼 `suppress_location` 並於無行程時略過 `upcoming_days`、移除 `PromptSectionContext` 重複頂層 `turn_register_profile`。
+- **Phase B**：拆分靜態 `emotional_overload_rules` 與動態 `emotional_overload_trigger`、將常駐規則（`最高原則之一/二`＋`性格狀態對照`＋`時間錨與日期權威`）提煉至 `core_principles`（`chat/instructions_footer` 被覆寫時自動隱藏）、`residue` 移出至動態區、`tools` 與 `birthday` 置於前綴最尾端（`minimal` 前綴佔比達 **63.0%**），並透過 `assemble_parts()` / `build_parts()` 經 `ChatModelPort(..., system_prompt=...)` 與適配器（`AnthropicChatModel` 加掛 `cache_control: {"type": "ephemeral"}`、`OpenAICompatibleChatModel`／`CloudGatewayChatModel` 置於 `system`／`instructions`、`MeteredChatModel`／`MetadataCapturingChatModel` 合併計費與 trace）送出。
 
 ---
 

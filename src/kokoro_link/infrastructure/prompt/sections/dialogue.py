@@ -25,6 +25,9 @@ from kokoro_link.domain.value_objects.presence_frame import (
 from kokoro_link.infrastructure.localization.fallback_texts import (
     localized_fallback_text,
 )
+from kokoro_link.infrastructure.prompt.open_loops import (
+    render_open_loops_lines,
+)
 from kokoro_link.infrastructure.prompt.register_blocks import (
     render_diversity_evidence_block,
 )
@@ -704,6 +707,14 @@ def _persona_curiosity(ctx: PromptSectionContext) -> list[str]:
     return _render_persona_curiosity_block(ctx.dialogue.persona_curiosity_plan)
 
 
+def _open_loops(ctx: PromptSectionContext) -> list[str]:
+    return render_open_loops_lines(
+        ctx.dialogue.due_open_loops,
+        local_tz=ctx.time.local_tz,
+        surface="chat",
+    )
+
+
 def _material_digest(ctx: PromptSectionContext) -> list[str]:
     return _render_material_digest_block(ctx.dialogue.material_digest)
 
@@ -775,6 +786,7 @@ SECTIONS: tuple[PromptSection, ...] = (
     section("diversity_evidence", _diversity_evidence),
     section("persona_self_check", _persona_self_check),
     section("persona_curiosity", _persona_curiosity),
+    section("open_loops", _open_loops),
     section("recent_dialogue", _recent_dialogue),
     section("stage_nudge", _stage_nudge),
     section("latest_user_message", _latest_user_message),

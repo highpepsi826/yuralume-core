@@ -7,9 +7,16 @@ sources:
   - src/kokoro_link/application/services/chat_service.py
   - src/kokoro_link/application/services/character_service.py
   - src/kokoro_link/application/services/current_intent_reconciler.py
+  - src/kokoro_link/application/services/dialogue_checkpoint/window.py
+  - src/kokoro_link/application/services/character_life_context.py
+  - src/kokoro_link/application/services/event_curator_service.py
+  - src/kokoro_link/application/services/event_seed_dispenser.py
+  - src/kokoro_link/application/services/schedule_weather_drift_service.py
   - src/kokoro_link/application/services/active_llm_provider.py
   - src/kokoro_link/application/services/proactive_dispatcher.py
+  - src/kokoro_link/bootstrap/settings.py
   - src/kokoro_link/infrastructure/prompt
+  - src/kokoro_link/infrastructure/prompt/sections/identity.py
   - src/kokoro_link/infrastructure/post_turn/llm_processor.py
   - src/kokoro_link/application/services/busy_defer_policy.py
   - src/kokoro_link/application/services/schedule_service.py
@@ -19,6 +26,13 @@ sources:
   - src/kokoro_link/domain/value_objects/presence_frame.py
   - src/kokoro_link/application/services/ongoing_interaction.py
   - src/kokoro_link/domain/value_objects/ongoing_interaction.py
+  - src/kokoro_link/application/services/messaging_dispatcher.py
+  - src/kokoro_link/infrastructure/llm/openai_compatible.py
+  - src/kokoro_link/contracts/reply_quality.py
+  - src/kokoro_link/infrastructure/diversity/reply_evidence.py
+  - src/kokoro_link/infrastructure/prompt/weather_freshness.py
+  - src/kokoro_link/infrastructure/self_repetition/llm_extractor.py
+  - src/kokoro_link/data/prompts/self_repetition/extractor.txt
   - src/kokoro_link/data/prompts/busy/decider.txt
   - src/kokoro_link/data/prompts/post_turn/processor.txt
   - src/kokoro_link/data/prompts/novelty_gate/gate.txt
@@ -27,10 +41,22 @@ sources:
   - src/kokoro_link/contracts/post_turn.py
   - src/kokoro_link/infrastructure/state/llm_current_intent_reviewer.py
   - src/kokoro_link/data/prompts/state/current_intent_reconcile.txt
+  - src/kokoro_link/api/routes/chat.py
+  - src/kokoro_link/application/services/chat_stream_relay.py
+  - src/kokoro_link/application/services/chat_turn_lease.py
+  - src/kokoro_link/infrastructure/persistence/sa_conversation_repository.py
+  - src/kokoro_link/infrastructure/persistence/models.py
+  - src/kokoro_link/application/services/turn_undo_service.py
+  - src/kokoro_link/domain/services/mirrored_message_dedup.py
   - frontend/src/utils/scheduleParticipants.ts
   - frontend/src/components/SchedulePanel.vue
   - frontend/src/components/PlayerScheduleCard.vue
   - frontend/src/components/PlayerGoalsPanel.vue
+  - src/kokoro_link/domain/entities/open_loop.py
+  - src/kokoro_link/application/services/open_loop_service.py
+  - src/kokoro_link/infrastructure/persistence/sa_open_loop_repository.py
+  - src/kokoro_link/infrastructure/prompt/open_loops.py
+  - src/kokoro_link/application/services/turn_undo/steps/open_loops.py
 symbols:
   - src/kokoro_link/application/services/character_service.py::_stamp_manual_current_intent
   - src/kokoro_link/application/services/chat_service.py::_register_recent_turns
@@ -49,6 +75,22 @@ symbols:
   - src/kokoro_link/application/services/chat_service.py::_generate_reply_with_tools
   - src/kokoro_link/application/services/chat_service.py::_maybe_defer_reply
   - src/kokoro_link/application/services/chat_service.py::_load_current_schedule
+  - src/kokoro_link/application/services/chat_service.py::_describe_calendar
+  - src/kokoro_link/application/services/chat_service.py::_describe_weather
+  - src/kokoro_link/application/services/character_life_context.py::_ambient_lines
+  - src/kokoro_link/application/services/chat_service.py::_load_world_event_context
+  - src/kokoro_link/application/services/chat_service.py::_load_world_event_recall
+  - src/kokoro_link/application/services/event_curator_service.py::EventCuratorService
+  - src/kokoro_link/application/services/event_seed_dispenser.py::EventSeedDispenser
+  - src/kokoro_link/application/services/schedule_weather_drift_service.py::ScheduleWeatherDriftService
+  - src/kokoro_link/contracts/reply_quality.py::ReplyDiversityEvidence
+  - src/kokoro_link/infrastructure/diversity/reply_evidence.py::build_reply_diversity_evidence
+  - src/kokoro_link/infrastructure/prompt/weather_freshness.py::render_weather_fact_lines
+  - src/kokoro_link/application/services/chat_service.py::_maybe_schedule_repetition_check
+  - src/kokoro_link/application/services/chat_service.py::_reply_quality_risk_score
+  - src/kokoro_link/application/services/dialogue_checkpoint/window.py::PROMPT_RAW_TAIL_MESSAGES
+  - src/kokoro_link/bootstrap/settings.py::MINIMUM_DIALOGUE_WINDOW_MESSAGES
+  - src/kokoro_link/infrastructure/prompt/sections/identity.py::_CORE_PRINCIPLES_LINES
   - src/kokoro_link/application/services/busy_defer_policy.py::BUSY_REPLY_DECIDER_INVOKE_FLOOR
   - src/kokoro_link/application/services/schedule_service.py::apply_adjustments
   - src/kokoro_link/application/services/schedule_service.py::resolve_current
@@ -61,6 +103,9 @@ symbols:
   - src/kokoro_link/infrastructure/prompt/sections/schedule.py::_render_schedule_block
   - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_STAGE_PRESENCE_GUIDANCE
   - src/kokoro_link/domain/value_objects/presence_frame.py::PresenceFrame
+  - src/kokoro_link/application/services/messaging_dispatcher.py::handle_inbound
+  - src/kokoro_link/application/services/messaging_dispatcher.py::_send_generation_failure_notice
+  - src/kokoro_link/infrastructure/llm/openai_compatible.py::_generate_primary
   - src/kokoro_link/application/services/ongoing_interaction.py::resolve_ongoing_interaction
   - src/kokoro_link/domain/value_objects/ongoing_interaction.py::OngoingInteraction
   - src/kokoro_link/domain/value_objects/ongoing_interaction.py::schedule_yields_to_conversation
@@ -79,7 +124,29 @@ symbols:
   - src/kokoro_link/infrastructure/state/llm_current_intent_reviewer.py::_parse
   - src/kokoro_link/infrastructure/state/llm_current_intent_reviewer.py::_build_prompt
   - src/kokoro_link/application/services/current_intent_reconciler.py::_build_recent_dialogue
+  - src/kokoro_link/api/routes/chat.py::_CHAT_SSE_HEARTBEAT_SECONDS
+  - src/kokoro_link/application/services/chat_stream_relay.py::DETACHED_TURN_TIMEOUT_SECONDS
+  - src/kokoro_link/application/services/chat_stream_relay.py::TurnStreamRelay
+  - src/kokoro_link/application/services/chat_stream_relay.py::next_frame
+  - src/kokoro_link/application/services/chat_turn_lease.py::DEFAULT_TURN_LEASE_TTL_SECONDS
+  - src/kokoro_link/application/services/chat_service.py::get_latest_conversation
+  - src/kokoro_link/infrastructure/persistence/sa_conversation_repository.py::latest_for_character
+  - src/kokoro_link/infrastructure/persistence/sa_conversation_repository.py::latest_page_for_character
+  - src/kokoro_link/infrastructure/persistence/sa_conversation_repository.py::unified_page_for_character
+  - src/kokoro_link/infrastructure/persistence/models.py::MessagingAccountRow
+  - src/kokoro_link/application/services/messaging_dispatcher.py::_ensure_conversation
+  - src/kokoro_link/application/services/turn_undo_service.py::undo_last_turn
+  - src/kokoro_link/domain/services/mirrored_message_dedup.py::dedupe_mirrored_messages
+  - src/kokoro_link/domain/services/mirrored_message_dedup.py::dedupe_unified_display_messages
   - frontend/src/utils/scheduleParticipants.ts::isSharedWithOperator
+  - src/kokoro_link/application/services/open_loop_service.py::OpenLoopService
+  - src/kokoro_link/infrastructure/persistence/sa_open_loop_repository.py::SAOpenLoopRepository
+  - src/kokoro_link/infrastructure/prompt/open_loops.py::render_open_loops_lines
+  - src/kokoro_link/application/services/turn_undo/steps/open_loops.py::OpenLoopDeleteStep
+  - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_render_open_loop_section
+  - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_parse_new_open_loops
+  - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_parse_open_loop_updates
+  - src/kokoro_link/application/services/chat_service.py::_load_due_open_loops
 ---
 
 # 流程：聊天回合
@@ -155,6 +222,47 @@ sequenceDiagram
 - `_resolve_image_trigger` (2253) + `StageNudgeTurn.resolve` (2260) — 剝掉 `/pic`
   標記、解析 stage nudge
 - `_maybe_apply_idle_drift` (2274) — 長期未互動的心情漂移（LLM key `idle_drift`）
+
+#### 對話視窗、事實衝突與現實世界脈絡的實際閘門（查證於 e095082，2026-12-13）
+
+- **對話視窗與原文尾端**：
+  - `chat_service.py::_RECENT_MESSAGE_LIMIT = 16`（自 `8` 調升）為未啟用 DH3 checkpoint 擴展時的預設載入上限。
+  - `dialogue_checkpoint/window.py::PROMPT_RAW_TAIL_MESSAGES = 6`（自 `3` 調升，亦綁定為 `chat_service.py::_PROMPT_RAW_RECENT_MESSAGE_LIMIT`）是必定原文保留的尾端則數（約 3 輪完整往返），由 prompt 組裝器、checkpoint updater（拒收尾端）與 turn undo guard 三方共用；介於 checkpoint 與 raw tail 之間的 `middle` 在預算內原文渲染，超預算由 updater 合併。
+  - 三個常數之間有一條測試強制的幾何關係（`tests/unit/test_dialogue_checkpoint_settings.py::test_the_floor_is_pinned_to_the_constants_it_is_derived_from`）：`MINIMUM_DIALOGUE_WINDOW_MESSAGES`（`bootstrap/settings.py`，`16`）`== chat_service.py::_RECENT_MESSAGE_LIMIT`，且必須 `> PROMPT_RAW_TAIL_MESSAGES + WINDOW_PRESSURE_SAFETY_MARGIN`（`window.py::WINDOW_PRESSURE_SAFETY_MARGIN = 3`；目前 `16 > 6 + 3`）。換句話說，調大 raw tail 則數時，`_RECENT_MESSAGE_LIMIT` 與 `MINIMUM_DIALOGUE_WINDOW_MESSAGES` 必須同步調大到至少「新 raw tail + 4」以上，否則這條測試會先炸。
+- **事後記憶假設分離與聊天事實衝突優先序（I-35 Phase 1 B1/B2，2026-12-13）**：
+  - `data/prompts/post_turn/processor.txt` 加入獨立的「事實與假設區分紀律」段，明文禁止將假設性討論、玩笑、反話或「如果…會怎樣」寫成既成事實寫入 `memories`（極少數需留存時須明標「（假設討論／開玩笑）」且 `salience <= 0.35`）、也禁止據此輸出 `schedule_adjustments` 或 `message_promises`。
+  - `infrastructure/prompt/sections/identity.py::_CORE_PRINCIPLES_LINES`（位於可快取前綴 `core_principles` 內）加入「事實衝突優先序」（**最新明確的對話決定與現場共識 ＞ 即時天氣與物理現實 ＞ 原訂今日行程 ＞ 較舊記憶或故事節拍**）與「假設與玩笑區分」；同時 `infrastructure/prompt/sections/schedule.py::_render_schedule_block` 在非進行中互動分支把標題自過強的「唯一真實來源…一律以本段為準」軟化為「基準…依上方『事實衝突優先序』以現場對話與現實為準」。
+- **日曆、天氣與世界事件（新聞）的實際注入與閘門**：
+  - `chat_service.py::_describe_calendar` 與 `_describe_weather`（透過 `ScheduleService`，天氣為 async Open-Meteo adapter）皆依 `operator` 所在地／時區取值並 fail-soft 回空字串；在 `order.py::SECTION_ORDER` 中位於 `timing` 之後、`schedule` 之前（每輪重算區，不屬前綴快取）。
+  - `chat_service.py::_load_world_event_context`（最多 peek **2** 則未領取事件，原 3 則，I-35 Phase 2A 收斂；前綴補 `prompt_location_fact(operator)`）與 `_load_world_event_recall`（`_WORLD_EVENT_RECALL_LIMIT = 3`、`_WORLD_EVENT_RECALL_MAX_AGE_DAYS = 3` 天內，用於接續主動訊息已消耗的新聞話題）**皆受 `character.world_awareness_enabled` 閘門控制**；關閉時兩段皆為空。
+  - **此閘門現已覆蓋聊天與生活脈絡中的日曆與天氣**（I-36，查證於 2026-12-12）：`chat_service.py::_describe_calendar(today_local, *, character, operator=None)` 與 `_describe_weather(today_local, *, character, operator=None)` 均接收 `character` 並檢查 `getattr(character, "world_awareness_enabled", False)`（兩個呼叫點皆已傳入 `character`），為 `False` 時直接回傳 `""`，使奇幻／異世界或手動關閉此旗標的角色不再收到現實天氣與公眾假期。
+  - **`character_life_context.py::_ambient_lines` 亦已對齊同一閘門**（I-36，查證於 2026-12-12）：`_ambient_lines` 與同檔的 `_world_event_lines` 一致，開頭先檢查 `getattr(character, "world_awareness_enabled", False)`，關閉時直接回傳 `()`；另 `_ambient_lines` 的 docstring 記錄了一條同層事實：天氣／節慶的 `operator` 解析在跨玩家 encounter 時，由發起方的 operator 決定（2026-07-26 owner 決策），而非 site-level fallback。（註：`feed_composer_service.py` 與 `proactive_dispatcher.py` 仍有各自的日曆／天氣輔助方法，不在本次 I-36 範圍內。）
+  - 該欄位的建立時預設不是全域固定值：DTO 層 `world_awareness_enabled: bool | None = None` 表示「交給服務決定」，由 `domain/value_objects/world_frame.py::default_world_awareness_enabled(frame)` 依角色的 `world_frame` 決定——`modern`／`any` 預設為 `True`，`fantasy`／`school`／`custom` 及任何未識別值預設為 `False`；一旦建立時有明確值（含明確 `False`）即永遠覆蓋此預設（遷移 `alembic/versions/r9f6d3e20015_character_world_awareness.py`）。
+
+#### `describe_calendar` 實際輸出診斷（C1，查證於 2026-12-04，由 Claude；2026-12-04 同日更正）
+
+I-18 原始問題陳述是「角色好像不知道今天星期幾、明天是不是假期」，但完整讀過管線後，**計算邏輯本身跟原始問題陳述的假設不符**——這不是一個尚待建置的功能，而是一個已經存在、相當完整、且經查證**目前在生產環境正確啟用**的功能：
+
+- **渲染內容遠比「星期幾」豐富**：`infrastructure/calendar/facts.py::build_calendar_facts` 產出 `CalendarFacts`，包含今日 ISO 日期＋星期標籤、是否國定假日（含假日名稱）、是否落在連續假期區間內（`_detect_run`，含「連假第 N 天／連假最後一天」framing，上限 `_MAX_RUN_LENGTH=10` 天防止資料異常）、未來 `_LOOKAHEAD_DAYS=14` 天內最近的國定假日、過去 `_LOOKBACK_DAYS=14` 天內最近的國定假日、季節標籤。`to_prompt_block()` 把這些渲染成完整中文區塊，`sections/schedule.py::_render_calendar_block` 原文整段注入 prompt，**沒有截斷**（`_calendar` 區段呼叫 `_render_calendar_block(ctx.schedule.calendar_context)`，後者只在空字串時回傳 `[]`，非空則整段帶 `.strip()` 貼入）。
+- **Region 解析走每個角色自己的 operator，不是部署層固定值**：`chat_service.py::_describe_calendar` → `ScheduleService.describe_calendar` → `_calendar_context_port.describe(target, region=calendar_region_from_operator(operator))`；`calendar_region_from_operator`（`location_context.py:12`）讀 `operator.country_code`，`None` 時才落回 provider 建構時的部署預設值。驗證過 owner 自己的生產庫：兩個 operator profile 的 `country_code` 都已正確設為 `HK`，不是空值，所以不會落回部署預設。
+- **開關有 admin UI，而且會熱重載——這點本次審查第一次查證時誤判，已更正**：`frontend/src/pages/admin/SiteSettingsAdminPage.vue` 有一個完整的「行事曆」區塊（i18n 鍵 `admin.siteSettings.calendar.*`），含「啟用行事曆」checkbox 與地區輸入框，透過 `PUT /api/v1/admin/app-settings/calendar` 寫入 `app_runtime_settings` 表（鍵名是 `site.calendar`，**不是**裸的 `calendar`——第一次查證用錯鍵名才誤判成「沒有覆寫列」）。容器內確實有 `bootstrap/site_settings_providers.py::ReloadableCalendarProvider`（`container.py:3707` 建構），每次讀取都跟 `SiteSettingsHolder.calendar()` 的快取快照比對，不同就重建底層 `HolidaysCalendarProvider`——跟天氣/GeoIP 走同一套熱重載機制，不需要重啟容器。
+- **生產環境實際狀態（唯讀查詢重新核對，2026-12-04）**：`app_runtime_settings` 表的 `site.calendar` 鍵值為 `{"enabled":true,"region":"HK"}`（寫入時間 2026-08-09），即行事曆功能**目前已啟用，地區正確設為香港**，與兩個 operator profile 的 `country_code=HK` 一致。
+- **結論**：C1 診斷完整結束——機制正確、開關存在、目前生產環境已開啟且地區正確。I-18 原始症狀（如果仍在發生）**不是**行事曆功能被關閉或配置錯誤造成的；若角色回覆仍顯得缺乏時間感，根因在別處（例如 prompt 組裝的其他環節、或症狀本身已經是舊的）。
+- **與專案自己文件的矛盾（已於 I-35 Phase 1 C1 清理，2026-12-13）**：`FEATURE_MANUAL.md` 原已知限制清單第 7 條把 `I-18`（日期時間感）列為「待調查」與 §4.4 矛盾，現已移除該過時條目並重編後續編號。
+  - 聊天路徑（`chat_service.py`）與主動／角色互動路徑（`character_life_context.py`）各自組裝這三類現實脈絡，沒有共用同一份快取或渲染結果。
+
+#### 反重複管線、世界事件策展與天氣漂移實況（查證並更新於 I-35 Phase 2A＋I-42，2026-12-13）
+
+- **三層反重複與語感破框防線（`I-42` + `E1`）**：
+  - **前防（尾端文風與近期自言提醒）**：`data/prompts/chat/instructions_footer_style.txt` 與 `sections/dialogue.py::_render_recent_self_lines_block` 明確禁避機械對稱句（「不是…而是…」等）、三段工整模板、連續問句收尾與齊一字數，要求長短句交錯、錯開開場／收尾形態並納入 `E1` 非對稱主動性（小岔題／溫和異議）。
+  - **中防（跨通道每 3 輪句構點名）**：`chat_service.py::_DEFAULT_SELF_REPETITION_INTERVAL` 縮短為 `3`，`_self_repetition_cache` 改以 `character_id` 鍵值快取（跨 Telegram／Web 共享），`_do_repetition_check` 優先讀取 `recent_messages_for_character` + `dedupe_mirrored_messages`；`data/prompts/self_repetition/extractor.txt` 改為針對「句型骨架、開場／收尾定型與節奏慣性」輸出第二人稱建議。
+  - **後防（非攔截式節奏統計＋`novelty_gate`）**：`infrastructure/diversity/reply_evidence.py::build_reply_diversity_evidence` 除 embedding cosine 外，新增純觀測 `ReplyDiversityEvidence.cadence_evidence_lines`（連續問句收尾、相似開場形態、字數變異係數 `< 0.15`），僅作為路由風險訊號（`_reply_quality_risk_score` 權重 `0.7`）與裁判證據（`register_blocks.py`、`llm_novelty_gate.py`），並於 `data/prompts/novelty_gate/gate.txt` 將跨話題句構同構納入 `formulaic=true`（嚴守 LLM-first，不硬攔）。
+- **世界事件策展與排序（`D1`）**：
+  - `application/services/event_seed_dispenser.py::EventSeedDispenser` 僅負責原子領取（`claim`／`commit`／`release`）與聊天唯讀 `peek(limit=2)`，不做興趣評分。
+  - 真正策展篩選在 `application/services/event_curator_service.py::EventCuratorService`（`curate()`）：先檢查 `character.world_awareness_enabled` 與 `operator_region`，再以角色＋玩家興趣向量對 `window_days=7`、`candidate_pool_size=300` 做 embedding cosine 排序（預設 `match_threshold=0.38`、`exclude_threshold=0.55`、`max_new_per_pass=8`、收件匣上限 `30`）。
+- **天氣漂移矯正與節慶／天氣語氣原則（`B3`、`C2`、`D2`）**：
+  - `application/services/schedule_weather_drift_service.py::ScheduleWeatherDriftService`（`vet()`）開頭已對齊 `character.world_awareness_enabled` 閘門（關閉時立即返回 `None`），針對當前與未來 2 段（4 小時 `_WINDOW_HORIZON`，排除 `OPERATOR_INVOLVEMENT_ROLES` 與 `encounter_partner`）改寫受天氣影響的行程；`data/prompts/schedule/weather_drift.txt` 要求因天氣突變移至室內或改法時於 `description` 保留簡短轉折原因。
+  - `sections/schedule.py::_render_calendar_block` 與 `weather_freshness.py::render_weather_fact_lines` 維持事實層純淨，僅於提示外框補上節慶前中後語氣（`C2`）與顯著天氣原則（`D2`）。
 
 #### 長時間空白在聊天中如何呈現（查證於 bb2a588，2026-11-22）
 
@@ -581,6 +689,29 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
   已漂移（例如 `_maybe_defer_reply` 的呼叫點、`_run_post_turn` 本體）。以
   symbol 名稱搜尋為準；整頁重新對照時一併修正。
 
+## 回合失敗時發生什麼（查證於 b6324db，2026-11-30）
+
+`messaging_dispatcher.py::handle_inbound` 只把兩種例外交還給傳輸層重送：
+`ConversationBusyError` 與 `ServerDrainingError`。兩者都成立於回合**尚未寫入任何
+狀態**之前，且先 `_rollback_delivery` 釋放去重標記，讓 Telegram 重投遞。
+
+其餘任何例外（供應商 5xx、回應解析失敗、post-turn 例外）走同一條路：
+`_send_generation_failure_notice` 送一則固定的 `channel.reply_generation_failed`
+文案（deterministic，不再呼叫 LLM），receipt 記為 `generation_failed` /
+`chat_service_error`，然後**直接 return**。訊息不會重送——回合可能已寫入部分狀態
+並計費，重跑不安全——玩家必須自己再開口一次。
+
+供應商端的暫時性錯誤沒有重試。`openai_compatible.py::_generate_primary` 內的
+`post_completion` 只對「錯誤內容明示要改 payload」的情形重試
+（`_MAX_PRESCRIBED_RETRIES`：改模型名、`max_tokens` 改名、system 併入 user、
+丟未知參數），5xx 直接 `_raise_with_body` 拋出。**一次 502 就越過整個回合。**
+也沒有跨供應商自動切換；換供應商只能由管理端改設定。
+
+查「聊天到底打去哪個供應商」時，`active_llm_provider.py` 的解析順序是：
+角色 `feature_models` → 全域 `feature_models`（聊天看 `feature_models.chat`）
+→ 全域 `active_model` → container 預設。**`active_model` 不一定是聊天用的那個**；
+管理端改了主模型挑選器，聊天仍可能走 `feature_models.chat` 指定的 provider。
+
 ## 串流路徑的差異
 
 `_start_message_stream` (2783) 重複前置與步驟 1–24，然後：
@@ -591,6 +722,24 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
   `_resolve_addresses` (3157)、`_load_address_change_lines` (3161)
 - 品質閘門：`_reply_quality_gate_required` (3277) → `_review_chat_draft` (3290)
 - 持久化與 post-turn 交給回傳的 `StreamFinalizer`
+
+### SSE 心跳與 `TurnStreamRelay` detach 機制（查證於 b097484，2026-12-06，已部署）
+
+- 網頁聊天（含同場 `web_stage`）在未啟用 durable chat 前端時，由 `POST /api/v1/chat/messages/stream`（`api/routes/chat.py`）驅動；`TurnStreamRelay`（`chat_stream_relay.py`）將回合的 token drain 與 `finalizer.finish` 放到獨立 task，使客戶端斷線時不直接中止生成。
+- 路由的 `event_generator()` 以迴圈呼叫 `TurnStreamRelay.next_frame(timeout=_CHAT_SSE_HEARTBEAT_SECONDS)`（`15.0s`），逾時送出 `: heartbeat\n\n` 後繼續，收到 `None` 才結束。`next_frame` 直接對 `asyncio.Queue.get()` 做 `wait_for`，取消 waiter 不會破壞佇列或提早觸發 `relay.detach()`（取代先前對 `anext(relay.frames())` 做 `wait_for` 而在 15s 誤殺 async generator 的缺陷 PF-21）。
+- `DETACHED_TURN_TIMEOUT_SECONDS`（`300.0s`，對齊 LLM 單次 HTTP read timeout）與 `chat_turn_lease.py::DEFAULT_TURN_LEASE_TTL_SECONDS`（`180s`）已脫鉤：後者只限制**進程崩潰**後的對話鎖殘留時間（存活中的回合每 `ttl/3 = 60s` 續約，最長 `900s`），前者限制**客戶端真的斷線後仍存活**的回合最多佔用對話多久，使含生圖的斷線回合有 300s 窗口完成。
+
+## 跨通道訊息讀取與通訊帳號限制（查證於 3e8ac31，2026-12-12）
+
+- **網頁聊天讀取預設只取 `source="web"`，可選 `unified=true` 跨通道檢視（I-39，2026-12-12）**：`GET /api/v1/chat/characters/{character_id}/conversations/latest`（`api/routes/chat.py`）呼叫 `ChatService.get_latest_conversation`；預設（`unified=false`）仍走 `SAConversationRepository.latest_for_character` / `latest_page_for_character`（預設 `source="web"`），供舊前端與斷線復原使用。網頁聊天面板現改傳 `unified=true`（及 `(created_at, id)` keyset 游標 `before_cursor`）呼叫 `SAConversationRepository.unified_page_for_character`，跨來源合併訊息並以 `dedupe_unified_display_messages` 對 10 分鐘內扇出鏡像做偏好 `web` 的展示去重，同時維持回傳的 `id` 鎖定 `web` 對話（無網頁對話時為 `null`）。
+- **通訊平台帳號每角色限一組且固定為 messaging 語境**：`MessagingAccountRow`（`infrastructure/persistence/models.py`）定義 `uq_messaging_accounts_platform_character`（`UNIQUE(platform, character_id)`），限制每個角色在單一平台最多只能有一組 bot 帳號。`MessagingDispatcher.handle_inbound` 一律以 `PresenceFrame.messaging(...)` 進入回合，並透過 `_ensure_conversation` 為每個外部通道綁定獨立的 `Conversation(source=account.platform.value)`。
+- **撤回單一對話限制與跨通道扇出鏡像去重（查證於 c23c8a7，2026-12-12）**：`TurnUndoService.undo_last_turn(conversation_id)` 只會讀取並回滾該單一 `conversation_id` 的最新一筆 journal，不感知其他通道上更新的回合；另 `mirrored_message_dedup.py::dedupe_mirrored_messages` 會在 10 分鐘（`DEFAULT_MIRROR_WINDOW`）內合併相同 `(role, kind, normalized_text, attachment_urls)` 的跨通道扇出鏡像，且固定保留**最早**那一筆以確保 checkpoint 游標一致。
+
+## 開放話題追蹤（Open-Loop Persistence，I-35 Phase 2B / A2）（查證於 2026-12-13）
+
+- **資料表與容量上限**：`ConversationOpenLoopRow`（`infrastructure/persistence/models.py`、`alembic/versions/a2o9p3n10064_conversation_open_loops.py`）儲存每組 `(character_id, operator_id)` 尚未結案的玩家近況／待辦（status 為 `open`／`asked`／`resolved`／`expired`／`dismissed`）。`OpenLoopService`（`application/services/open_loop_service.py`）強制進行中上限 **5** 筆、正規化主題去重、預設追蹤時間 `+18h`、過期 `+7d`（上限 `+14d`），且 `asked` 後 **48h** 未回覆於下次讀取時惰性標記 `expired`。`content_mode == "nsfw"` 時跳過新建。
+- **聊天與主動投放**：`ChatService._load_due_open_loops` 每次讀取前先清理過期，再取最多 2 筆到期項目填入 `DialogueContext.due_open_loops`，由 `sections/order.py` volatile 區的 `"open_loops"`（`render_open_loops_lines`）渲染，空時回 `[]` 不動到 `stable_prefix`。`ProactiveDispatcher` 透過 `get_due_for_proactive` 取最多 1 筆放進 `ProactiveContext.due_open_loops` 並由 `LLMProactiveDecider` 渲染柔和提示，且僅於 `ProactiveOutcome.SENT` 送出後呼 `mark_proactive_asked(surface="proactive")`。
+- **Post-turn 與撤回**：`ChatService._do_post_turn` 先讀取當下 active open loops，傳入 `PostTurnProcessorPort.process(..., active_open_loops=...)`（以 `_accepts_keyword` 保護相容 stub），於同一次 LLM 呼叫同時產出 `new_open_loops`（最多 2 筆）與 `open_loop_updates`（依 shown 集合交集與 `OPEN_LOOP_SHORT_ID_CHARS=8` 驗證），並於 `UndoneTurnGate` 檢查後寫回。`TurnUndoService` 的 `OpenLoopDeleteStep` 會依 `turn_started_at` 刪除該輪新建的 open loop。
 
 ## 不可違反
 

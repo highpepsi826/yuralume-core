@@ -39,6 +39,7 @@ from kokoro_link.domain.entities.character_goal import CharacterGoal
 from kokoro_link.domain.entities.conversation import Conversation, Message
 from kokoro_link.domain.entities.feed_post import FeedPost
 from kokoro_link.domain.entities.memory_item import MemoryItem
+from kokoro_link.domain.entities.open_loop import OpenLoop
 from kokoro_link.domain.entities.proactive_attempt import ProactiveAttempt
 from kokoro_link.domain.entities.schedule import (
     DailySchedule,
@@ -210,6 +211,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         stage_nudge: bool = False,
         ongoing_interaction: "OngoingInteraction | None" = None,
         due_promises: "tuple[DuePromise, ...]" = (),
+        due_open_loops: "tuple[OpenLoop, ...] | list[OpenLoop] | None" = None,
     ) -> str:
         """Render the chat prompt as one combined string."""
         return self.build_parts(
@@ -272,6 +274,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
             stage_nudge=stage_nudge,
             ongoing_interaction=ongoing_interaction,
             due_promises=due_promises,
+            due_open_loops=due_open_loops,
         ).combined
 
     def build_parts(
@@ -336,6 +339,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         stage_nudge: bool = False,
         ongoing_interaction: "OngoingInteraction | None" = None,
         due_promises: "tuple[DuePromise, ...]" = (),
+        due_open_loops: "tuple[OpenLoop, ...] | list[OpenLoop] | None" = None,
     ) -> PromptParts:
         """Render the chat prompt split into ``(stable_prefix, volatile_turn)``."""
         context = self._build_context(
@@ -397,6 +401,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
                 stage_nudge=stage_nudge,
                 ongoing_interaction=ongoing_interaction,
                 due_promises=due_promises,
+                due_open_loops=due_open_loops,
         )
         override_ctx = (
             request_template_overrides(template_overrides)
@@ -473,6 +478,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         stage_nudge: bool,
         ongoing_interaction: "OngoingInteraction | None" = None,
         due_promises: "tuple[DuePromise, ...]" = (),
+        due_open_loops: "tuple[OpenLoop, ...] | list[OpenLoop] | None" = None,
     ) -> PromptSectionContext:
         """Freeze this turn into the snapshot every section reads.
 
@@ -559,6 +565,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
                 retry_directive=retry_directive,
                 presence_frame=presence_frame or PresenceFrame.web_stage(),
                 stage_nudge=stage_nudge,
+                due_open_loops=tuple(due_open_loops or ()),
             ),
             tools=ToolsContext(
                 available_tools=tuple(available_tools or ()),

@@ -275,6 +275,10 @@ from kokoro_link.infrastructure.repositories.in_memory_runtime_process_heartbeat
 from kokoro_link.contracts.runtime_process_heartbeats import (
     RuntimeProcessHeartbeatRepositoryPort,
 )
+from kokoro_link.contracts.open_loop import OpenLoopRepositoryPort
+from kokoro_link.application.services.open_loop_service import (
+    OpenLoopService,
+)
 from kokoro_link.application.services.operator_persona_service import (
     OperatorPersonaService,
 )
@@ -1410,6 +1414,8 @@ class ServiceContainer:
     persona_dream_service: PersonaDreamService | None = None
     persona_curiosity_service: PersonaCuriosityService | None = None
     persona_curiosity_planner: PersonaCuriosityPlannerPort | None = None
+    open_loop_repository: OpenLoopRepositoryPort | None = None
+    open_loop_service: OpenLoopService | None = None
     character_relationship_repository: CharacterRelationshipRepositoryPort | None = None
     character_peer_profile_repository: CharacterPeerProfileRepositoryPort | None = None
     character_social_knowledge_service: CharacterSocialKnowledgeService | None = None
@@ -3453,11 +3459,29 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
     persona_dream_service: PersonaDreamService | None = None
     persona_curiosity_service: PersonaCuriosityService | None = None
     persona_curiosity_planner: PersonaCuriosityPlannerPort | None = None
+    open_loop_repository: OpenLoopRepositoryPort | None = None
+    open_loop_service: OpenLoopService | None = None
     persona_repository = None  # hoisted so the scheduler can inject it
     # Hoisted for the same reason: the turn-undo wiring below needs the
     # repository itself, not the service, and it must read ``None`` on a
     # deployment where persona is off rather than NameError.
     persona_curiosity_repository = None
+    if app_settings.use_database:
+        from kokoro_link.infrastructure.persistence.sa_open_loop_repository import (
+            SAOpenLoopRepository,
+        )
+        open_loop_repository: OpenLoopRepositoryPort = SAOpenLoopRepository(
+            db_session_factory,
+        )
+    else:
+        from kokoro_link.infrastructure.repositories.in_memory_open_loops import (
+            InMemoryOpenLoopRepository,
+        )
+        open_loop_repository = InMemoryOpenLoopRepository()
+    open_loop_service = OpenLoopService(
+        repo=open_loop_repository,
+        clock=clock,
+    )
     if app_settings.use_database and app_settings.persona.enabled:
         from kokoro_link.application.services.operator_persona_service import (
             OperatorPersonaService as _OperatorPersonaService,
@@ -5004,6 +5028,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         relationship_seed_repository=relationship_seed_repository,
         persona_curiosity_service=chat_persona_curiosity_service,
         persona_curiosity_planner=chat_persona_curiosity_planner,
+        open_loop_service=open_loop_service,
         prompt_material_digester=prompt_material_digester,
         prompt_material_digest_enabled=app_settings.prompt_quality.material_digest_enabled,
         prompt_material_digest_store=prompt_material_digest_store,
@@ -5488,6 +5513,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         quiet_hours_service=quiet_hours_service,
         persona_curiosity_service=proactive_persona_curiosity_service,
         persona_curiosity_planner=proactive_persona_curiosity_planner,
+        open_loop_service=open_loop_service,
         operator_profile_service=operator_profile_service,
         turn_recorder=turn_recorder,
         emotion_event_repository=emotion_event_repository,
@@ -6307,6 +6333,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         scene_session_repository=story_scene_session_repository,
         encounter_intent_repository=character_encounter_intent_repository,
         persona_curiosity_repository=persona_curiosity_repository,
+        open_loop_repository=open_loop_repository,
         story_event_repository=story_event_repository,
         # DH3 — ``None`` while the flag is off, which is what keeps the
         # rollback's step count and query count exactly what they were.
@@ -7087,6 +7114,8 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         persona_dream_service=persona_dream_service,
         persona_curiosity_service=persona_curiosity_service,
         persona_curiosity_planner=persona_curiosity_planner,
+        open_loop_repository=open_loop_repository,
+        open_loop_service=open_loop_service,
         character_relationship_repository=character_relationship_repository,
         character_peer_profile_repository=character_peer_profile_repository,
         character_social_knowledge_service=character_social_knowledge_service,

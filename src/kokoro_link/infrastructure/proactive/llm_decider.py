@@ -50,6 +50,9 @@ from kokoro_link.infrastructure.prompt.current_intent import (
 from kokoro_link.infrastructure.prompt.operator_language import (
     render_operator_language_hint,
 )
+from kokoro_link.infrastructure.prompt.open_loops import (
+    render_open_loops_lines,
+)
 from kokoro_link.infrastructure.prompt.outcome_claim_honesty import (
     append_honesty_correction,
 )
@@ -301,6 +304,14 @@ def _build_prompt(context: ProactiveContext) -> str:
     )
     if persona_curiosity_lines:
         sections.append("\n".join(persona_curiosity_lines))
+
+    open_loop_lines = render_open_loops_lines(
+        context.due_open_loops,
+        local_tz=context.local_tz,
+        surface="proactive",
+    )
+    if open_loop_lines:
+        sections.append("\n".join(open_loop_lines))
 
     state_lines = [
         f"- 情緒：{state.emotion}",

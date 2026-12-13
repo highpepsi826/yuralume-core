@@ -34,6 +34,7 @@ from kokoro_link.domain.entities.character_goal import CharacterGoal
 from kokoro_link.domain.entities.conversation import Conversation, Message
 from kokoro_link.domain.entities.feed_post import FeedPost
 from kokoro_link.domain.entities.memory_item import MemoryItem
+from kokoro_link.domain.entities.open_loop import OpenLoop
 from kokoro_link.domain.entities.operator_profile import OperatorProfile
 from kokoro_link.domain.entities.proactive_attempt import ProactiveAttempt
 from kokoro_link.domain.entities.schedule import DailySchedule, ScheduleActivity
@@ -146,6 +147,7 @@ class DialogueContext:
     retry_directive: str | None
     presence_frame: PresenceFrame
     stage_nudge: bool
+    due_open_loops: tuple[OpenLoop, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -76,6 +76,7 @@ from kokoro_link.application.dto.character_backup.persona import (
     OperatorAddressChangeLogBackupRecord,
     OperatorAddressPreferenceBackupRecord,
     OperatorProfileFieldBackupRecord,
+    ConversationOpenLoopBackupRecord,
     PersonaCuriosityAttemptBackupRecord,
     PlayerPersonaNoteBackupRecord,
 )
@@ -343,6 +344,12 @@ CHARACTER_BACKUP_TABLE_RULES: tuple[BackupTableRule, ...] = (
         classification=BackupClassification.CARRY,
         reason="好奇心提問 ledger——避免還原後重複追問已問過的題。",
         dto=PersonaCuriosityAttemptBackupRecord,
+    ),
+    BackupTableRule(
+        table="conversation_open_loops",
+        classification=BackupClassification.CARRY,
+        reason="玩家未完待辦與開放話題 ledger——還原後延續自然掛念，不丟失已記掛的近況。",
+        dto=ConversationOpenLoopBackupRecord,
     ),
     BackupTableRule(
         table="daily_schedules",

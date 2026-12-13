@@ -54,6 +54,7 @@ from kokoro_link.application.services.turn_undo.steps import (
     GoalRestoreStep,
     MaterialDigestCacheInvalidateStep,
     MemoryDeleteStep,
+    OpenLoopDeleteStep,
     PendingFollowUpRestoreStep,
     PersonaCuriosityDeleteStep,
     PersonaEvidenceRejectStep,
@@ -82,6 +83,7 @@ UNDO_STEPS: tuple[UndoStep, ...] = (
     SceneSessionRestoreStep(),
     EncounterIntentDeleteStep(),
     PersonaCuriosityDeleteStep(),
+    OpenLoopDeleteStep(),
     StoryEventDeleteStep(),
     MaterialDigestCacheInvalidateStep(),
 )

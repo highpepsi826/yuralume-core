@@ -63,6 +63,7 @@ class UndoTally:
     the journal proves no arc existed pre-turn."""
     deleted_encounter_intents: int = 0
     deleted_curiosity_attempts: int = 0
+    deleted_open_loops: int = 0
     deleted_story_events: int = 0
     # --- DH3: the one subsystem that cannot be rolled back -----------
     marked_checkpoint_stale: bool = False
@@ -98,6 +99,7 @@ class UndoResult:
     deleted_created_arc: bool = False
     deleted_encounter_intents: int = 0
     deleted_curiosity_attempts: int = 0
+    deleted_open_loops: int = 0
     deleted_story_events: int = 0
     marked_checkpoint_stale: bool = False
 

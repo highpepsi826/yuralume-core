@@ -269,9 +269,13 @@ if TYPE_CHECKING:
     from kokoro_link.application.services.tool_orchestrator import ToolOrchestrator
     from kokoro_link.application.services.story_arc_service import StoryArcService
     from kokoro_link.application.services.story_event_service import StoryEventService
+    from kokoro_link.application.services.open_loop_service import (
+        OpenLoopService,
+    )
     from kokoro_link.application.services.persona_curiosity_service import (
         PersonaCuriosityService,
     )
+    from kokoro_link.domain.entities.open_loop import OpenLoop
     from kokoro_link.application.services.notification_service import (
         NotificationService,
     )
@@ -516,6 +520,7 @@ class ProactiveDispatcher:
         ) = None,
         persona_curiosity_service: "PersonaCuriosityService | None" = None,
         persona_curiosity_planner: "PersonaCuriosityPlannerPort | None" = None,
+        open_loop_service: "OpenLoopService | None" = None,
         operator_profile_service=None,  # noqa: ANN001 - optional, resolves primary_language
         public_base_url: str = "",
         public_base_url_provider: Callable[[], Awaitable[str]] | None = None,
@@ -605,6 +610,7 @@ class ProactiveDispatcher:
         self._relationship_seed_repository = relationship_seed_repository
         self._persona_curiosity_service = persona_curiosity_service
         self._persona_curiosity_planner = persona_curiosity_planner
+        self._open_loop_service = open_loop_service
         # FRONTEND_I18N_PLAN §使用者主要語言 — surface the character
         # owner's pinned content language to the decider so proactive
         # openers match chat language. Optional so legacy single-user
@@ -1084,6 +1090,9 @@ class ProactiveDispatcher:
             persona_curiosity_plan,
             surface="proactive",
         )
+        due_open_loops = await self._load_due_open_loops(
+            character=character, when=when,
+        )
         active_arc, upcoming_beats, beat_awaiting_player = (
             await self._ensure_active_arc(character, when, operator_tz)
         )
@@ -1224,6 +1233,7 @@ class ProactiveDispatcher:
             template_overrides=template_overrides,
             initial_relationship_lines=tuple(initial_relationship_lines),
             persona_curiosity_plan=persona_curiosity_plan,
+            due_open_loops=due_open_loops,
             deferred_intents=deferred_intents,
             address_preference=address_preference,
             resolved_character_salutation=resolved_character_salutation,
@@ -1604,6 +1614,9 @@ class ProactiveDispatcher:
             character=character,
             message_text=decision.message,
             candidates=disclosure_candidates,
+        )
+        await self._mark_due_open_loops_asked(
+            context.due_open_loops, when=when,
         )
 
         return await self._log(
@@ -2853,6 +2866,48 @@ class ProactiveDispatcher:
                 character.id,
             )
             return None
+
+    async def _load_due_open_loops(
+        self,
+        *,
+        character: Character,
+        when: datetime,
+    ) -> "tuple[OpenLoop, ...]":
+        service = self._open_loop_service
+        if service is None:
+            return ()
+        operator_id = getattr(character, "user_id", None) or DEFAULT_OPERATOR_ID
+        try:
+            loops = await service.get_due_for_proactive(
+                character.id,
+                operator_id,
+                now=when,
+            )
+            return tuple(loops)
+        except Exception:
+            _LOGGER.exception(
+                "proactive: due open-loop lookup failed character=%s",
+                character.id,
+            )
+            return ()
+
+    async def _mark_due_open_loops_asked(
+        self,
+        due_loops: "tuple[OpenLoop, ...] | list[OpenLoop]",
+        *,
+        when: datetime,
+    ) -> None:
+        service = self._open_loop_service
+        if service is None or not due_loops:
+            return
+        for loop in due_loops:
+            try:
+                await service.mark_proactive_asked(loop.id, now=when)
+            except Exception:
+                _LOGGER.exception(
+                    "proactive: failed marking open loop asked loop_id=%s",
+                    loop.id,
+                )
 
     async def _load_persona_curiosity_plan(
         self,

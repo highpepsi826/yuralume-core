@@ -659,3 +659,22 @@ warm／neutral 增量；其餘模式行為不變。
 | tests | `tests/unit/test_i35_phase2a_coherence.py`、`tests/unit/test_schedule_weather_drift_service.py`、`tests/unit/prompt_golden/` |
 
 **相關 reference：** `LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md`
+
+---
+
+### F-27 — 對話開放話題追蹤暨聊天／主動關心投放（I-35 Phase 2B／A2）
+
+**類型：** feature / schema / prompt / lifecycle
+**狀態：** KEEP
+
+為 I-35 第二階段建立受限容量與一次問畢語意的開放話題 ledger（`conversation_open_loops`）：（1）於 `src/kokoro_link/domain/entities/open_loop.py`、`src/kokoro_link/contracts/open_loop.py`、`src/kokoro_link/infrastructure/persistence/models.py`（`ConversationOpenLoopRow`）與 Alembic `alembic/versions/a2o9p3n10064_conversation_open_loops.py`（parent `p16c0n7act10063`）建表與雙索引，並於 `src/kokoro_link/application/dto/character_backup/` 註冊為 `CB0` `CARRY` 表；（2）`src/kokoro_link/application/services/open_loop_service.py` 實作每組 `(character_id, operator_id)` 最多 5 筆進行中、主題正規化去重、預設 `+18h` 追蹤／`+7d` 過期（上限 `+14d`）、`asked` 後 `48h` 未回覆自動過期、及 NSFW 回合跳過新建；（3）整合 `src/kokoro_link/contracts/post_turn.py`、`src/kokoro_link/data/prompts/post_turn/processor.txt` 與 `src/kokoro_link/infrastructure/post_turn/llm_processor.py` 於單次 `post_turn` 同步抽取 `new_open_loops` 與更新 `open_loop_updates`（僅接受當輪注入的 verified id）；（4）於 `src/kokoro_link/infrastructure/prompt/sections/order.py` volatile 區（`persona_curiosity` 後）掛載 `"open_loops"`（空時回 `[]`，不變動 `stable_prefix` 與 24 張 golden），並於 `ChatService`、`ProactiveDispatcher`（上限 1 筆、實際送出才標 `asked`）、`LLMProactiveDecider`、`TurnUndoService`（`OpenLoopDeleteStep`）與 `src/kokoro_link/bootstrap/container.py` 全線接線。
+
+| 層 | 檔案 |
+|---|---|
+| domain / contracts | `src/kokoro_link/domain/entities/open_loop.py`、`src/kokoro_link/contracts/open_loop.py`、`src/kokoro_link/contracts/post_turn.py`、`src/kokoro_link/contracts/proactive.py` |
+| alembic / persistence / backup | `alembic/versions/a2o9p3n10064_conversation_open_loops.py`、`src/kokoro_link/infrastructure/persistence/models.py`、`src/kokoro_link/infrastructure/persistence/sa_open_loop_repository.py`、`src/kokoro_link/infrastructure/repositories/in_memory_open_loops.py`、`src/kokoro_link/application/dto/character_backup/persona.py`、`src/kokoro_link/application/dto/character_backup/registry.py` |
+| application / undo / bootstrap | `src/kokoro_link/application/services/open_loop_service.py`、`src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/application/services/proactive_dispatcher.py`、`src/kokoro_link/application/services/turn_undo_service.py`、`src/kokoro_link/application/services/turn_undo/`、`src/kokoro_link/bootstrap/container.py` |
+| infrastructure / prompts | `src/kokoro_link/infrastructure/post_turn/llm_processor.py`、`src/kokoro_link/data/prompts/post_turn/processor.txt`、`src/kokoro_link/infrastructure/prompt/open_loops.py`、`src/kokoro_link/infrastructure/prompt/default.py`、`src/kokoro_link/infrastructure/prompt/sections/order.py`、`src/kokoro_link/infrastructure/prompt/sections/context.py`、`src/kokoro_link/infrastructure/prompt/sections/dialogue.py`、`src/kokoro_link/infrastructure/proactive/llm_decider.py` |
+| tests | `tests/unit/test_open_loop_tracking.py`、`tests/unit/prompt_golden/` |
+
+**相關 reference：** `OPEN_LOOP_TRACKING_IMPLEMENTATION_REFERENCE.md`、`LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md`
