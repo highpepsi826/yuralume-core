@@ -74,7 +74,7 @@ Owner 已確認以下三個核心決策：
 
 1. **Q1 — 同場帳號雙向原生斜體渲染與單則完整段落（Locked）**：
    - **Outbound（`stage` 帳號）**：完整保留 `*動作／場景描寫*` 與段落結構，以單則完整訊息送出（僅超過平台字元上限時依段落安全切塊；不做空行多氣泡拆段，不呼叫 `strip_action_narration()`）：
-     - **Telegram**：跳脫 HTML 字元（`&`、`<`、`>`），將單行 `*action*` 轉為 `<i>action</i>` 並以 `parse_mode="HTML"` 送出；若 Telegram 回應 HTTP 400 `can't parse entities` 解析失敗，自動以純文字（移除 `parse_mode` 並還原純文字）重試一次。
+     - **Telegram**：跳脫 HTML 字元（`&`、`<`、`>`），獨立整行動作轉為 Telegram 原生引文框 `<blockquote><i>action</i></blockquote>`（因繁體中文字型在 Telegram 對純斜體無明顯傾斜），與台詞同行的行內動作轉為 `<i>（action）</i>`（不重複加括號）並以 `parse_mode="HTML"` 送出；若 Telegram 回應 HTTP 400 `can't parse entities` 解析失敗，自動移除標籤以純文字重試一次。另 `get_updates` 長輪詢 HTTP timeout 設為 `max(30s, timeout + 15s)` 且連續第 2 次傳輸失敗才寫入卡片 `polling_last_error`。
      - **WhatsApp**：將單行 `*action*` 轉為 WhatsApp 原生斜體 `_action_`（避免觸發 WhatsApp `*bold*`）。
      - **Discord**：保留正規 `*action*`（Discord 原生渲染 `*...*` 為斜體）。
      - **LINE**：保留 `*action*` 與完整段落純文字送出。

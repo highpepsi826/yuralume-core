@@ -18,6 +18,9 @@ _ACTION_NARRATION_RE = re.compile(r"(?<!\*)\*[^*\n]+\*(?!\*)")
 _STAGE_ITALIC_SPAN_RE = re.compile(
     r"(?<!\*)\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*(?!\*)",
 )
+_STANDALONE_STAGE_ITALIC_LINE_RE = re.compile(
+    r"^\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*$",
+)
 _WHATSAPP_ITALIC_RE = re.compile(
     r"(?<![A-Za-z0-9_/:])_([^\s_\n](?:[^_\n]*[^\s_\n])?)_(?![A-Za-z0-9_])",
 )
@@ -30,7 +33,7 @@ _STAGE_PLATFORM_LIMITS: dict[Platform, int] = {
     Platform.LINE: 5000,
     Platform.DISCORD: 2000,
 }
-_TELEGRAM_PRE_ESCAPE_CHUNK_LIMIT = 3400
+_TELEGRAM_PRE_ESCAPE_CHUNK_LIMIT = 3000
 
 
 def strip_action_narration(text: str) -> str:
@@ -134,17 +137,44 @@ def format_stage_text_for_platform(
 ) -> tuple[str, str | None]:
     """Render canonical ``*action*`` italics into the target platform format."""
     if platform == Platform.TELEGRAM:
-        parts: list[str] = []
-        cursor = 0
-        for match in _STAGE_ITALIC_SPAN_RE.finditer(text):
-            parts.append(html.escape(text[cursor : match.start()], quote=False))
-            parts.append(f"<i>{html.escape(match.group(1), quote=False)}</i>")
-            cursor = match.end()
-        parts.append(html.escape(text[cursor:], quote=False))
-        return "".join(parts), "HTML"
+        return _format_telegram_stage_html(text), "HTML"
     if platform == Platform.WHATSAPP:
         return _STAGE_ITALIC_SPAN_RE.sub(r"_\1_", text), None
     return text, None
+
+
+def _format_telegram_stage_html(text: str) -> str:
+    """Format canonical ``*action*`` spans for Telegram readability.
+
+    CJK system fonts in Telegram render bare ``<i>`` nearly identical to
+    upright text, so standalone action lines use Telegram's native quote
+    block (``<blockquote><i>...</i></blockquote>``) and inline action spans
+    on mixed lines use full-width parentheses inside ``<i>（...）</i>``.
+    """
+    formatted_lines: list[str] = []
+    for line in text.split("\n"):
+        standalone = _STANDALONE_STAGE_ITALIC_LINE_RE.fullmatch(line.strip())
+        if standalone:
+            escaped_inner = html.escape(standalone.group(1), quote=False)
+            formatted_lines.append(f"<blockquote><i>{escaped_inner}</i></blockquote>")
+            continue
+
+        parts: list[str] = []
+        cursor = 0
+        for match in _STAGE_ITALIC_SPAN_RE.finditer(line):
+            parts.append(html.escape(line[cursor : match.start()], quote=False))
+            inner = match.group(1)
+            escaped_inner = html.escape(inner, quote=False)
+            if (inner.startswith("（") and inner.endswith("）")) or (
+                inner.startswith("(") and inner.endswith(")")
+            ):
+                parts.append(f"<i>{escaped_inner}</i>")
+            else:
+                parts.append(f"<i>（{escaped_inner}）</i>")
+            cursor = match.end()
+        parts.append(html.escape(line[cursor:], quote=False))
+        formatted_lines.append("".join(parts))
+    return "\n".join(formatted_lines)
 
 
 def split_stage_text_by_limit(text: str, max_chars: int) -> tuple[str, ...]:

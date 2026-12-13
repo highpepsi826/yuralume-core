@@ -419,7 +419,11 @@ def test_whatsapp_inbound_italic_normalization() -> None:
 
 
 def test_stage_outbound_formatting_and_chunking_across_platforms() -> None:
-    sample = '*他看向窗外，說<早> & "走吧"*\n\n你要喝水嗎？\n\n*伸手拿杯子*'
+    sample = (
+        '*他看向窗外，說<早> & "走吧"*\n\n'
+        "*走近一步* 你要喝水嗎？ *（微笑）*\n\n"
+        "*伸手拿杯子*"
+    )
 
     tg_out = prepare_stage_outbound_messages(
         OutboundMessage(
@@ -432,9 +436,9 @@ def test_stage_outbound_formatting_and_chunking_across_platforms() -> None:
     assert len(tg_out) == 1
     assert tg_out[0].parse_mode == "HTML"
     assert tg_out[0].text == (
-        '<i>他看向窗外，說&lt;早&gt; &amp; "走吧"</i>\n\n'
-        "你要喝水嗎？\n\n"
-        "<i>伸手拿杯子</i>"
+        '<blockquote><i>他看向窗外，說&lt;早&gt; &amp; "走吧"</i></blockquote>\n\n'
+        "<i>（走近一步）</i> 你要喝水嗎？ <i>（微笑）</i>\n\n"
+        "<blockquote><i>伸手拿杯子</i></blockquote>"
     )
 
     wa_out = prepare_stage_outbound_messages(
@@ -448,7 +452,9 @@ def test_stage_outbound_formatting_and_chunking_across_platforms() -> None:
     assert len(wa_out) == 1
     assert wa_out[0].parse_mode is None
     assert wa_out[0].text == (
-        '_他看向窗外，說<早> & "走吧"_\n\n你要喝水嗎？\n\n_伸手拿杯子_'
+        '_他看向窗外，說<早> & "走吧"_\n\n'
+        "_走近一步_ 你要喝水嗎？ _（微笑）_\n\n"
+        "_伸手拿杯子_"
     )
 
     for plat in (Platform.DISCORD, Platform.LINE):
@@ -491,6 +497,7 @@ def test_stage_outbound_formatting_and_chunking_across_platforms() -> None:
         assert len(chunk.text) <= 4096
         assert chunk.parse_mode == "HTML"
         assert chunk.text.count("<i>") == chunk.text.count("</i>")
+        assert chunk.text.count("<blockquote>") == chunk.text.count("</blockquote>")
 
 
 @pytest.mark.asyncio
@@ -512,7 +519,7 @@ async def test_telegram_adapter_sends_html_and_falls_back_on_400() -> None:
         OutboundMessage(
             platform=Platform.TELEGRAM,
             chat_ref="42",
-            text="<i>微笑</i> A &amp; B &lt;3",
+            text="<blockquote><i>起身</i></blockquote>\n<i>（微笑）</i> A &amp; B &lt;3",
             credentials={"bot_token": "TOKEN"},
             parse_mode="HTML",
         ),
@@ -521,7 +528,7 @@ async def test_telegram_adapter_sends_html_and_falls_back_on_400() -> None:
     assert len(sent_payloads) == 2
     assert sent_payloads[0]["parse_mode"] == "HTML"
     assert "parse_mode" not in sent_payloads[1]
-    assert sent_payloads[1]["text"] == "微笑 A & B <3"
+    assert sent_payloads[1]["text"] == "起身\n（微笑） A & B <3"
 
 
 def test_outbound_delivery_serialization_roundtrips_parse_mode() -> None:
@@ -603,11 +610,11 @@ async def test_dispatcher_stage_turn_uses_stage_prompt_skips_busy_defer_and_keep
     assert conv.source == "telegram_stage"
     assert conv.messages[-1].content == "*他把熱茶放在桌上* 你回來了。"
 
-    # Outbound delivered in one HTML message without stripping action narration.
+    # Outbound includes both replies: standalone/inline blockquote+italic stage HTML.
     assert len(harness.telegram_adapter.sent) == 1
     sent = harness.telegram_adapter.sent[0]
     assert sent.parse_mode == "HTML"
-    assert sent.text == "<i>他把熱茶放在桌上</i> 你回來了。"
+    assert sent.text == "<i>（他把熱茶放在桌上）</i> 你回來了。"
 
 
 @pytest.mark.asyncio
@@ -798,3 +805,100 @@ async def test_api_routes_create_and_list_interaction_mode(
     assert {item["interaction_mode"] for item in listed.json()} == {
         "messaging", "stage",
     }
+
+
+@pytest.mark.asyncio
+async def test_telegram_adapter_get_updates_timeout_and_transport_error_formatting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_timeouts: list[float] = []
+
+    class _TimeoutAsyncClient:
+        def __init__(self, *, transport=None, timeout=None) -> None:
+            del transport
+            captured_timeouts.append(float(timeout))
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args) -> None:
+            return None
+
+        async def post(self, url: str, json: dict):
+            del url, json
+            raise httpx.ReadTimeout("")
+
+    monkeypatch.setattr(httpx, "AsyncClient", _TimeoutAsyncClient)
+    adapter = TelegramAdapter()
+    result = await adapter.get_updates(bot_token="TOK", timeout_seconds=25)
+
+    assert captured_timeouts == [40.0]
+    assert result["ok"] is False
+    assert result["transport_error"] is True
+    assert result["error"] == "ReadTimeout"
+
+
+@pytest.mark.asyncio
+async def test_polling_suppresses_first_transient_transport_blip_then_reports(
+    tmp_path: Path,
+) -> None:
+    class _TransportBlipClient:
+        def __init__(self) -> None:
+            self.responses = [
+                {"ok": False, "error": "ReadTimeout", "transport_error": True},
+                {"ok": False, "error": "ReadTimeout", "transport_error": True},
+                {"ok": True, "result": []},
+            ]
+
+        async def get_updates(
+            self,
+            *,
+            bot_token: str,
+            offset: int | None = None,
+            timeout_seconds: int = 25,
+            limit: int = 100,
+        ) -> dict:
+            del bot_token, offset, timeout_seconds, limit
+            return self.responses.pop(0)
+
+        async def delete_webhook(
+            self, *, bot_token: str, drop_pending_updates: bool = False,
+        ) -> dict:
+            return {"ok": True, "result": True}
+
+    harness = build_messaging_harness()
+    character = await create_character(harness)
+    account = await harness.account_service.create(
+        character_id=character.id,
+        platform=Platform.TELEGRAM,
+        credentials={"bot_token": "BOT-BLIP"},
+    )
+    polling = TelegramPollingService(
+        account_repository=harness.account_repository,
+        character_repository=harness.character_repository,
+        polling_client=_TransportBlipClient(),
+        dispatcher=harness.dispatcher,
+        update_parser=parse_update,
+        photo_downloader=_noop_photo_downloader,
+        uploads_dir=tmp_path,
+        owner_id="worker-1",
+        long_poll_timeout_seconds=0,
+    )
+
+    # 1st blip: warning only, no DB polling_last_error written.
+    await polling.poll_once()
+    after_first = await harness.account_repository.get(account.id)
+    assert after_first is not None
+    assert after_first.polling_last_error is None
+
+    # 2nd consecutive blip: persisted into polling_last_error.
+    await polling.poll_once()
+    after_second = await harness.account_repository.get(account.id)
+    assert after_second is not None
+    assert after_second.polling_last_error == "ReadTimeout"
+
+    # Next successful sweep clears polling_last_error and resets streak.
+    await polling.poll_once()
+    after_recover = await harness.account_repository.get(account.id)
+    assert after_recover is not None
+    assert after_recover.polling_last_error is None

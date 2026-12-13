@@ -137,6 +137,7 @@ class TelegramPollingService:
         long_poll_timeout_seconds: int = 25,
         lock_ttl_seconds: int = 90,
         max_concurrency: int = 4,
+        transient_transport_error_threshold: int = 2,
     ) -> None:
         self._accounts = account_repository
         self._characters = character_repository
@@ -151,6 +152,9 @@ class TelegramPollingService:
         self._long_poll_timeout_seconds = long_poll_timeout_seconds
         self._lock_ttl = timedelta(seconds=lock_ttl_seconds)
         self._max_concurrency = max(1, max_concurrency)
+        self._transient_transport_error_threshold = max(
+            1, transient_transport_error_threshold,
+        )
         self._task: asyncio.Task[None] | None = None
         self._failures = MessagingFailureReporter(
             account_repository=account_repository,
@@ -161,6 +165,7 @@ class TelegramPollingService:
         # account id -> fingerprint of the credentials Telegram rejected.
         # Holds no secret material; see ``credentials_fingerprint``.
         self._rejected_credentials: dict[str, str] = {}
+        self._consecutive_transport_errors: dict[str, int] = {}
 
     @property
     def running(self) -> bool:
@@ -324,6 +329,24 @@ class TelegramPollingService:
         )
         checked_at = _utcnow()
         if not bool(response.get("ok")):
+            if bool(response.get("transport_error")):
+                streak = self._consecutive_transport_errors.get(account.id, 0) + 1
+                self._consecutive_transport_errors[account.id] = streak
+                raw_err = _telegram_error(response)
+                if streak < self._transient_transport_error_threshold:
+                    _LOGGER.warning(
+                        "telegram transient transport error account=%s where=getUpdates "
+                        "attempt=%d/%d: %s",
+                        account.id,
+                        streak,
+                        self._transient_transport_error_threshold,
+                        raw_err,
+                    )
+                    return TelegramPollingAccountResult(
+                        account_id=account.id, acquired=True, error=raw_err,
+                    )
+            else:
+                self._consecutive_transport_errors.pop(account.id, None)
             error = await self._report(
                 account,
                 _telegram_failure(response),
@@ -349,6 +372,7 @@ class TelegramPollingService:
                 account_id=account.id, acquired=True, error=error,
             )
 
+        self._consecutive_transport_errors.pop(account.id, None)
         await self._accounts.mark_polling_success(
             account.id, owner_id=self._owner_id, at=checked_at,
         )
@@ -493,6 +517,9 @@ class TelegramPollingService:
         for account_id in list(self._rejected_credentials):
             if account_id not in live_ids:
                 self._rejected_credentials.pop(account_id, None)
+        for account_id in list(self._consecutive_transport_errors):
+            if account_id not in live_ids:
+                self._consecutive_transport_errors.pop(account_id, None)
 
     def _remember_rejected_credentials(self, account: MessagingAccount) -> None:
         self._rejected_credentials[account.id] = credentials_fingerprint(

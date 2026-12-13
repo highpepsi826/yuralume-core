@@ -404,16 +404,41 @@ class TelegramAdapter(ChannelAdapterPort):
         }
         if offset is not None:
             payload["offset"] = offset
-        return await self._post_json(url, payload)
+        # Long polling holds the socket open up to ``timeout_seconds``; add
+        # explicit headroom above the default 30s timeout so transient latency
+        # does not race with a 25s long-poll window.
+        request_timeout = max(_REQUEST_TIMEOUT_SECONDS, float(timeout_seconds) + 15.0)
+        return await self._post_json(
+            url,
+            payload,
+            timeout_seconds=request_timeout,
+            tag_transport_error=True,
+        )
 
-    async def _post_json(self, url: str, payload: dict) -> dict:
+    async def _post_json(
+        self,
+        url: str,
+        payload: dict,
+        *,
+        timeout_seconds: float | None = None,
+        tag_transport_error: bool = False,
+    ) -> dict:
+        effective_timeout = (
+            timeout_seconds if timeout_seconds is not None else _REQUEST_TIMEOUT_SECONDS
+        )
         async with httpx.AsyncClient(
-            transport=self._transport, timeout=_REQUEST_TIMEOUT_SECONDS,
+            transport=self._transport, timeout=effective_timeout,
         ) as client:
             try:
                 response = await client.post(url, json=payload)
             except httpx.HTTPError as exc:
-                return {"ok": False, "error": str(exc)}
+                result: dict[str, object] = {
+                    "ok": False,
+                    "error": _format_httpx_error(exc),
+                }
+                if tag_transport_error:
+                    result["transport_error"] = True
+                return result
         return _safe_json(response)
 
     async def _get_json(self, url: str) -> dict:
@@ -423,7 +448,7 @@ class TelegramAdapter(ChannelAdapterPort):
             try:
                 response = await client.get(url)
             except httpx.HTTPError as exc:
-                return {"ok": False, "error": str(exc)}
+                return {"ok": False, "error": _format_httpx_error(exc)}
         return _safe_json(response)
 
 
@@ -523,11 +548,16 @@ def _confirm_delivery(
     )
 
 
-_TELEGRAM_ITALIC_TAG_RE = re.compile(r"</?i>")
+_TELEGRAM_HTML_TAG_RE = re.compile(r"</?(?:i|blockquote)>")
+
+
+def _format_httpx_error(exc: httpx.HTTPError) -> str:
+    detail = str(exc).strip()
+    return detail if detail else type(exc).__name__
 
 
 def _plain_text_from_telegram_html(text: str) -> str:
-    return html.unescape(_TELEGRAM_ITALIC_TAG_RE.sub("", text))
+    return html.unescape(_TELEGRAM_HTML_TAG_RE.sub("", text))
 
 
 def _is_telegram_parse_mode_error(response: httpx.Response) -> bool:
