@@ -759,6 +759,10 @@ export const messages = {
       whatsapp: 'WhatsApp',
       line: 'LINE',
       discord: 'Discord',
+      telegram_stage: 'Telegram 同場',
+      whatsapp_stage: 'WhatsApp 同場',
+      line_stage: 'LINE 同場',
+      discord_stage: 'Discord 同場',
     },
     bubble: {
       you: '你',
@@ -4040,8 +4044,16 @@ export const messages = {
     },
     accounts: {
       title: '訊息通道帳號',
-      hint: '每個角色在每個平台可擁有一個 bot 帳號或 WhatsApp 通道。你只需要管理必要的 bot credentials、chat 綁定與 allowlist；Telegram polling / webhook 由站台後台統一決定，Discord 與 WhatsApp 固定走 Gateway。',
-      hintCloud: '每個角色在每個平台可以連一個機器人。你只要照下面的步驟把機器人的 Token 貼進來，連線方式由平台自動處理。',
+      hint: '每個角色在每個平台可各綁定一組「一般通訊」與一組「同場互動」bot／WhatsApp 通道。你只需要管理必要的 bot credentials、chat 綁定與 allowlist；Telegram polling / webhook 由站台後台統一決定，Discord 與 WhatsApp 固定走 Gateway。',
+      hintCloud: '每個角色在每個平台都可以各連一組「一般通訊」與一組「同場互動」機器人。你只要照下面的步驟把機器人的 Token 貼進來，連線方式由平台自動處理。',
+    },
+    interactionMode: {
+      messagingBadge: '一般通訊',
+      stageBadge: '同場互動',
+      messagingOption: '一般通訊（手機傳訊，支援主動推播）',
+      stageOption: '同場互動（獨立同場，完整動作描寫＋不主動推播）',
+      messagingHint: '模擬傳文字訊息：自動切分短句氣泡，並可接收角色的主動傳訊與約定提醒。',
+      stageHint: '獨立同場通道：完整保留 *動作描寫*（平台原生斜體顯示）並維持同場語境；不接收手機式主動推播，但記憶仍與角色完全連通。',
     },
     advanced: {
       title: '進階資訊',
@@ -4124,6 +4136,7 @@ export const messages = {
       whatsappPlaceholder: 'WhatsApp JID，例如 12025550123{\'@\'}s.whatsapp.net 或群組 JID',
       proactiveBadge: '主動',
       acceptsProactiveTitle: '此綁定會接收主動訊息',
+      stageProactiveDisabledHint: '此帳號為「同場互動」專用通道，不接收一般手機語氣的主動推播與約定提醒（僅即時回應你在本通道送出的同場訊息）。',
     },
     attempts: {
       advancedTitle: '進階紀錄',
@@ -4144,6 +4157,7 @@ export const messages = {
     create: {
       title: '新增通道帳號',
       platform: '平台',
+      interactionMode: '通道用途',
       displayName: '顯示名稱（選填）',
       displayNamePlaceholder: '例：Mio on TG',
       botTokenLabel: '機器人權杖（Bot token）',

@@ -7,7 +7,12 @@ from kokoro_link.contracts.messaging import (
     MessagingAccountRepositoryPort,
 )
 from kokoro_link.contracts.repositories import CharacterRepositoryPort
-from kokoro_link.domain.entities.messaging_account import MessagingAccount
+from kokoro_link.domain.entities.messaging_account import (
+    INTERACTION_MODE_MESSAGING,
+    INTERACTION_MODE_STAGE,
+    MessagingAccount,
+    normalize_interaction_mode,
+)
 from kokoro_link.domain.value_objects.delivery_mode import DeliveryMode
 from kokoro_link.domain.value_objects.platform import Platform
 
@@ -48,20 +53,26 @@ class MessagingAccountService:
         display_name: str = "",
         allowed_sender_refs: tuple[str, ...] = (),
         enabled: bool = True,
+        interaction_mode: str = INTERACTION_MODE_MESSAGING,
         delivery_mode: DeliveryMode | None = None,
     ) -> MessagingAccount:
         character = await self._characters.get(character_id)
         if character is None:
             raise ValueError("Character not found")
-        existing = await self._accounts.find_for_character(platform, character_id)
+        mode = normalize_interaction_mode(interaction_mode)
+        existing = await self._accounts.find_for_character(
+            platform, character_id, interaction_mode=mode,
+        )
         if existing is not None:
             raise MessagingAccountConflictError(
-                f"Character {character_id} already has a {platform.value} account",
+                f"Character {character_id} already has a "
+                f"{platform.value} ({mode}) account",
             )
         credentials = self._prepare_credentials(
             platform=platform,
             credentials=credentials,
             character_id=character_id,
+            interaction_mode=mode,
         )
         await self.validate_credentials_available(
             platform=platform,
@@ -74,6 +85,7 @@ class MessagingAccountService:
             display_name=display_name,
             allowed_sender_refs=allowed_sender_refs,
             enabled=enabled,
+            interaction_mode=mode,
             delivery_mode=delivery_mode,
         )
         await self._accounts.save(account)
@@ -100,6 +112,7 @@ class MessagingAccountService:
                 platform=account.platform,
                 credentials=credentials,
                 character_id=account.character_id,
+                interaction_mode=account.interaction_mode,
             )
             await self.validate_credentials_available(
                 platform=account.platform,
@@ -170,6 +183,7 @@ class MessagingAccountService:
         platform: Platform,
         credentials: dict[str, str],
         character_id: str,
+        interaction_mode: str = INTERACTION_MODE_MESSAGING,
     ) -> dict[str, str]:
         normalized = {
             key: value.strip()
@@ -183,7 +197,9 @@ class MessagingAccountService:
         else:
             normalized["sidecar_url"] = normalized["sidecar_url"].rstrip("/")
         if not normalized.get("session_id"):
-            normalized["session_id"] = _default_whatsapp_session_id(character_id)
+            normalized["session_id"] = _default_whatsapp_session_id(
+                character_id, interaction_mode=interaction_mode,
+            )
         if self._default_whatsapp_api_token and not normalized.get("api_token"):
             normalized["api_token"] = self._default_whatsapp_api_token
         return normalized
@@ -264,10 +280,15 @@ def _whatsapp_session_key(credentials: dict[str, str]) -> tuple[str, str] | None
     return (sidecar_url, session_id)
 
 
-def _default_whatsapp_session_id(character_id: str) -> str:
+def _default_whatsapp_session_id(
+    character_id: str,
+    *,
+    interaction_mode: str = INTERACTION_MODE_MESSAGING,
+) -> str:
     sanitized = _UNSAFE_WHATSAPP_SESSION_CHARS.sub(
         "-", character_id.strip(),
     ).strip("-._")
-    if not sanitized:
-        return "character-default"
-    return f"character-{sanitized}"
+    base = f"character-{sanitized}" if sanitized else "character-default"
+    if interaction_mode == INTERACTION_MODE_STAGE:
+        return f"{base}-stage"
+    return base

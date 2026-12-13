@@ -5,7 +5,10 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from kokoro_link.domain.entities.channel_binding import ChannelBinding
-from kokoro_link.domain.entities.messaging_account import MessagingAccount
+from kokoro_link.domain.entities.messaging_account import (
+    INTERACTION_MODE_MESSAGING,
+    MessagingAccount,
+)
 from kokoro_link.domain.value_objects.delivery_mode import DeliveryMode
 
 
@@ -38,6 +41,7 @@ class MessagingAccountResponse(BaseModel):
     id: str
     character_id: str
     platform: str
+    interaction_mode: str = INTERACTION_MODE_MESSAGING
     display_name: str
     webhook_slug: str
     delivery_mode: str
@@ -57,6 +61,7 @@ class MessagingAccountResponse(BaseModel):
             id=account.id,
             character_id=account.character_id,
             platform=account.platform.value,
+            interaction_mode=account.interaction_mode,
             display_name=account.display_name,
             webhook_slug=account.webhook_slug,
             delivery_mode=account.delivery_mode.value,
@@ -72,6 +77,7 @@ class MessagingAccountResponse(BaseModel):
 class CreateMessagingAccountRequest(BaseModel):
     character_id: str = Field(..., min_length=1)
     platform: str = Field(..., min_length=1)
+    interaction_mode: str = INTERACTION_MODE_MESSAGING
     display_name: str = ""
     credentials: dict[str, str]
     allowed_sender_refs: list[str] = Field(default_factory=list)

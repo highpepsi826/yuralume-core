@@ -133,6 +133,8 @@ def serialize_outbound_message(message: OutboundMessage) -> str:
         "locale": message.locale,
         "reply_context": dict(message.reply_context),
     }
+    if message.parse_mode:
+        payload["parse_mode"] = message.parse_mode
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -173,6 +175,7 @@ def deserialize_outbound_message(
     raw_context = payload.get("reply_context", {})
     if not isinstance(raw_context, dict):
         raw_context = {}
+    raw_parse_mode = payload.get("parse_mode")
     return OutboundMessage(
         platform=platform,
         chat_ref=chat_ref,
@@ -185,6 +188,10 @@ def deserialize_outbound_message(
             for key, value in raw_context.items()
             if isinstance(key, str) and isinstance(value, str)
         },
+        parse_mode=(
+            raw_parse_mode
+            if isinstance(raw_parse_mode, str) and raw_parse_mode else None
+        ),
     )
 
 

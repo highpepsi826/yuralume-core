@@ -61,6 +61,8 @@ from kokoro_link.application.services.persona_disclosure_gate import (
     persona_safe_for_account,
 )
 from kokoro_link.application.services.outbound_message_segments import (
+    normalize_whatsapp_stage_italics,
+    prepare_stage_outbound_messages,
     segment_outbound_message,
     send_segmented_outbound,
 )
@@ -81,7 +83,11 @@ from kokoro_link.contracts.outbound_deliveries import (
 from kokoro_link.contracts.repositories import ConversationRepositoryPort
 from kokoro_link.domain.entities.channel_binding import ChannelBinding
 from kokoro_link.domain.entities.conversation import Conversation
-from kokoro_link.domain.entities.messaging_account import MessagingAccount
+from kokoro_link.domain.entities.messaging_account import (
+    INTERACTION_MODE_MESSAGING,
+    INTERACTION_MODE_STAGE,
+    MessagingAccount,
+)
 from kokoro_link.domain.value_objects.platform import Platform
 from kokoro_link.domain.value_objects.presence_frame import PresenceFrame
 from kokoro_link.infrastructure.localization import (
@@ -233,6 +239,19 @@ class MessagingDispatcher:
         message_text = localize_inbound_placeholder_text(
             message.text, operator_language,
         )
+        if account.is_stage and message.platform == Platform.WHATSAPP:
+            message_text = normalize_whatsapp_stage_italics(message_text)
+        presence_frame = (
+            PresenceFrame.external_stage(
+                platform=message.platform,
+                has_attachments=bool(message.attachment_urls),
+            )
+            if account.is_stage
+            else PresenceFrame.messaging(
+                platform=message.platform,
+                has_attachments=bool(message.attachment_urls),
+            )
+        )
         bind(character_id=account.character_id, conversation_id=conversation_id)
         event("messaging.accepted", account_id=account.id, platform_message_id=message.platform_message_id,
               binding_id=binding.id)
@@ -242,12 +261,7 @@ class MessagingDispatcher:
             message=message_text,
             attachment_urls=list(message.attachment_urls),
             operator_persona_enabled=_persona_safe_for_account(account),
-            presence_frame=PresenceFramePayload.from_domain(
-                PresenceFrame.messaging(
-                    platform=message.platform,
-                    has_attachments=bool(message.attachment_urls),
-                ),
-            ),
+            presence_frame=PresenceFramePayload.from_domain(presence_frame),
         )
         try:
             reply = await self._send_turn(request, binding_id=binding.id)
@@ -311,6 +325,7 @@ class MessagingDispatcher:
         await self._deliver_outbound(
             adapter=adapter,
             account_id=account.id,
+            interaction_mode=account.interaction_mode,
             message=OutboundMessage(
                 platform=message.platform,
                 chat_ref=message.chat_ref,
@@ -423,6 +438,7 @@ class MessagingDispatcher:
         adapter: ChannelAdapterPort,
         account_id: str,
         message: OutboundMessage,
+        interaction_mode: str = INTERACTION_MODE_MESSAGING,
     ) -> None:
         """Deliver a reply, recording each bubble before its network call.
 
@@ -431,12 +447,20 @@ class MessagingDispatcher:
         update and either duplicate the LLM turn or have it suppressed by the
         inbound receipt.  The retry worker sends the exact stored payload.
         """
-        if self._outbound_deliveries is None:
-            await send_segmented_outbound(adapter, message)
+        is_stage = interaction_mode == INTERACTION_MODE_STAGE
+        segments = (
+            prepare_stage_outbound_messages(message)
+            if is_stage
+            else segment_outbound_message(message)
+        )
+        if not segments:
             return
 
-        segments = segment_outbound_message(message)
-        if not segments:
+        if self._outbound_deliveries is None:
+            if is_stage:
+                await adapter.send_many(segments)
+            else:
+                await send_segmented_outbound(adapter, message)
             return
 
         now = datetime.now(timezone.utc)
@@ -466,7 +490,10 @@ class MessagingDispatcher:
                 message.platform.value, message.chat_ref,
             )
             try:
-                await send_segmented_outbound(adapter, message)
+                if is_stage:
+                    await adapter.send_many(segments)
+                else:
+                    await send_segmented_outbound(adapter, message)
             except Exception:
                 _LOGGER.exception(
                     "direct outbound delivery failed platform=%s chat_ref=%s",
@@ -712,9 +739,14 @@ class MessagingDispatcher:
             if existing is not None:
                 return binding, existing.id
 
+        source = (
+            f"{account.platform.value}_stage"
+            if account.is_stage
+            else account.platform.value
+        )
         conversation = Conversation.start(
             character_id=account.character_id,
-            source=account.platform.value,
+            source=source,
         )
         await self._conversations.save(conversation)
         updated = binding.with_conversation(conversation.id)

@@ -473,6 +473,16 @@ _TEXTS: dict[str, dict[str, str]] = {
         "en-US": "LINE",
         "ja-JP": "LINE",
     },
+    "presence.channel.whatsapp": {
+        "zh-TW": "WhatsApp",
+        "en-US": "WhatsApp",
+        "ja-JP": "WhatsApp",
+    },
+    "presence.channel.discord": {
+        "zh-TW": "Discord",
+        "en-US": "Discord",
+        "ja-JP": "Discord",
+    },
     "presence.channel.unknown": {
         "zh-TW": "外部訊息",
         "en-US": "external message",

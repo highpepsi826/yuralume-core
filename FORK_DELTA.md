@@ -678,3 +678,21 @@ warm／neutral 增量；其餘模式行為不變。
 | tests | `tests/unit/test_open_loop_tracking.py`、`tests/unit/prompt_golden/` |
 
 **相關 reference：** `OPEN_LOOP_TRACKING_IMPLEMENTATION_REFERENCE.md`、`LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md`
+
+---
+
+### F-28 — 外部通訊專用同場互動通道與雙向原生斜體渲染（I-40）
+
+**類型：** feature / schema / messaging / frontend
+**狀態：** KEEP
+
+允許同一角色於每個外部通訊平台（Telegram、WhatsApp、LINE、Discord）在原本 `messaging`（一般手機傳訊）之外，額外綁定一組獨立的 `stage`（同場互動專用）帳號，並以平台原生斜體對稱渲染 `*動作描寫*`：（1）於 `src/kokoro_link/domain/entities/messaging_account.py`（`MessagingAccount.is_stage`、`normalize_interaction_mode`）、`src/kokoro_link/infrastructure/persistence/models.py`（`MessagingAccountRow.interaction_mode`、`uq_messaging_accounts_platform_character_mode`）及 Alembic `alembic/versions/c4p0s7ag10065_messaging_account_interaction_mode.py`（使用 `batch_alter_table`，`down_revision="a2o9p3n10064"`）將唯一約束自 `(platform, character_id)` 擴充為 `(platform, character_id, interaction_mode)`，並讓 `MessagingAccountService`（`src/kokoro_link/application/services/messaging_account_service.py`）為 WhatsApp `stage` 自動產生 `-stage` `session_id`；（2）新增 `PresenceFrame.external_stage`（`src/kokoro_link/domain/value_objects/presence_frame.py`）於 `MessagingDispatcher`（`src/kokoro_link/application/services/messaging_dispatcher.py`）切為 `ChatSurface.WEB_STAGE` 同場提示詞語境並略過 `busy-defer`，建 Conversation 時標記 `source="<platform>_stage"`（整合進 `I-39` 統一時間軸）；（3）保留資料庫正規 `*action*` 寫法同時支援雙向原生斜體：`Telegram` 入站以 `telegram/parser.py::_apply_italic_entities`（UTF-16 偏移轉換）還原斜體為 `*action*`，`WhatsApp` 同場入站透過 `normalize_whatsapp_stage_italics` 轉換獨立 `_action_`，出站經 `prepare_stage_outbound_messages`（`src/kokoro_link/application/services/outbound_message_segments.py`）不剝離 `*action*`、不做空行拆段，轉為 Telegram HTML `<i>...</i>`（含 `parse_mode` 耐用佇列序列化及 `TelegramAdapter` 遇 400 自動純文字重試）或 WhatsApp `_action_`；（4）`list_eligible_proactive_bindings`（`src/kokoro_link/application/services/proactive_delivery/eligible_binding.py`）嚴格排除 `stage` 帳號接收手機語氣主動推播；（5）更新 REST DTO/routes（`src/kokoro_link/application/dto/messaging.py`、`src/kokoro_link/api/routes/messaging.py`）及前端 `frontend/src/components/ChannelBindingsPanel.vue`、`frontend/src/components/ChatBubble.vue` 與三語 i18n。
+
+| 層 | 檔案 |
+|---|---|
+| domain / contracts | `src/kokoro_link/domain/entities/messaging_account.py`、`src/kokoro_link/domain/value_objects/presence_frame.py`、`src/kokoro_link/contracts/messaging.py`、`src/kokoro_link/contracts/outbound_deliveries.py` |
+| alembic / persistence | `alembic/versions/c4p0s7ag10065_messaging_account_interaction_mode.py`、`src/kokoro_link/infrastructure/persistence/models.py`、`src/kokoro_link/infrastructure/persistence/sa_messaging_account_mapping.py`、`src/kokoro_link/infrastructure/persistence/sa_messaging_account_repository.py`、`src/kokoro_link/infrastructure/repositories/in_memory_messaging_accounts.py` |
+| application / messaging / api | `src/kokoro_link/application/services/messaging_account_service.py`、`src/kokoro_link/application/services/outbound_message_segments.py`、`src/kokoro_link/application/services/messaging_dispatcher.py`、`src/kokoro_link/application/services/proactive_delivery/eligible_binding.py`、`src/kokoro_link/infrastructure/messaging/telegram/parser.py`、`src/kokoro_link/infrastructure/messaging/telegram/adapter.py`、`src/kokoro_link/application/dto/messaging.py`、`src/kokoro_link/api/routes/messaging.py` |
+| frontend / i18n / tests | `frontend/src/types/messaging.ts`、`frontend/src/components/ChannelBindingsPanel.vue`、`frontend/src/components/ChatBubble.vue`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts`、`tests/unit/test_dedicated_copresence_channel.py` |
+
+**相關 reference：** `DEDICATED_COPRESENCE_CHANNEL_REFERENCE.md`

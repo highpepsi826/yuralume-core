@@ -1,5 +1,6 @@
 export type MessagingPlatform = 'telegram' | 'line' | 'discord' | 'whatsapp'
 export type DeliveryMode = 'webhook' | 'polling' | 'gateway'
+export type MessagingInteractionMode = 'messaging' | 'stage'
 
 export interface PollingStatus {
   enabled: boolean
@@ -12,6 +13,7 @@ export interface MessagingAccount {
   id: string
   character_id: string
   platform: MessagingPlatform
+  interaction_mode: MessagingInteractionMode
   display_name: string
   webhook_slug: string
   delivery_mode: DeliveryMode
@@ -26,6 +28,7 @@ export interface MessagingAccount {
 export interface CreateMessagingAccountRequest {
   character_id: string
   platform: MessagingPlatform
+  interaction_mode?: MessagingInteractionMode
   display_name?: string
   credentials: Record<string, string>
   allowed_sender_refs?: string[]

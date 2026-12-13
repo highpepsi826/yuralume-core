@@ -10,7 +10,11 @@ from kokoro_link.application.services.messaging_failure_reporter import (
     MAX_ERROR_LENGTH,
 )
 from kokoro_link.contracts.messaging import MessagingAccountRepositoryPort
-from kokoro_link.domain.entities.messaging_account import MessagingAccount
+from kokoro_link.domain.entities.messaging_account import (
+    INTERACTION_MODE_MESSAGING,
+    MessagingAccount,
+    normalize_interaction_mode,
+)
 from kokoro_link.domain.value_objects.delivery_mode import DeliveryMode
 from kokoro_link.domain.value_objects.platform import Platform
 from kokoro_link.infrastructure.persistence.models import MessagingAccountRow
@@ -40,13 +44,19 @@ class SAMessagingAccountRepository(MessagingAccountRepositoryPort):
             return row_to_domain(row) if row is not None else None
 
     async def find_for_character(
-        self, platform: Platform, character_id: str,
+        self,
+        platform: Platform,
+        character_id: str,
+        *,
+        interaction_mode: str = INTERACTION_MODE_MESSAGING,
     ) -> MessagingAccount | None:
+        normalized_mode = normalize_interaction_mode(interaction_mode)
         async with self._session_factory() as session:
             result = await session.execute(
                 select(MessagingAccountRow).where(
                     MessagingAccountRow.platform == platform.value,
                     MessagingAccountRow.character_id == character_id,
+                    MessagingAccountRow.interaction_mode == normalized_mode,
                 ),
             )
             row = result.scalar_one_or_none()

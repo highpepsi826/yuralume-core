@@ -6,6 +6,7 @@ import type {
   ChannelBinding,
   DeliveryMode,
   MessagingAccount,
+  MessagingInteractionMode,
   MessagingSettingsResponse,
   MessagingPlatform,
 } from '@/types/messaging'
@@ -115,6 +116,7 @@ async function loadMessagingSettings() {
 // Create-account form state (a single inline form under the accounts list)
 const showCreate = ref(false)
 const createPlatform = ref<MessagingPlatform>('telegram')
+const createInteractionMode = ref<MessagingInteractionMode>('messaging')
 const createDisplayName = ref('')
 const createBotToken = ref('')
 const createWebhookSecret = ref('')
@@ -199,6 +201,7 @@ async function refreshBindings(accountId: string) {
 }
 
 function resetCreateForm() {
+  createInteractionMode.value = 'messaging'
   createDisplayName.value = ''
   createBotToken.value = ''
   createWebhookSecret.value = ''
@@ -244,6 +247,7 @@ async function handleCreate() {
     const account = await createAccount({
       character_id: props.characterId,
       platform: createPlatform.value,
+      interaction_mode: createInteractionMode.value,
       display_name: createDisplayName.value.trim(),
       credentials,
       allowed_sender_refs: allowlist,
@@ -659,6 +663,16 @@ function readError(err: unknown, fallback: string): string {
                 <span :class="['platform-badge', `badge-${account.platform}`]">
                   {{ PLATFORM_LABELS[account.platform] }}
                 </span>
+                <span
+                  :class="[
+                    'mode-badge',
+                    account.interaction_mode === 'stage' ? 'mode-stage' : 'mode-messaging',
+                  ]"
+                >
+                  {{ account.interaction_mode === 'stage'
+                    ? t('channelBindingsPanel.interactionMode.stageBadge')
+                    : t('channelBindingsPanel.interactionMode.messagingBadge') }}
+                </span>
                 <span class="account-name">
                   {{ account.display_name || t('channelBindingsPanel.fallback.unnamed') }}
                 </span>
@@ -854,6 +868,13 @@ function readError(err: unknown, fallback: string): string {
                   >{{ t('channelBindingsPanel.actions.refreshBindings') }}</UiButton>
                 </div>
 
+                <p
+                  v-if="account.interaction_mode === 'stage'"
+                  class="detail-hint"
+                >
+                  {{ t('channelBindingsPanel.bindings.stageProactiveDisabledHint') }}
+                </p>
+
                 <div class="binding-create">
                   <input
                     v-model="manualBindingInput[account.id]"
@@ -889,12 +910,13 @@ function readError(err: unknown, fallback: string): string {
                       {{ t('channelBindingsPanel.state.disabled') }}
                     </span>
                     <span
-                      v-if="binding.accepts_proactive"
+                      v-if="account.interaction_mode !== 'stage' && binding.accepts_proactive"
                       class="state-tag proactive"
                       :title="t('channelBindingsPanel.bindings.acceptsProactiveTitle')"
                     >🔔 {{ t('channelBindingsPanel.bindings.proactiveBadge') }}</span>
                     <div class="binding-actions">
                       <button
+                        v-if="account.interaction_mode !== 'stage'"
                         class="icon-btn"
                         :disabled="busyId === binding.id"
                         :title="binding.accepts_proactive
@@ -966,6 +988,17 @@ function readError(err: unknown, fallback: string): string {
           <option value="discord">Discord</option>
           <option value="whatsapp">WhatsApp</option>
         </select>
+
+        <label class="field-label">{{ t('channelBindingsPanel.create.interactionMode') }}</label>
+        <select v-model="createInteractionMode" class="field-select">
+          <option value="messaging">{{ t('channelBindingsPanel.interactionMode.messagingOption') }}</option>
+          <option value="stage">{{ t('channelBindingsPanel.interactionMode.stageOption') }}</option>
+        </select>
+        <p class="detail-hint">
+          {{ createInteractionMode === 'stage'
+            ? t('channelBindingsPanel.interactionMode.stageHint')
+            : t('channelBindingsPanel.interactionMode.messagingHint') }}
+        </p>
 
         <label class="field-label">{{ t('channelBindingsPanel.create.displayName') }}</label>
         <input
@@ -1182,6 +1215,23 @@ function readError(err: unknown, fallback: string): string {
 .badge-whatsapp {
   background: rgba(37, 211, 102, 0.15);
   color: #25d366;
+}
+
+.mode-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-weight: 500;
+}
+
+.mode-badge.mode-stage {
+  background: rgba(168, 85, 247, 0.16);
+  color: #c084fc;
+}
+
+.mode-badge.mode-messaging {
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text-secondary, #94a3b8);
 }
 
 .state-tag {

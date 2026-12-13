@@ -57,6 +57,14 @@ sources:
   - src/kokoro_link/infrastructure/persistence/sa_open_loop_repository.py
   - src/kokoro_link/infrastructure/prompt/open_loops.py
   - src/kokoro_link/application/services/turn_undo/steps/open_loops.py
+  - src/kokoro_link/application/services/outbound_message_segments.py
+  - src/kokoro_link/application/services/messaging_account_service.py
+  - src/kokoro_link/application/services/proactive_delivery/eligible_binding.py
+  - src/kokoro_link/application/services/telegram_polling_service.py
+  - src/kokoro_link/domain/entities/messaging_account.py
+  - src/kokoro_link/contracts/outbound_deliveries.py
+  - src/kokoro_link/infrastructure/messaging/telegram/parser.py
+  - src/kokoro_link/infrastructure/messaging/telegram/adapter.py
 symbols:
   - src/kokoro_link/application/services/character_service.py::_stamp_manual_current_intent
   - src/kokoro_link/application/services/chat_service.py::_register_recent_turns
@@ -147,6 +155,17 @@ symbols:
   - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_parse_new_open_loops
   - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_parse_open_loop_updates
   - src/kokoro_link/application/services/chat_service.py::_load_due_open_loops
+  - src/kokoro_link/application/services/outbound_message_segments.py::strip_action_narration
+  - src/kokoro_link/application/services/outbound_message_segments.py::segment_outbound_message
+  - src/kokoro_link/application/services/outbound_message_segments.py::prepare_stage_outbound_messages
+  - src/kokoro_link/application/services/outbound_message_segments.py::normalize_whatsapp_stage_italics
+  - src/kokoro_link/application/services/messaging_account_service.py::MessagingAccountService
+  - src/kokoro_link/application/services/proactive_delivery/eligible_binding.py::list_eligible_proactive_bindings
+  - src/kokoro_link/application/services/telegram_polling_service.py::TelegramPollingService
+  - src/kokoro_link/domain/entities/messaging_account.py::MessagingAccount
+  - src/kokoro_link/domain/value_objects/presence_frame.py::external_stage
+  - src/kokoro_link/infrastructure/messaging/telegram/parser.py::_apply_italic_entities
+  - src/kokoro_link/infrastructure/messaging/telegram/adapter.py::TelegramAdapter
 ---
 
 # 流程：聊天回合
@@ -732,7 +751,9 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
 ## 跨通道訊息讀取與通訊帳號限制（查證於 3e8ac31，2026-12-12）
 
 - **網頁聊天讀取預設只取 `source="web"`，可選 `unified=true` 跨通道檢視（I-39，2026-12-12）**：`GET /api/v1/chat/characters/{character_id}/conversations/latest`（`api/routes/chat.py`）呼叫 `ChatService.get_latest_conversation`；預設（`unified=false`）仍走 `SAConversationRepository.latest_for_character` / `latest_page_for_character`（預設 `source="web"`），供舊前端與斷線復原使用。網頁聊天面板現改傳 `unified=true`（及 `(created_at, id)` keyset 游標 `before_cursor`）呼叫 `SAConversationRepository.unified_page_for_character`，跨來源合併訊息並以 `dedupe_unified_display_messages` 對 10 分鐘內扇出鏡像做偏好 `web` 的展示去重，同時維持回傳的 `id` 鎖定 `web` 對話（無網頁對話時為 `null`）。
-- **通訊平台帳號每角色限一組且固定為 messaging 語境**：`MessagingAccountRow`（`infrastructure/persistence/models.py`）定義 `uq_messaging_accounts_platform_character`（`UNIQUE(platform, character_id)`），限制每個角色在單一平台最多只能有一組 bot 帳號。`MessagingDispatcher.handle_inbound` 一律以 `PresenceFrame.messaging(...)` 進入回合，並透過 `_ensure_conversation` 為每個外部通道綁定獨立的 `Conversation(source=account.platform.value)`。
+- **通訊平台帳號支援同平台雙模式（`messaging` 與 `stage`，I-40，實作於 2026-12-13）**：`MessagingAccountRow`（`infrastructure/persistence/models.py`、遷移 `c4p0s7ag10065`）改為 `uq_messaging_accounts_platform_character_mode(platform, character_id, interaction_mode)`，允許每個角色於同一平台各綁定最多一組 `messaging`（一般手機傳訊）與一組 `stage`（同場互動）帳號；WhatsApp `stage` 自動使用 `character-<sanitized>-stage` session ID，全平台 bot token／session 全域唯一性與 `TelegramPollingService` 每帳號獨立搶鎖維持不變。
+- **同場外部通道入站／出站與雙向原生斜體（I-40，實作於 2026-12-13）**：`MessagingDispatcher.handle_inbound` 依 `account.is_stage` 分流——`stage` 帳號建立 `PresenceFrame.external_stage(platform=...)`（`ChatSurface.WEB_STAGE`、`PLAYER_DECLARED`），使 `_presence_frame_uses_texting_style` 回傳 `False`（完整同場 `*動作*` 語境並於 `chat_service.py` 略過 `busy-defer`），並建立 `Conversation(source=f"{account.platform.value}_stage")` 納入 `I-39` 統一時間軸。入站前先由 `telegram/parser.py::_apply_italic_entities`（以 UTF-16 code-unit offset 換算）或 `outbound_message_segments.py::normalize_whatsapp_stage_italics` 將平台原生斜體轉回正規 `*action*`；資料庫回覆維持 `*action*`；出站由 `prepare_stage_outbound_messages` 取代 `segment_outbound_message`，不呼叫 `strip_action_narration()` 也不按空行拆段（僅在超過平台上限如 Telegram 4,096 字元時依段落切塊），轉為 Telegram `parse_mode="HTML"`（`<i>...</i>`＋`TelegramAdapter` 遇 400 解析失敗自動純文字重試，且 `outbound_deliveries.py` 支援 `parse_mode` 序列化重試）或 WhatsApp `_action_`。一般 `messaging` 帳號維持 `segment_outbound_message` 剝離與多氣泡拆段不變。
+- **同場帳號主動訊息隔離**：`proactive_delivery/eligible_binding.py::list_eligible_proactive_bindings` 略過 `account.is_stage` 帳號，防止同場通道劫持手機語氣的主動推播或排程約定提醒。
 - **撤回單一對話限制與跨通道扇出鏡像去重（查證於 c23c8a7，2026-12-12）**：`TurnUndoService.undo_last_turn(conversation_id)` 只會讀取並回滾該單一 `conversation_id` 的最新一筆 journal，不感知其他通道上更新的回合；另 `mirrored_message_dedup.py::dedupe_mirrored_messages` 會在 10 分鐘（`DEFAULT_MIRROR_WINDOW`）內合併相同 `(role, kind, normalized_text, attachment_urls)` 的跨通道扇出鏡像，且固定保留**最早**那一筆以確保 checkpoint 游標一致。
 
 ## 開放話題追蹤（Open-Loop Persistence，I-35 Phase 2B / A2）（查證於 2026-12-13）

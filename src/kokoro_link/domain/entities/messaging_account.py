@@ -1,11 +1,9 @@
-"""MessagingAccount entity — one bot per (character, platform).
+"""MessagingAccount entity — one bot per (character, platform, interaction_mode).
 
 A ``MessagingAccount`` represents the actual credentials a character
-uses to speak on a platform. Because a Telegram bot (or a LINE channel)
-is a single identity that can only hold one private chat with any given
-user, binding the credentials one-per-character is the right shape:
-if you want character A and B to both DM you on Telegram, you need two
-bots, each with its own ``MessagingAccount``.
+uses to speak on a platform. Each character can bind at most one
+``messaging`` (phone texting) account and one ``stage`` (co-presence)
+account per platform, each with its own bot credentials.
 
 ``webhook_slug`` is an unguessable URL path component; the webhook
 route looks up the account by slug, which doubles as a weak auth layer
@@ -36,6 +34,28 @@ from kokoro_link.domain.value_objects.delivery_mode import DeliveryMode
 from kokoro_link.domain.value_objects.platform import Platform
 
 
+INTERACTION_MODE_MESSAGING = "messaging"
+INTERACTION_MODE_STAGE = "stage"
+INTERACTION_MODES: frozenset[str] = frozenset(
+    {INTERACTION_MODE_MESSAGING, INTERACTION_MODE_STAGE},
+)
+
+
+def normalize_interaction_mode(raw: str | None) -> str:
+    """Validate and normalize an account's interaction mode."""
+    if raw is None:
+        return INTERACTION_MODE_MESSAGING
+    normalized = raw.strip().lower()
+    if not normalized:
+        return INTERACTION_MODE_MESSAGING
+    if normalized not in INTERACTION_MODES:
+        raise ValueError(
+            f"Unsupported interaction_mode {raw!r}; expected one of: "
+            f"{', '.join(sorted(INTERACTION_MODES))}",
+        )
+    return normalized
+
+
 @dataclass(frozen=True, slots=True)
 class MessagingAccount:
     id: str
@@ -55,6 +75,7 @@ class MessagingAccount:
 
     allowed_sender_refs: tuple[str, ...] = field(default_factory=tuple)
     enabled: bool = True
+    interaction_mode: str = INTERACTION_MODE_MESSAGING
     delivery_mode: DeliveryMode = field(
         default_factory=lambda: DeliveryMode.WEBHOOK,
     )
@@ -66,6 +87,10 @@ class MessagingAccount:
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
+    @property
+    def is_stage(self) -> bool:
+        return self.interaction_mode == INTERACTION_MODE_STAGE
+
     @classmethod
     def create(
         cls,
@@ -76,11 +101,13 @@ class MessagingAccount:
         display_name: str = "",
         allowed_sender_refs: tuple[str, ...] = (),
         enabled: bool = True,
+        interaction_mode: str = INTERACTION_MODE_MESSAGING,
         delivery_mode: DeliveryMode | None = None,
         now: datetime | None = None,
     ) -> "MessagingAccount":
         if not character_id or not character_id.strip():
             raise ValueError("character_id must be non-empty")
+        normalized_mode = normalize_interaction_mode(interaction_mode)
         required = _required_credential_keys(platform)
         missing = [k for k in required if not credentials.get(k)]
         if missing:
@@ -100,6 +127,7 @@ class MessagingAccount:
             credentials=dict(credentials),
             allowed_sender_refs=tuple(allowed_sender_refs),
             enabled=enabled,
+            interaction_mode=normalized_mode,
             delivery_mode=resolved_delivery_mode,
             created_at=current,
             updated_at=current,

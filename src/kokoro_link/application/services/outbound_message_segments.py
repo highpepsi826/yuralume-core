@@ -8,13 +8,29 @@ so Telegram / LINE / Discord / WhatsApp feel like real messaging surfaces.
 
 from __future__ import annotations
 
+import html
 import re
 
 from kokoro_link.contracts.messaging import ChannelAdapterPort, OutboundMessage
+from kokoro_link.domain.value_objects.platform import Platform
 
 _ACTION_NARRATION_RE = re.compile(r"(?<!\*)\*[^*\n]+\*(?!\*)")
+_STAGE_ITALIC_SPAN_RE = re.compile(
+    r"(?<!\*)\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*(?!\*)",
+)
+_WHATSAPP_ITALIC_RE = re.compile(
+    r"(?<![A-Za-z0-9_/:])_([^\s_\n](?:[^_\n]*[^\s_\n])?)_(?![A-Za-z0-9_])",
+)
 _BLANK_LINE_RE = re.compile(r"(?:\r?\n[ \t]*){2,}")
 _HORIZONTAL_WS_RE = re.compile(r"[^\S\r\n]+")
+
+_STAGE_PLATFORM_LIMITS: dict[Platform, int] = {
+    Platform.TELEGRAM: 4096,
+    Platform.WHATSAPP: 4096,
+    Platform.LINE: 5000,
+    Platform.DISCORD: 2000,
+}
+_TELEGRAM_PRE_ESCAPE_CHUNK_LIMIT = 3400
 
 
 def strip_action_narration(text: str) -> str:
@@ -101,3 +117,182 @@ async def send_segmented_outbound(
     if not segments:
         return
     await adapter.send_many(segments)
+
+
+def normalize_whatsapp_stage_italics(text: str) -> str:
+    """Convert WhatsApp ``_action_`` italics into canonical ``*action*``.
+
+    Leaves URLs and snake_case identifiers (``foo_bar``) untouched.
+    """
+    if not text or "_" not in text:
+        return text
+    return _WHATSAPP_ITALIC_RE.sub(r"*\1*", text)
+
+
+def format_stage_text_for_platform(
+    text: str, platform: Platform,
+) -> tuple[str, str | None]:
+    """Render canonical ``*action*`` italics into the target platform format."""
+    if platform == Platform.TELEGRAM:
+        parts: list[str] = []
+        cursor = 0
+        for match in _STAGE_ITALIC_SPAN_RE.finditer(text):
+            parts.append(html.escape(text[cursor : match.start()], quote=False))
+            parts.append(f"<i>{html.escape(match.group(1), quote=False)}</i>")
+            cursor = match.end()
+        parts.append(html.escape(text[cursor:], quote=False))
+        return "".join(parts), "HTML"
+    if platform == Platform.WHATSAPP:
+        return _STAGE_ITALIC_SPAN_RE.sub(r"_\1_", text), None
+    return text, None
+
+
+def split_stage_text_by_limit(text: str, max_chars: int) -> tuple[str, ...]:
+    """Chunk long stage text only when exceeding ``max_chars``.
+
+    Preserves paragraph breaks inside cohesive messages and falls back to
+    single-line or hard slicing only for oversized single paragraphs.
+    """
+    cleaned = text.strip()
+    if not cleaned:
+        return ()
+    if max_chars <= 0 or len(cleaned) <= max_chars:
+        return (cleaned,)
+
+    paragraphs = [p.strip() for p in _BLANK_LINE_RE.split(cleaned) if p.strip()]
+    chunks: list[str] = []
+    current = ""
+    for para in paragraphs:
+        if len(para) <= max_chars:
+            candidate = f"{current}\n\n{para}" if current else para
+            if len(candidate) <= max_chars:
+                current = candidate
+            else:
+                if current:
+                    chunks.append(current)
+                current = para
+            continue
+
+        if current:
+            chunks.append(current)
+            current = ""
+        for piece in _split_oversized_paragraph(para, max_chars):
+            if not current:
+                current = piece
+            elif len(f"{current}\n{piece}") <= max_chars:
+                current = f"{current}\n{piece}"
+            else:
+                chunks.append(current)
+                current = piece
+
+    if current:
+        chunks.append(current)
+    return tuple(chunks)
+
+
+def _split_oversized_paragraph(paragraph: str, max_chars: int) -> list[str]:
+    pieces: list[str] = []
+    lines = paragraph.splitlines()
+    current = ""
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line:
+            continue
+        if len(line) <= max_chars:
+            candidate = f"{current}\n{line}" if current else line
+            if len(candidate) <= max_chars:
+                current = candidate
+            else:
+                if current:
+                    pieces.append(current)
+                current = line
+            continue
+        if current:
+            pieces.append(current)
+            current = ""
+        for idx in range(0, len(line), max_chars):
+            pieces.append(line[idx : idx + max_chars])
+    if current:
+        pieces.append(current)
+    return pieces
+
+
+def prepare_stage_outbound_messages(
+    message: OutboundMessage,
+) -> tuple[OutboundMessage, ...]:
+    """Format a co-presence (``stage``) reply without stripping ``*action*``.
+
+    Keeps the entire turn in one cohesive message unless it exceeds the
+    platform's character ceiling, and formats canonical ``*action*`` spans
+    to native platform italics (Telegram HTML ``<i>...</i>``; WhatsApp
+    ``_..._``; Discord/LINE canonical ``*...*``).
+    """
+    cleaned = (message.text or "").strip()
+    if not cleaned:
+        if not message.attachments:
+            return ()
+        return (
+            OutboundMessage(
+                platform=message.platform,
+                chat_ref=message.chat_ref,
+                text="",
+                credentials=message.credentials,
+                attachments=message.attachments,
+                locale=message.locale,
+                reply_context=message.reply_context,
+            ),
+        )
+
+    hard_limit = _STAGE_PLATFORM_LIMITS.get(message.platform, 4096)
+    target_limit = (
+        _TELEGRAM_PRE_ESCAPE_CHUNK_LIMIT
+        if message.platform == Platform.TELEGRAM
+        else hard_limit
+    )
+    rendered_pairs = _chunk_and_format_stage_text(
+        cleaned,
+        platform=message.platform,
+        target_limit=target_limit,
+        hard_limit=hard_limit,
+    )
+    last_index = len(rendered_pairs) - 1
+    return tuple(
+        OutboundMessage(
+            platform=message.platform,
+            chat_ref=message.chat_ref,
+            text=rendered_text,
+            credentials=message.credentials,
+            attachments=message.attachments if index == last_index else (),
+            locale=message.locale,
+            reply_context=message.reply_context if index == 0 else {},
+            parse_mode=parse_mode,
+        )
+        for index, (rendered_text, parse_mode) in enumerate(rendered_pairs)
+    )
+
+
+def _chunk_and_format_stage_text(
+    text: str,
+    *,
+    platform: Platform,
+    target_limit: int,
+    hard_limit: int,
+) -> list[tuple[str, str | None]]:
+    rendered: list[tuple[str, str | None]] = []
+    for raw_chunk in split_stage_text_by_limit(text, target_limit):
+        formatted, parse_mode = format_stage_text_for_platform(raw_chunk, platform)
+        if len(formatted) <= hard_limit or len(raw_chunk) <= 1:
+            rendered.append((formatted, parse_mode))
+            continue
+        smaller_limit = max(256, len(raw_chunk) // 2)
+        if smaller_limit >= target_limit:
+            smaller_limit = max(1, len(raw_chunk) // 2)
+        rendered.extend(
+            _chunk_and_format_stage_text(
+                raw_chunk,
+                platform=platform,
+                target_limit=smaller_limit,
+                hard_limit=hard_limit,
+            ),
+        )
+    return rendered

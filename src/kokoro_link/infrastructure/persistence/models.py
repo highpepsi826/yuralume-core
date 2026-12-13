@@ -985,16 +985,15 @@ class MessagingAccountRow(Base):
     unguessable URL path component used to route inbound webhooks to
     the right account; it is globally unique.
 
-    ``UNIQUE(platform, character_id)`` keeps a character to at most one
-    account per platform — good enough for the common 1:1 mapping and
-    easy to relax later if somebody wants fallback bots.
+    ``UNIQUE(platform, character_id, interaction_mode)`` keeps a character
+    to at most one ``messaging`` and one ``stage`` account per platform.
     """
 
     __tablename__ = "messaging_accounts"
     __table_args__ = (
         UniqueConstraint(
-            "platform", "character_id",
-            name="uq_messaging_accounts_platform_character",
+            "platform", "character_id", "interaction_mode",
+            name="uq_messaging_accounts_platform_character_mode",
         ),
         UniqueConstraint(
             "webhook_slug", name="uq_messaging_accounts_webhook_slug",
@@ -1016,6 +1015,9 @@ class MessagingAccountRow(Base):
         Text, nullable=False, default="[]",
     )
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    interaction_mode: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="messaging", server_default="messaging",
+    )
     delivery_mode: Mapped[str] = mapped_column(
         String(16), nullable=False, default="webhook", server_default="webhook",
     )

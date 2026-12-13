@@ -760,6 +760,10 @@ export const messages: MessageSchema = {
       whatsapp: 'WhatsApp',
       line: 'LINE',
       discord: 'Discord',
+      telegram_stage: 'Telegram (Co-presence)',
+      whatsapp_stage: 'WhatsApp (Co-presence)',
+      line_stage: 'LINE (Co-presence)',
+      discord_stage: 'Discord (Co-presence)',
     },
     bubble: {
       you: 'You',
@@ -4041,8 +4045,16 @@ export const messages: MessageSchema = {
     },
     accounts: {
       title: 'Messaging channel accounts',
-      hint: 'Each character can have one bot account or WhatsApp channel on each platform. Manage only the required bot credentials, chat bindings, and allowlist here; Telegram polling / webhook mode is shared across the site, while Discord and WhatsApp always use Gateway.',
-      hintCloud: 'Each character can connect one bot per platform. Just follow the steps below and paste the bot Token — the platform handles the connection for you.',
+      hint: 'Each character can have one standard Messaging account and one dedicated Co-presence account per platform. Manage only the required bot credentials, chat bindings, and allowlist here; Telegram polling / webhook mode is shared across the site, while Discord and WhatsApp always use Gateway.',
+      hintCloud: 'Each character can connect one standard Messaging bot and one Co-presence bot per platform. Just follow the steps below and paste the bot Token — the platform handles the connection for you.',
+    },
+    interactionMode: {
+      messagingBadge: 'Messaging',
+      stageBadge: 'Co-presence',
+      messagingOption: 'Messaging (phone texting + proactive pushes)',
+      stageOption: 'Co-presence (dedicated stage room + italic actions, no proactive pushes)',
+      messagingHint: 'Phone texting mode: splits long replies into short chat bubbles and receives proactive outreach and promise reminders.',
+      stageHint: 'Dedicated co-presence channel: keeps full *action* stage prose rendered as native platform italics; never hijacks phone-style proactive pushes while keeping memory unified.',
     },
     advanced: {
       title: 'Advanced details',
@@ -4125,6 +4137,7 @@ export const messages: MessageSchema = {
       whatsappPlaceholder: 'WhatsApp JID, e.g. 12025550123{\'@\'}s.whatsapp.net or a group JID',
       proactiveBadge: 'Proactive',
       acceptsProactiveTitle: 'This binding receives proactive messages',
+      stageProactiveDisabledHint: 'This is a dedicated Co-presence channel, so phone-style proactive pushes and scheduled reminders are disabled here (it only responds to live turns sent in this channel).',
     },
     attempts: {
       advancedTitle: 'Advanced records',
@@ -4145,6 +4158,7 @@ export const messages: MessageSchema = {
     create: {
       title: 'Add channel account',
       platform: 'Platform',
+      interactionMode: 'Channel purpose',
       displayName: 'Display name (optional)',
       displayNamePlaceholder: 'e.g. Mio on TG',
       botTokenLabel: 'Bot token',

@@ -110,7 +110,7 @@ async def list_eligible_proactive_bindings(
     accounts = await account_repository.list_for_character(character_id)
     candidates: list[tuple[ChannelBinding, MessagingAccount]] = []
     for account in accounts:
-        if not account.enabled:
+        if not account.enabled or account.is_stage:
             continue
         bindings = await binding_repository.list_for_account(account.id)
         for binding in bindings:

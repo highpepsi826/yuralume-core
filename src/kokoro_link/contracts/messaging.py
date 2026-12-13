@@ -123,6 +123,10 @@ class OutboundMessage:
     send when the platform rejects it; adapters without a reply concept
     ignore it. Segmentation keeps the context on the first bubble only,
     and proactive sends leave it empty — both then use the normal path."""
+    parse_mode: str | None = None
+    """Optional platform formatting mode (e.g. ``"HTML"`` for Telegram
+    co-presence italic action rendering). Adapters that do not use it
+    ignore it."""
 
 
 class ChannelAdapterPort(Protocol):
@@ -168,7 +172,11 @@ class MessagingAccountRepositoryPort(Protocol):
     async def find_by_slug(self, webhook_slug: str) -> MessagingAccount | None: ...
 
     async def find_for_character(
-        self, platform: Platform, character_id: str,
+        self,
+        platform: Platform,
+        character_id: str,
+        *,
+        interaction_mode: str = "messaging",
     ) -> MessagingAccount | None: ...
 
     async def list_for_character(

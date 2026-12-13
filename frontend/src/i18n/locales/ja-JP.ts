@@ -758,6 +758,10 @@ export const messages: MessageSchema = {
       whatsapp: 'WhatsApp',
       line: 'LINE',
       discord: 'Discord',
+      telegram_stage: 'Telegram（同席）',
+      whatsapp_stage: 'WhatsApp（同席）',
+      line_stage: 'LINE（同席）',
+      discord_stage: 'Discord（同席）',
     },
     bubble: {
       you: 'あなた',
@@ -4111,8 +4115,16 @@ export const messages: MessageSchema = {
     },
     accounts: {
       title: 'メッセージチャンネルのアカウント',
-      hint: '外部メッセージング用のアカウントを管理します。',
-      hintCloud: '各キャラクターはプラットフォームごとに1つのボットをつなげられます。下の手順どおりにボットの Token を貼り付けるだけで、接続方法はプラットフォームが自動で処理します。',
+      hint: '各キャラクターはプラットフォームごとに「通常メッセージ」用と「同席互動」用のアカウントを 1 つずつ作成できます。',
+      hintCloud: '各キャラクターはプラットフォームごとに「通常メッセージ」用と「同席互動」用のボットを 1 つずつ接続できます。下の手順どおりに Token を貼り付けるだけで接続できます。',
+    },
+    interactionMode: {
+      messagingBadge: '通常メッセージ',
+      stageBadge: '同席',
+      messagingOption: '通常メッセージ（スマホチャット・能動送信あり）',
+      stageOption: '同席チャンネル（専用ステージ・行動描写イタリック表示・能動送信なし）',
+      messagingHint: 'スマホでのチャット形式：長文を吹き出しに分割し、能動メッセージや約束リマインドを受信します。',
+      stageHint: '専用の同席チャンネル：*行動描写* をネイティブ斜体でそのまま表示し、能動メッセージは送信しません（記憶はキャラクターと完全に共有されます）。',
     },
     advanced: {
       title: '詳細情報',
@@ -4195,6 +4207,7 @@ export const messages: MessageSchema = {
       whatsappPlaceholder: 'WhatsApp JID、例：12025550123{\'@\'}s.whatsapp.net またはグループJID',
       proactiveBadge: 'Proactive',
       acceptsProactiveTitle: 'このバインドは能動メッセージを受信します',
+      stageProactiveDisabledHint: 'このアカウントは同席専用チャンネルのため、能動メッセージや予定リマインドは受信しません（このチャンネルで話しかけたやり取りのみ即時応答します）。',
     },
     attempts: {
       advancedTitle: '詳細記録',
@@ -4215,6 +4228,7 @@ export const messages: MessageSchema = {
     create: {
       title: 'チャンネルアカウントを追加',
       platform: 'プラットフォーム',
+      interactionMode: 'チャンネル用途',
       displayName: '表示名（任意）',
       displayNamePlaceholder: '例：Mio on TG',
       botTokenLabel: 'ボットトークン（Bot token）',

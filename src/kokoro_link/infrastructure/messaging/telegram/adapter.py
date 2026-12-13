@@ -23,7 +23,9 @@ entire class of delivery failures.
 
 from __future__ import annotations
 
+import html
 import logging
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -123,8 +125,11 @@ class TelegramAdapter(ChannelAdapterPort):
 
             if leftover_text:
                 await self._post_send_message(
-                    client, bot_token=bot_token,
-                    chat_ref=message.chat_ref, text=leftover_text,
+                    client,
+                    bot_token=bot_token,
+                    chat_ref=message.chat_ref,
+                    text=leftover_text,
+                    parse_mode=message.parse_mode,
                 )
 
             for index, image in enumerate(images):
@@ -132,8 +137,16 @@ class TelegramAdapter(ChannelAdapterPort):
                     caption_for_first_photo if index == 0 else image.caption
                 )
                 await self._post_send_photo(
-                    client, bot_token=bot_token,
-                    chat_ref=message.chat_ref, image=image, caption=caption,
+                    client,
+                    bot_token=bot_token,
+                    chat_ref=message.chat_ref,
+                    image=image,
+                    caption=caption,
+                    parse_mode=(
+                        message.parse_mode
+                        if index == 0 and caption_for_first_photo
+                        else None
+                    ),
                 )
 
             # Non-image attachments: fall through to a plain text note
@@ -160,9 +173,12 @@ class TelegramAdapter(ChannelAdapterPort):
         bot_token: str,
         chat_ref: str,
         text: str,
+        parse_mode: str | None = None,
     ) -> None:
         url = f"{self._api_base}/bot{bot_token}/sendMessage"
-        payload = {"chat_id": chat_ref, "text": text}
+        payload: dict[str, str] = {"chat_id": chat_ref, "text": text}
+        if parse_mode:
+            payload["parse_mode"] = parse_mode
         try:
             response = await client.post(url, json=payload)
         except httpx.HTTPError as exc:
@@ -172,6 +188,26 @@ class TelegramAdapter(ChannelAdapterPort):
             raise TelegramDeliveryError(
                 "Telegram sendMessage transport error"
             ) from exc
+        if parse_mode and _is_telegram_parse_mode_error(response):
+            _LOGGER.warning(
+                "Telegram sendMessage parse_mode=%s rejected; retrying plain text chat_ref=%s",
+                parse_mode,
+                chat_ref,
+            )
+            fallback_payload = {
+                "chat_id": chat_ref,
+                "text": _plain_text_from_telegram_html(text),
+            }
+            try:
+                response = await client.post(url, json=fallback_payload)
+            except httpx.HTTPError as exc:
+                _LOGGER.exception(
+                    "Telegram sendMessage plain fallback transport error chat_ref=%s",
+                    chat_ref,
+                )
+                raise TelegramDeliveryError(
+                    "Telegram sendMessage transport error"
+                ) from exc
         _confirm_delivery(response, operation="sendMessage", chat_ref=chat_ref)
 
     async def _post_send_photo(
@@ -182,6 +218,7 @@ class TelegramAdapter(ChannelAdapterPort):
         chat_ref: str,
         image: OutboundAttachment,
         caption: str | None,
+        parse_mode: str | None = None,
     ) -> None:
         # Step 1: Resolve image bytes. Core-owned media can be read from
         # object storage directly, avoiding public URL round-trips
@@ -221,6 +258,8 @@ class TelegramAdapter(ChannelAdapterPort):
         data: dict[str, str] = {"chat_id": chat_ref}
         if caption:
             data["caption"] = caption
+            if parse_mode:
+                data["parse_mode"] = parse_mode
         files = {file_field: (filename, image_bytes, content_type)}
         try:
             response = await client.post(url, data=data, files=files)
@@ -232,6 +271,30 @@ class TelegramAdapter(ChannelAdapterPort):
             raise TelegramDeliveryError(
                 f"Telegram {endpoint} transport error"
             ) from exc
+        if caption and parse_mode and _is_telegram_parse_mode_error(response):
+            _LOGGER.warning(
+                "Telegram %s parse_mode=%s rejected; retrying plain caption chat_ref=%s",
+                endpoint,
+                parse_mode,
+                chat_ref,
+            )
+            fallback_data = {
+                "chat_id": chat_ref,
+                "caption": _plain_text_from_telegram_html(caption),
+            }
+            fallback_files = {file_field: (filename, image_bytes, content_type)}
+            try:
+                response = await client.post(
+                    url, data=fallback_data, files=fallback_files,
+                )
+            except httpx.HTTPError as exc:
+                _LOGGER.exception(
+                    "Telegram %s plain fallback transport error chat_ref=%s url=%s",
+                    endpoint, chat_ref, image.url,
+                )
+                raise TelegramDeliveryError(
+                    f"Telegram {endpoint} transport error"
+                ) from exc
         _confirm_delivery(response, operation=endpoint, chat_ref=chat_ref)
 
     async def _fetch_image_bytes(
@@ -457,6 +520,31 @@ def _confirm_delivery(
     _LOGGER.info(
         "Telegram %s acknowledged chat_ref=%s message_id=%s",
         operation, chat_ref, message_id if message_id is not None else "unknown",
+    )
+
+
+_TELEGRAM_ITALIC_TAG_RE = re.compile(r"</?i>")
+
+
+def _plain_text_from_telegram_html(text: str) -> str:
+    return html.unescape(_TELEGRAM_ITALIC_TAG_RE.sub("", text))
+
+
+def _is_telegram_parse_mode_error(response: httpx.Response) -> bool:
+    if response.status_code != 400:
+        return False
+    description = ""
+    try:
+        data = response.json()
+    except ValueError:
+        data = None
+    if isinstance(data, dict) and isinstance(data.get("description"), str):
+        description = data["description"]
+    else:
+        description = response.text or ""
+    lowered = description.lower()
+    return "can't parse entities" in lowered or (
+        "parse" in lowered and "entit" in lowered
     )
 
 

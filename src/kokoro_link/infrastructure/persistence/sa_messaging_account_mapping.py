@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from kokoro_link.domain.entities.messaging_account import MessagingAccount
+from kokoro_link.domain.entities.messaging_account import (
+    MessagingAccount,
+    normalize_interaction_mode,
+)
 from kokoro_link.domain.value_objects.delivery_mode import DeliveryMode
 from kokoro_link.domain.value_objects.platform import Platform
 from kokoro_link.infrastructure.persistence.models import MessagingAccountRow
@@ -29,6 +32,9 @@ def row_to_domain(row: MessagingAccountRow) -> MessagingAccount:
         credentials={str(k): str(v) for k, v in credentials.items()},
         allowed_sender_refs=tuple(str(x) for x in allowed),
         enabled=row.enabled,
+        interaction_mode=normalize_interaction_mode(
+            getattr(row, "interaction_mode", None),
+        ),
         delivery_mode=DeliveryMode.from_string(row.delivery_mode or "webhook"),
         polling_offset=row.polling_offset,
         polling_last_update_at=(
@@ -60,6 +66,7 @@ def apply_domain_to_row(
         list(account.allowed_sender_refs), ensure_ascii=False,
     )
     row.enabled = account.enabled
+    row.interaction_mode = account.interaction_mode
     row.delivery_mode = account.delivery_mode.value
     row.polling_offset = account.polling_offset
     row.polling_last_update_at = account.polling_last_update_at

@@ -27,7 +27,9 @@ class ChatChannel(StrEnum):
     KOKORO_STAGE = "kokoro_stage"
     KOKORO_DM = "kokoro_dm"
     TELEGRAM = "telegram"
+    WHATSAPP = "whatsapp"
     LINE = "line"
+    DISCORD = "discord"
     UNKNOWN = "unknown"
 
 
@@ -164,6 +166,37 @@ class PresenceFrame:
             access_context=AccessContext.TEXT_MESSAGE_ONLY,
         )
 
+    @classmethod
+    def external_stage(
+        cls,
+        *,
+        platform: Platform | str | None = None,
+        has_attachments: bool = False,
+    ) -> "PresenceFrame":
+        """Co-presence frame for a dedicated external ``stage`` channel."""
+        resolved_platform: Platform | None
+        if isinstance(platform, Platform):
+            resolved_platform = platform
+        elif isinstance(platform, str) and platform.strip():
+            try:
+                resolved_platform = Platform.from_string(platform)
+            except ValueError:
+                resolved_platform = None
+        else:
+            resolved_platform = None
+        channel = _channel_for_platform(resolved_platform)
+        visibility = (
+            VisibilityMode.TEXT_AND_ATTACHMENTS
+            if has_attachments else VisibilityMode.VIRTUAL_SAME_SPACE
+        )
+        return cls(
+            surface=ChatSurface.WEB_STAGE,
+            channel=channel,
+            visibility=visibility,
+            display_name=f"{_display_name_for_channel(channel)}（同場）",
+            access_context=AccessContext.PLAYER_DECLARED,
+        )
+
     def with_attachment_visibility(self, *, has_attachments: bool) -> "PresenceFrame":
         if not has_attachments or self.visibility is VisibilityMode.TEXT_AND_ATTACHMENTS:
             return self
@@ -195,15 +228,21 @@ def _channel_for_platform(platform: Platform | None) -> ChatChannel:
         return ChatChannel.UNKNOWN
     if platform == Platform.TELEGRAM:
         return ChatChannel.TELEGRAM
+    if platform == Platform.WHATSAPP:
+        return ChatChannel.WHATSAPP
     if platform == Platform.LINE:
         return ChatChannel.LINE
+    if platform == Platform.DISCORD:
+        return ChatChannel.DISCORD
     return ChatChannel.UNKNOWN
 
 
 def _display_name_for_channel(channel: ChatChannel) -> str:
     return {
         ChatChannel.TELEGRAM: "Telegram",
+        ChatChannel.WHATSAPP: "WhatsApp",
         ChatChannel.LINE: "LINE",
+        ChatChannel.DISCORD: "Discord",
         ChatChannel.KOKORO_DM: "站內私訊",
         ChatChannel.KOKORO_STAGE: "站內同場互動",
     }.get(channel, "外部訊息")

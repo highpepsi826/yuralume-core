@@ -50,7 +50,10 @@ from kokoro_link.application.services.telegram_polling_service import (
 )
 from kokoro_link.bootstrap.container import ServiceContainer
 from kokoro_link.contracts.messaging import InboundMessage
-from kokoro_link.domain.entities.messaging_account import MessagingAccount
+from kokoro_link.domain.entities.messaging_account import (
+    MessagingAccount,
+    normalize_interaction_mode,
+)
 from kokoro_link.domain.value_objects.delivery_mode import DeliveryMode
 from kokoro_link.domain.value_objects.platform import CANONICAL_PLATFORMS, Platform
 from kokoro_link.infrastructure.messaging.line.adapter import LineAdapter
@@ -499,6 +502,12 @@ async def create_account(
 ) -> MessagingAccountResponse:
     service = _require_account_service(container)
     platform = _parse_platform(payload.platform)
+    try:
+        interaction_mode = normalize_interaction_mode(payload.interaction_mode)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(error),
+        )
     _reject_account_delivery_mode_payload(payload.delivery_mode)
     site_telegram_delivery_mode = await _stored_telegram_delivery_mode(container)
     delivery_mode = _delivery_mode_for_platform(
@@ -528,6 +537,7 @@ async def create_account(
             display_name=payload.display_name,
             allowed_sender_refs=tuple(payload.allowed_sender_refs),
             enabled=payload.enabled,
+            interaction_mode=interaction_mode,
             delivery_mode=delivery_mode,
         )
     except MessagingAccountConflictError as error:

@@ -58,7 +58,16 @@ const emit = defineEmits<{
   insufficientCredits: []
 }>()
 
-const KNOWN_EXTERNAL_SOURCES = new Set(['telegram', 'whatsapp', 'line', 'discord'])
+const KNOWN_EXTERNAL_SOURCES = new Set([
+  'telegram',
+  'whatsapp',
+  'line',
+  'discord',
+  'telegram_stage',
+  'whatsapp_stage',
+  'line_stage',
+  'discord_stage',
+])
 const externalSourceLabel = computed<string | null>(() => {
   const src = props.message.source
   if (!src || src === 'web') return null
