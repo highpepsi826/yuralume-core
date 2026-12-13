@@ -23,6 +23,9 @@ sources:
   - src/kokoro_link/infrastructure/llm/cloud_gateway_model.py
   - src/kokoro_link/infrastructure/prompt/open_loops.py
   - src/kokoro_link/application/services/open_loop_service.py
+  - src/kokoro_link/application/services/feed_candidates.py
+  - src/kokoro_link/application/services/feed_composer_service.py
+  - src/kokoro_link/infrastructure/image/openai_provider.py
 symbols:
   - src/kokoro_link/application/services/feature_keys.py::FEATURE_GROUP_MEMBERS
   - src/kokoro_link/application/services/active_llm_provider.py::PreferenceBackedActiveLLMProvider
@@ -46,6 +49,9 @@ symbols:
   - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_render_response_format_instruction
   - src/kokoro_link/infrastructure/prompt/open_loops.py::render_open_loops_lines
   - src/kokoro_link/application/services/open_loop_service.py::OpenLoopService
+  - src/kokoro_link/application/services/feed_candidates.py::FeedCandidateCollector
+  - src/kokoro_link/application/services/feed_composer_service.py::FeedComposerService
+  - src/kokoro_link/infrastructure/image/openai_provider.py::OpenAIImageProvider
 ---
 
 # 改動地圖
@@ -469,6 +475,11 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 - `audience=private` 的記憶永不成為公開貼文（`memory_item.py:153-158`）。
 - 每個 feed slot 只有一個影片任務可以發布；CAS 就是去重機制。
 - 失敗的非同步影片任務永不產出 artifact；`failed`/`dead` 是終態。
+
+**配圖判定與生圖失敗降級（查證於 `fd18a9f`，2026-12-13，by Antigravity）：**
+- `FeedCandidateCollector`（`application/services/feed_candidates.py`）建立候選時預設 `image_required=True`（`schedule`、`beat`、`memory`、`silence`、`birthday` 皆需配圖）；唯獨 `_collect_world_event` 明確設 `image_required=False`（純文字）。
+- `FeedComposerService._maybe_generate_image`（`application/services/feed_composer_service.py`）採 fail-soft：呼叫 `_render_feed_image` 遇到 `ImageGenerationError`、未預期例外或空輸出時，寫入一筆 `status=failed`、`artifact_count=0` 的 `generation_usage_events`，記 warning 並**降級為純文字貼文**（`FeedPost.image_url=None`，但仍保留已套用風格的 `image_prompt`）。
+- `OpenAIImageProvider.generate`（`infrastructure/image/openai_provider.py`）單次 `httpx.AsyncClient.post`（預設 `timeout_seconds=180.0`），遇非 200（含 5xx / 504）**不重試**，直接拋出 `ImageGenerationError`。
 
 **必跑測試：** `tests/unit/test_feed_composer_service.py`（55）、
 `test_llm_feed_composer_parse_robustness.py`（9）、`test_llm_feed_composer_video.py`（18）、

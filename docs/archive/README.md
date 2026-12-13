@@ -44,3 +44,4 @@ still worth opening.
 | File | Contents |
 |---|---|
 | `PROGRESS_LOG_ARCHIVE_PRE_2026-09.md` | `UPDATE_PROGRESS_LOG.md` entries dated before 2026-09-01, in source order. |
+| `IDEAS_BACKLOG_ARCHIVE.md` | Completed, merged, and parked items plus historical Change Log entries split out from `IDEAS_BACKLOG.md` on 2026-12-13. |

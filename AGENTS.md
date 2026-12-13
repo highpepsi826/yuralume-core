@@ -212,6 +212,11 @@ Four tiers, and a file lives in exactly one of them:
 - `UPDATE_PROGRESS_LOG.md` holds entries from 2026-09-01 onward. Older entries
   are in `docs/archive/PROGRESS_LOG_ARCHIVE_PRE_2026-09.md`. Keep appending new
   entries to the live file only.
+- `IDEAS_BACKLOG.md` holds active (`idea` / `in-progress`) items and recent
+  Change Log entries. Completed, merged, and parked items (plus older Change
+  Log entries) live in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`. Never re-read
+  the archive as part of task inventory; grep it only to trace a specific old
+  ID or decision.
 
 ## Architecture Atlas
 
@@ -342,6 +347,10 @@ learn this?** If yes, it belongs in the atlas.
 - When starting, designing, or finishing work for a backlog idea, update its
   status, `Ref` link, and the Change Log there, marked `(by Claude)`,
   `(by Codex)`, or `(by Antigravity)`.
+- Assign new ideas the `Next ID` recorded at the top of `IDEAS_BACKLOG.md`
+  and increment it; never reuse an active, archived, or retired ID. When an
+  item reaches `done`, `merged`, or `parked`, move its row, notes, and older
+  Change Log lines to `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 
 ## Safety Checks
 
