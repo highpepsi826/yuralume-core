@@ -1,6 +1,6 @@
 # Dedicated Telegram / WhatsApp Co-Presence Channel Reference (`I-40`)
 
-**Status:** **Implemented — Awaiting Production Migration & Release Approval** (by Antigravity, 2026-12-13). All backend, migration (`c4p0s7ag10065`), frontend UI, unit tests (12/12 passed), and frontend Vite build verified locally.
+**Status:** **Deployed and Verified (`76ff24c`, `c4p0s7ag10065`)** (by Antigravity, 2026-12-13). Full backend, SQLite migration roundtrip, frontend build, GHCR immutable image (`sha256:3ec912953b8c1f13bdb441ca03bb05bd5130f2580532ebffb858f41f563b441f`), PG custom-format backup (`pre-i40-76ff24c.dump`), OVH `alembic upgrade head`, and Coolify 6/6 health checks completed.
 
 ---
 
@@ -133,11 +133,11 @@ Owner 已確認以下三個核心決策：
 
 ## 9. Deployment Status & Ordered Implementation Checklist
 
-**Deployment Status:** **Implemented (`c4p0s7ag10065` ready) — pending commit, push, GHCR image publication, and owner-confirmed PG backup + `alembic upgrade head`.**
+**Deployment Status:** **Deployed and Verified (`76ff24c`, GH Actions `49083703664`, `alembic_version=c4p0s7ag10065`, Coolify 6/6 `running:healthy`).** Pending owner interactive playtest (admin login & binding a dedicated `stage` bot).
 
 - [x] 1. Owner reviews `DEDICATED_COPRESENCE_CHANNEL_REFERENCE.md` and resolves Q1, Q2, Q3.
 - [x] 2. Implement Domain / Contract / ORM / Alembic migration (`interaction_mode` + 3-col unique constraint) / SA & InMemory repositories.
 - [x] 3. Implement `MessagingAccountService`, `PresenceFrame.external_stage`, stage-preserving outbound delivery (native italic input/output + HTTP 400 fallback), `MessagingDispatcher` routing, and proactive isolation (`eligible_binding.py`).
 - [x] 4. Update API DTO/routes, frontend `ChannelBindingsPanel.vue` + i18n + `ChatBubble.vue` `*_stage` badges, and verify frontend build (`npm run build` / `vue-tsc -b`).
 - [x] 5. Add unit & SQLite migration roundtrip tests (`tests/unit/test_dedicated_copresence_channel.py`); run targeted backend suites + `atlas_check.py` + `fork_delta_check.py`.
-- [ ] 6. Scoped commit, push, GHCR build, **owner-confirmed DB backup + `alembic upgrade head`**, Coolify 4-role deploy, and production verification.
+- [x] 6. Scoped commit (`76ff24c`), push, GHCR build (`49083703664`), **owner-confirmed DB backup (`pre-i40-76ff24c.dump`) + `alembic upgrade head` (`a2o9p3n10064` → `c4p0s7ag10065`)**, Coolify 4-role deploy, and production verification.
