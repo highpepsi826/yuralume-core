@@ -3,6 +3,159 @@
 Entries are newest first. Work dated before 2026-09-01 is archived in
 `docs/archive/PROGRESS_LOG_ARCHIVE_PRE_2026-09.md`.
 
+### 2026-12-13 - Add conversation open-loop tracking ledger & chat/proactive surfacing (I-35 Phase 2B / A2, F-27) (by Antigravity)
+
+- Status: deployed and verified (I-35 Phase 2B / A2). Source commit `71b0461` (`71b0461502eb4f17453a2cd608a48773c8a26071`) on `local/customizations`; GitHub Actions `Publish container images` run `49075168919` (`success`); immutable image `ghcr.io/highpepsi826/yuralume-core/app@sha256:32574607f31108f3d8d191c2075da6c18e922e6ab2f98f2f44ed420e1e25cc6c`.
+- Pre-migration backup & Alembic migration: verified live `alembic_version=p16c0n7act10063`; created host backup `/home/ubuntu/backups/yuralume-postgresql/yuralume-20261213T064446912318Z.dump` and verified local copy `C:\Entertainment\yuralume\backups\pre-i35-2b-71b0461.dump` (`306,196,209 bytes`, SHA256 `6b8ebfc9dc9ca1546363f6e72bfbd4a4804eb8d28d9bf5650b391af2bdd0b185`, `pg_restore --list` 688 TOC entries); executed controlled single-shot `alembic upgrade head` (`p16c0n7act10063` → `a2o9p3n10064`), creating `conversation_open_loops` and indexes `ix_open_loops_due_lookup` / `ix_open_loops_source_turn`.
+- Coolify deployment: backed up prior compose to `C:\Entertainment\yuralume\backups\coolify-compose-pre-71b0461.yml`; re-pinned `app`, `coordinator`, `worker`, `connector` in service `yuralume` (`lg4wotyohbnhgs5y2mlhwb5z`) (`postgresql` & `storage` images, volumes, secrets unchanged).
+- Changes: added `OpenLoop` domain entity, `OpenLoopRepositoryPort`, `ConversationOpenLoopRow` ORM + Alembic `a2o9p3n10064`, `SAOpenLoopRepository` / `InMemoryOpenLoopRepository`, and `CB0` `CARRY` backup registration (`ConversationOpenLoopBackupRecord`); implemented `OpenLoopService` (max 5 active per `(character_id, operator_id)`, normalized-topic dedup, `+18h` follow-up / `+7d` expiry capped at `14d`, `48h` auto-expiry after `asked`, lazy expiry sweep, NSFW creation skip); integrated `new_open_loops` + `open_loop_updates` (verified-ID intersection & 8-char short IDs) into `post_turn` (`processor.txt`, `llm_processor.py`), `OpenLoopDeleteStep` into `TurnUndoService`, volatile `"open_loops"` prompt section (`sections/order.py` after `persona_curiosity`, returning `[]` when empty), `ChatService` (due limit 2, `_accepts_keyword` guard), `ProactiveDispatcher` / `LLMProactiveDecider` (soft limit 1, `mark_proactive_asked` only on `ProactiveOutcome.SENT`), and `bootstrap/container.py`.
+- Checks: 460 passed across `test_open_loop_tracking.py` (11), `test_post_turn*.py`, `test_turn_undo*.py`, `prompt_sections/`, `prompt_golden/` (24 byte-identical snapshots), `test_chat_service.py`, `test_llm_proactive_decider.py`, and `test_i35_phase*.py`; `atlas_check.py` 0 errors; `fork_delta_check.py` OK (218 anchors).
+- Production verification: all 6 Coolify services `running:healthy`; `GET https://yuralume.tototoproject.com/health` HTTP 200 `status=ok` (3 consecutive checks); `/api/v1/system/version` reports `71b0461502eb4f17453a2cd608a48773c8a26071`; `/` HTTP 200; `/api/v1/characters` HTTP 401; storage `/health` 200 and representative object read (`80,557 bytes`) succeeded; `alembic_version` `a2o9p3n10064`; all 4 runtime heartbeats healthy on `71b0461` (`connector` `running`, 1 enabled Telegram account, 0 poll conflicts). Pending owner interactive check: admin login & end-to-end chat/proactive open-loop playtest.
+
+### 2026-12-13 - Add 3-layer anti-monotony defense & I-35 Phase 2A coherence upgrades (I-42, I-35 Phase 2A, F-26) (by Antigravity)
+
+- Status: deployed and verified (Stage 4 / I-35 Phase 2A). Source commit `ae7d601` (`ae7d6018b37a1ea9245f596e5b9956ab8544b63e`) on `local/customizations`; GitHub Actions `Publish container images` run `49071512941` (`success`); immutable image `ghcr.io/highpepsi826/yuralume-core/app@sha256:5d0bb1d23304158df627273a57b6a892dad66452148d4fd8ad1d0f386599be5d`.
+- Coolify deployment: backed up prior compose to `C:\Entertainment\yuralume\backups\coolify-compose-pre-ae7d601.yml`; re-pinned `app`, `coordinator`, `worker`, `connector` in service `yuralume` (`lg4wotyohbnhgs5y2mlhwb5z`) (`postgresql` & `storage` images, volumes, secrets unchanged; zero migration).
+- Changes:
+  - `I-42` + `E1` Layer 1: expanded `data/prompts/chat/instructions_footer_style.txt` and `sections/dialogue.py::_render_recent_self_lines_block` to break mechanical symmetry (`不是…而是…` etc.), consecutive question endings, and uniform response lengths, while adding `E1` asymmetric initiative (character-led tangents / mild disagreement).
+  - `I-42` Layer 2: upgraded `data/prompts/self_repetition/extractor.txt` to flag syntactic skeleton & closing cadence habits even across differing topics; updated `ChatService` to interval `3` (`_DEFAULT_SELF_REPETITION_INTERVAL`), `character_id`-keyed cross-channel caching, and unified `recent_messages_for_character` + `dedupe_mirrored_messages` loading.
+  - `I-42` Layer 3: added non-blocking `cadence_evidence_lines` (`contracts/reply_quality.py`, `reply_evidence.py`) observing question-ending streaks, repeated opening forms, and uniform lengths (`CV < 0.15`), wired into `register_blocks.py`, `llm_novelty_gate.py`, `_reply_quality_risk_score` (weight `0.7`), and `data/prompts/novelty_gate/gate.txt` `formulaic` rubric.
+  - `C2` + `D2` + `D1` + `B3` + `E2`: added holiday anticipation/reflection wrapper (`sections/schedule.py::_render_calendar_block`) and weather salience guidance (`weather_freshness.py`) while keeping ports fact-only; tightened `EventCuratorService` default `match_threshold` (`0.30 -> 0.38`) and chat `peek` (`3 -> 2`); gated `ScheduleWeatherDriftService.vet` on `character.world_awareness_enabled` and added transition-note instruction to `data/prompts/schedule/weather_drift.txt`; added `E2` overnight carry-over verification test (`tests/unit/test_i35_phase2a_coherence.py`) and updated 24 golden snapshots.
+- Checks: 730 passed across `test_i35_phase2a_coherence.py`, `test_i35_phase1_coherence.py`, `test_reply_diversity_evidence.py`, `test_self_repetition_extractor_prompt.py`, `test_novelty_gate.py`, `test_chat_reply_quality_gate.py`, `test_reply_quality_background_surfaces.py`, `test_prompt_weather_freshness.py`, `test_prompt_builder_calendar.py`, `test_prompt_builder_weather.py`, `test_prompt_builder_world_event.py`, `test_event_curator_service.py`, `test_schedule_weather_drift_service.py`, `test_llm_schedule_weather_drift.py`, `test_chat_idle_drift.py`, `test_chat_world_event_recall.py`, `test_world_awareness_calendar_weather_gate.py`, `prompt_sections/`, `prompt_golden/`, `test_chat_service.py`, and `test_prompt_*.py`; `atlas_check.py` 0 errors; `fork_delta_check.py` OK (205 anchors).
+- Production verification: all 6 Coolify services `running:healthy`; `GET https://yuralume.tototoproject.com/health` HTTP 200 `status=ok` (3 consecutive checks); `/api/v1/system/version` reports `ae7d6018b37a1ea9245f596e5b9956ab8544b63e`; `/` HTTP 200; unauthenticated `/api/v1/characters` HTTP 401.
+
+### 2026-12-13 - Widen verbatim dialogue window and add fact-vs-hypothetical & conflict-hierarchy rails (I-35 Phase 1, F-25) (by Antigravity)
+
+- Status: deployed and verified (Stage 3 of `PROMPT_STRUCTURE_AND_CACHING_REFERENCE.md`). Source commit `e095082` (`e0950821ffd92d01f1242de88fd43b3bfdeef5ce`) on `local/customizations`; GitHub Actions `Publish container images` run `49002275139` (`success`); immutable image `ghcr.io/highpepsi826/yuralume-core/app@sha256:796f7d7c94e2be8e11f121d055a607a2321b0143ee2c2fb649cff8e46661e8e7`.
+- Coolify deployment: backed up prior compose to `C:\Entertainment\yuralume\backups\coolify-compose-pre-e095082.yml`; re-pinned `app`, `coordinator`, `worker`, `connector` in service `yuralume` (`lg4wotyohbnhgs5y2mlhwb5z`) (`postgresql` & `storage` images, volumes, secrets unchanged; zero migration).
+- Changes: raised `PROMPT_RAW_TAIL_MESSAGES` 3 → 6 (`dialogue_checkpoint/window.py`), `_RECENT_MESSAGE_LIMIT` 8 → 16 (`chat_service.py`), and `MINIMUM_DIALOGUE_WINDOW_MESSAGES` 8 → 16 (`bootstrap/settings.py`) (`A1`); added `事實與假設區分紀律` + per-field guards (`memories`, `schedule_adjustments`, `message_promises`) to `data/prompts/post_turn/processor.txt` (`B1` / `I-26`); added cached-prefix `事實衝突優先序` (`最新明確的對話決定與現場共識 ＞ 即時天氣與物理現實 ＞ 原訂今日行程 ＞ 較舊記憶或故事節拍`) + `假設與玩笑區分` in `sections/identity.py::_CORE_PRINCIPLES_LINES` and softened non-yielding `sections/schedule.py::_render_schedule_block` header (`B2`); removed stale `I-18` known-issue #7 from `FEATURE_MANUAL.md` (`C1`). Added `tests/unit/test_i35_phase1_coherence.py`, regenerated 24 golden snapshots (prefix shares `64.4%` `minimal`, `56.5%` `schedule_and_world`, `71.7%` `tools_and_outcomes`, `44.3%–47.9%` `full_material`/`material_digest_hit`; raw tail +132 est. tokens at 44 tok/msg), and updated `FORK_DELTA.md` (`F-25`), `IDEAS_BACKLOG.md` (`I-18`, `I-26`, `I-35`), `LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md`, and `docs/atlas/`.
+- Checks: 912 passed across `test_i35_phase1_coherence.py`, `test_dialogue_checkpoint_settings.py`, `dialogue_checkpoint/`, `prompt_sections/`, `prompt_golden/`, `test_prompt_*.py`, `test_turn_undo*.py`, `test_post_turn*.py`, and `test_chat_service.py`; `atlas_check.py` 0 errors; `fork_delta_check.py` OK (193 anchors).
+- Production verification: all 6 Coolify services `running:healthy`; `GET https://yuralume.tototoproject.com/health` HTTP 200 `status=ok` (3 consecutive checks); `/api/v1/system/version` reports `e0950821ffd92d01f1242de88fd43b3bfdeef5ce`; `/` HTTP 200; unauthenticated `/api/v1/characters` HTTP 401.
+
+### 2026-12-13 - Split chat prompt into cacheable system prefix + volatile turn & wire Anthropic cache_control (I-37 Phase B, F-24) (by Antigravity)
+
+- Status: deployed and verified (Stage 2 of `PROMPT_STRUCTURE_AND_CACHING_REFERENCE.md`). Source commit `bef71ac` (`bef71acbd23c1c8f935699d02c754b0e5cbd6435`) on `local/customizations`; GitHub Actions `Publish container images` run `49000556079` (`success`); immutable image `ghcr.io/highpepsi826/yuralume-core/app@sha256:74b97dffdd2c900f0bc390aa8fbbc8621f764db3dd84f445d7653ca60c35499a`.
+- Coolify deployment: backed up prior compose to `C:\Entertainment\yuralume\backups\coolify-compose-pre-bef71ac.yml`; re-pinned `app`, `coordinator`, `worker`, `connector` in service `yuralume` (`lg4wotyohbnhgs5y2mlhwb5z`) (`postgresql` & `storage` images, volumes, secrets unchanged; zero migration).
+- Changes: split `emotional_overload_rules` (prefix) vs `emotional_overload_trigger` (volatile) in `sections/state.py`; hoisted immutable guardrails and time discipline into `core_principles` (`sections/identity.py`, auto-suppressed when `chat/instructions_footer` is overridden); shrunk `instructions_footer.txt` to a lean recency tail; moved `residue` to volatile zone and placed `birthday`/`tools` at the prefix tail (`sections/order.py`, `PREFIX_BOUNDARY_SECTION = "presence_frame"`, 65 sections); added `PromptParts`, `assemble_parts()`, and `build_parts()` (`default.py` with `nullcontext()` fallback preserving `request_template_overrides`); extended `ChatModelPort` with optional `system_prompt` across `AnthropicChatModel` (`cache_control: {"type": "ephemeral"}`), `OpenAICompatibleChatModel`, `CloudGatewayChatModel`, `FakeChatModel`, `ScriptNormalizingChatModel`, `MetadataCapturingChatModel`, and `MeteredChatModel`; wired `ChatService` (`_build_chat_prompt_parts`, combined diagnostic trace, vision prep on `volatile_turn` only). Regenerated 24 golden snapshots (prefix share rose from ~28–34% to 63.0% `minimal`, 55.5% `schedule_and_world`, 70.9% `tools_and_outcomes`, 43.3–46.9% `full_material`/`material_digest_hit`). Updated `FORK_DELTA.md` (`F-24`), `IDEAS_BACKLOG.md` (`I-37`), and `docs/atlas/change-map.md`.
+- Checks: 859 passed across prompt, golden, adapter (`anthropic`, `openai_compatible`, `cloud_gateway`), metering, metadata, provider, customization, and `chat_service` suites; `atlas_check.py` 0 errors; `fork_delta_check.py` OK (186 anchors).
+- Production verification: all 6 Coolify services `running:healthy`; `GET https://yuralume.tototoproject.com/health` HTTP 200 `status=ok` (3 consecutive checks); `/api/v1/system/version` reports `bef71acbd23c1c8f935699d02c754b0e5cbd6435`; `/` HTTP 200; unauthenticated `/api/v1/characters` HTTP 401.
+
+### 2026-12-13 - Deduplicate & structure chat prompt rules and clean dead plumbing (I-37 Phase A, F-23) (by Antigravity)
+
+- Status: deployed and verified (Stage 1 of `PROMPT_STRUCTURE_AND_CACHING_REFERENCE.md`). Source commit `0bc80a4` (`0bc80a449403db2de257405a950d3d3990432a08`) on `local/customizations`; GitHub Actions `Publish container images` run `48998986330` (`success`); immutable image `ghcr.io/highpepsi826/yuralume-core/app@sha256:2a794f34d36339a579af70e65483766022df224893ddb8a7a027f29fdee6bbf0`.
+- Coolify deployment: backed up prior compose to `C:\Entertainment\yuralume\backups\coolify-compose-pre-0bc80a4.yml`; re-pinned `app`, `coordinator`, `worker`, `connector` in service `yuralume` (`lg4wotyohbnhgs5y2mlhwb5z`) (`postgresql` & `storage` images, volumes, secrets unchanged; zero migration).
+- Changes: deleted duplicate `sections/honesty.py` (`honesty_discipline` removed from `SECTION_ORDER`, 65 → 64 sections) keeping `shared/role_boundary.txt` as single image-delivery authority; tightened `register_guidance_base.txt`; merged `另外兩條紀律` (`不准跳出戲框`) into `instructions_footer.txt` `最高原則之二` and broke line 5 into thematic bullets while keeping `(${response_format_instruction}, ${style_instruction})` unchanged; merged `character_state` duplicate `X/100` lines into `state_behavior`; fixed 4 broken directional references (`role_boundary.txt`, `state.py`, `dialogue.py`); removed dead `suppress_location` and gated empty-schedule `upcoming_days` boilerplate in `schedule.py`; removed duplicate top-level `PromptSectionContext.turn_register_profile`. Regenerated 24 golden snapshots; recorded Stage 0 rollback plan & digest ledger (`FORK_DELTA.md` `F-23`).
+- Checks: `pytest tests/unit/test_prompt_*.py` 350 passed; `pytest tests/unit/prompt_sections tests/unit/prompt_golden test_intimacy_directive_section.py test_tools_block_guidance.py test_chat_service.py` 207 passed; non-chat `role_boundary` suites 242 passed (6 pre-existing `style_instruction` missing-kwarg failures unchanged in `test_chat_footer_time_discipline.py` + `test_chat_footer_uses_primary_language_fact_not_current_message_language`); `atlas_check.py` 0 errors; `fork_delta_check.py` OK (175 anchors).
+- Production verification: all 6 Coolify services `running:healthy`; `GET https://yuralume.tototoproject.com/health` HTTP 200 `status=ok` (3 consecutive checks); `/api/v1/system/version` reports `0bc80a44...`; `/` HTTP 200; unauthenticated `/api/v1/characters` HTTP 401.
+
+### 2026-12-13 - Display unified cross-channel history in web chat UI (I-39, F-22) (by Antigravity)
+
+- Status: deployed and verified. Source commit `58502e5` (`58502e56ec9f9c11bdc624c8f406c948d8fa6936`) on `local/customizations`; GitHub Actions `Publish container images` run `48994104346` (`success`); immutable image `ghcr.io/highpepsi826/yuralume-core/app@sha256:a3c88f3abf748ef1be298605241d9252cc8e9d06a707821e3fb6171b2f16c053`.
+- Coolify deployment: backed up prior compose to `C:\Entertainment\yuralume\backups\coolify-compose-pre-58502e5.yml`; re-pinned `app`, `coordinator`, `worker`, `connector` in service `yuralume` (`lg4wotyohbnhgs5y2mlhwb5z`) (`postgresql` & `storage` images, volumes, secrets unchanged; zero migration).
+- Changes: added `unified_page_for_character` (`SAConversationRepository` + `InMemoryConversationRepository` twin) with `(created_at, id)` `before_cursor` pagination and `dedupe_unified_display_messages` (10-minute fan-out mirror dedup preferring `web`); kept `id` pinned to `web` conversation (or `None`); extended `ChatMessageResponse.source`, `ConversationResponse`, `ChatService.get_latest_conversation`, and `GET /api/v1/characters/{character_id}/conversations/latest` (opt-in `unified=true`, backwards-compatible `unified=false` default). Updated frontend (`StagePage.vue`, `ChatPanel.vue`, `ChatBubble.vue`, `chatHistoryScroll.ts`, `api/chat.ts`, `types/chat.ts`, 3 locales) with external-channel badges, tab-focus silent sync, manual refresh button, seam mirror dedup, web-only interrupted-turn recovery + post-recovery reload, and external-tail Undo guard.
+- Checks: backend `pytest` (74 passed across `test_unified_channel_history.py`, `test_conversation_message_pagination.py`, `test_chat_prompt_mirror_dedup.py`, `test_chat_service.py`); frontend `vue-tsc -b` + `vite build` passed, targeted `vitest` 6 files / 133 passed (full 168-file vitest run passed 167/168 with 1 pre-existing parallel timeout in `uiImage.test.ts` which passed on targeted re-run); `atlas_check.py` 0 errors; `fork_delta_check.py` OK.
+- Production verification: all 6 Coolify services `running:healthy`; `GET https://yuralume.tototoproject.com/health` HTTP 200 `status=ok` (3 consecutive checks); `/api/v1/system/version` reports `58502e56...`; `/` HTTP 200; unauthenticated `/api/v1/characters` HTTP 401.
+
+### 2026-12-12 - Extend world_awareness_enabled gate to chat & life-context calendar/weather (I-36, F-21) (by Antigravity)
+
+- Status: deployed and verified. Source commit `c23c8a7` (`c23c8a7096c6e87d96d5bb1baf8a6ed00976a0c8`) on `local/customizations`; GitHub Actions `Publish container images` run `48987284680` (`success`); immutable image `ghcr.io/highpepsi826/yuralume-core/app@sha256:8f9afd61fbccf68a4893d1def8f01aa046f3be6d782f7953e791ee252fe2d11c`.
+- Coolify deployment: backed up prior compose to `C:\Entertainment\yuralume\backups\coolify-compose-pre-c23c8a7.yml`; re-pinned `app`, `coordinator`, `worker`, `connector` in service `yuralume` (`lg4wotyohbnhgs5y2mlhwb5z`) (`postgresql` & `storage` images, volumes, secrets unchanged; zero migration).
+- Changes: threaded `character` into `ChatService._describe_calendar` and `_describe_weather` (plus both call sites) and added `getattr(character, "world_awareness_enabled", False)` checks returning `""` when disabled; added matching guard at the top of `CharacterLifeContextBuilder._ambient_lines`. Updated `FEATURE_MANUAL.md`, `FORK_DELTA.md` (`F-21`), `docs/atlas/flows/chat-turn.md`, `IDEAS_BACKLOG.md`, and `WORLD_AWARENESS_CALENDAR_WEATHER_GATE_REFERENCE.md`.
+- Checks: `pytest` (163 passed across `test_world_awareness_calendar_weather_gate.py`, `test_character_life_context.py`, `test_chat_service.py`, `test_chat_world_event_recall.py`, `test_prompt_builder_calendar.py`, `test_prompt_builder_weather.py`, and `prompt_golden/`, byte-identical snapshots); `atlas_check.py` 0 errors; `fork_delta_check.py` OK.
+- Production verification: all 6 Coolify services `running:healthy`; `GET https://yuralume.tototoproject.com/health` HTTP 200 `status=ok` (3 consecutive checks); `/api/v1/system/version` reports `c23c8a70...`; `/` HTTP 200; unauthenticated `/api/v1/characters` HTTP 401. Host SSH log check (`ovh_deploy_ed25519` Windows permission check), authenticated media read, and admin login left for owner confirmation.
+
+### 2026-12-12 - Close PF-20 & PF-21, log F-20 quality note, and triage I-38–I-41 (by Antigravity)
+
+- Closed & archived PF-20 (`docs/archive/AUX_LLM_NSFW_ROUTING_FIX_REFERENCE.md`) and PF-21 (`docs/archive/CHAT_SSE_HEARTBEAT_DETACH_FIX_REFERENCE.md`) after owner playtest verification.
+- Logged F-20 local ComfyUI Workflow playtest feedback (cluttered/noisy image output; suspected high CFG/temperature and prompt adaptation mismatch) in `COMFYUI_WORKFLOW_PROVIDER_IMPLEMENTATION_REFERENCE.md` and `IDEAS_BACKLOG.md` as low-priority `I-38` (rank 14, while GPT image handles SFW).
+- Added and prioritized new backlog items in `IDEAS_BACKLOG.md`: `I-39` (Web UI sync of Telegram/WhatsApp history, rank 2), `I-40` (dedicated Telegram/WhatsApp channel for co-presence, rank 3), and `I-41` (optional player personal schedule with autonomous character coordination, rank 7).
+- Updated `docs/atlas/flows/chat-turn.md` and `docs/atlas/domains/nsfw.md` with verified baseline constraints (`SAConversationRepository` web-only default filter, `MessagingAccountRow` `UNIQUE(platform, character_id)` constraint, and archived PF-20 pointer).
+
+### 2026-12-06 - Route aux chat LLM calls by content mode instead of custom provider tolerance (PF-20) (by Antigravity)
+
+- Status: deployed and verified. Source commit `7190255`; immutable image
+  `ghcr.io/highpepsi826/yuralume-core/app@sha256:8a773e2348a7d7402999dba466c5b48ff08184d0151d5a2428a2ca70352dcfc3`;
+  Coolify service `yuralume` (`lg4wotyohbnhgs5y2mlhwb5z`) re-pinned for `app` /
+  `coordinator` / `worker` / `connector` (postgresql & storage images, volumes,
+  secrets unchanged; no migration).
+- Root cause: when main `chat` used a custom provider (`custom_openai_compatible*`),
+  `_content_tolerance_for_model` produced `community` even on `NORMAL` turns.
+  `register_profile`, `novelty_gate`, and `prompt_material_digest` forwarded that
+  provider-derived tolerance into `active_llm_provider.resolve()`, triggering the
+  `nsfw_content` branch and hijacking all three onto the configured NSFW target
+  regardless of `feature_models` or `structural_features`.
+- Fix: aligned all three auxiliary calls with `image_recognition` by routing on
+  content-mode-driven `routing_content_tolerance = _content_tolerance_for_content_mode(content_mode)`
+  across streaming, tool, and post-turn digest precompute paths; added fail-closed
+  `sanitize_messages_for_tolerance` guards in `_load_register_profile` and
+  `_novelty_context_factory` so historical NSFW messages never leak to frontier
+  providers on `NORMAL` turns.
+- Checks: 4 new unit tests (`test_aux_llm_nsfw_routing_pf20.py`), 121 passed in
+  routing/digest/novelty suite, 100 passed in `turn_aux`/`nsfw_mode`/`register_profile`
+  sweep; `atlas_check.py` 0 errors; `fork_delta_check.py` OK.
+- Production verification: all six services `running:healthy`; `/health` HTTP 200
+  `status=ok` on 3 consecutive polls; `/api/v1/system/version` reports `71902551…`;
+  representative media HTTP 200; unauthenticated `/api/v1/characters` HTTP 401;
+  `connector` started cleanly with 0 errors.
+
+### 2026-12-06 - Fix SSE heartbeat closing relay generator & decouple detached watchdog to 300s (PF-21) (by Antigravity)
+
+- Status: deployed and verified. Source commit `b097484`; immutable image
+  `ghcr.io/highpepsi826/yuralume-core/app@sha256:e1b4df65936c694c9c5b09bfb043fe39a8275c3f433e1a8df9d3fadaa0743bcb`;
+  Coolify service `yuralume` (`lg4wotyohbnhgs5y2mlhwb5z`) re-pinned for `app` /
+  `coordinator` / `worker` / `connector` (postgresql & storage images, volumes,
+  secrets unchanged; no migration).
+- Root cause: `api/routes/chat.py` wrapped `anext(relay.frames())` in
+  `asyncio.wait_for(..., timeout=15.0)`. On the first 15s keepalive timeout,
+  `wait_for` cancelled `anext` and permanently closed the `TurnStreamRelay.frames()`
+  async generator, causing an immediate `StopAsyncIteration` exit and premature
+  `relay.detach()` at T=15s. Combined with the 180s detached watchdog, image
+  generation turns (150–250s total) hit a hard 195s cutoff (`failed / stream_cancelled`).
+- Fix (Plan B): added `TurnStreamRelay.next_frame(timeout=...)` waiting directly
+  on `asyncio.Queue.get()` without closing any generator; switched
+  `event_generator()` in `api/routes/chat.py` to `relay.next_frame`; decoupled
+  `DETACHED_TURN_TIMEOUT_SECONDS` (`300.0s`) from `DEFAULT_TURN_LEASE_TTL_SECONDS`
+  (unchanged at `180s`).
+- Checks: 4 new unit tests + targeted regression suite (`32 passed` in
+  `test_chat_stream_detached_completion.py`, `test_chat_tool_activity_stream.py`,
+  `test_chat_turn_lease.py`); `atlas_check.py` 0 errors; `fork_delta_check.py` OK.
+- Production verification: all six services `running:healthy`;
+  `GET https://yuralume.tototoproject.com/health` returned HTTP 200 `status=ok`
+  on 3 consecutive polls; `/api/v1/system/version` reports `b097484e…`;
+  representative media HTTP 200; unauthenticated `/api/v1/characters` HTTP 401;
+  `connector` started cleanly with 0 errors.
+
+### 2026-12-04 - I-35 review, Phase 1 approval, C1 diagnosis + same-day correction (by Claude)
+
+- Status: design/review only — no source changed, nothing deployed. This is
+  documentation/atlas work on an in-progress design (`I-35`), not a release.
+- Reviewed `LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md` (Antigravity's
+  draft for I-35); resolved its Open Questions 3 and 4 against source and a
+  read-only production query; owner approved Phase 1 scope (A1 + B1/B2 + C1,
+  with `I-18`/`I-26` folded in — concurrent-edit risk per `AGENTS.md`, not
+  convenience).
+- Owner raised `I-36` (extend `world_awareness_enabled` to calendar/weather,
+  currently news-only) and chose the reuse-the-flag approach; design file
+  `WORLD_AWARENESS_CALENDAR_WEATHER_GATE_REFERENCE.md` written, **Draft,
+  not yet approved for implementation**.
+- C1 diagnosis of `describe_calendar`: first pass wrongly concluded the
+  calendar toggle had no admin UI and no hot-reload (searched the wrong
+  frontend file and queried the DB with the wrong key). Owner caught this.
+  Corrected: `ReloadableCalendarProvider` exists and hot-reloads; production
+  `site.calendar` = `{"enabled":true,"region":"HK"}` (set 2026-08-09). C1 is
+  now fully closed — mechanism, toggle, and production state all correct.
+- Owner raised `I-37` (review whether the prompt's overall batching/structure/
+  composition still serves its purpose, given how much `I-35`/`I-36` are
+  touching it) — recorded as an idea only; discussion resumes 2026-12-05.
+- Atlas: `docs/atlas/flows/chat-turn.md` gained the window-floor coupling
+  invariant, `world_awareness_enabled`'s per-frame default, the
+  calendar/weather gating gap (3 call sites), and the full `describe_calendar`
+  diagnosis (corrected). `docs/atlas/INDEX.md` reference table updated.
+  `atlas-check` clean (0 errors) after every edit this session.
+- No commit. Working tree still carries this session's doc edits plus other
+  assistants' pre-existing uncommitted changes from session start; not yet
+  triaged into separate commits.
+
 ### 2026-11-29 - Current-intent editor in the player sidebar (PF-15) (by Claude)
 
 - Status: deployed and verified. Commit `50ca0f3`; image `sha256:68db0586…3c17`;
@@ -1646,3 +1799,12 @@ database rows.
 - I-34 Vertex AI 擱置（`parked`）。
 - 僅文件變更，無 source／映像／Coolify 部署。`atlas_check` 0 error、
   `fork_delta_check` OK。
+
+
+# 2026-12-06 - ComfyUI Workflow（自架）通用生圖 Provider 上線 (F-20) (by Antigravity)
+
+- Source commit: `3e8ac31` (`local: add generic ComfyUI Workflow self-hosted image provider (F-20)`) on `local/customizations`.
+- Published immutable image: `ghcr.io/highpepsi826/yuralume-core/app@sha256:b2653f2a4f13ddc87fb6954b6d3a5d906e6770606b9f9c86706540c2146e84fd`.
+- Changes: Added `comfyui_workflow` (`ComfyUI Workflow（自架）`) image provider in Admin Provider Settings with inline API-format Workflow JSON, declarative Bindings JSON + `/api/v1/system/comfyui/detect-bindings` auto-detection, text-to-image & image-to-image reference image upload (`/upload/image` + unused `LoadImage` pruning), static + dynamic LoRA (`LoraLoader`/`LoraLoaderModelOnly`), encrypted Bearer + custom header auth, `/history/{id}` → `/api/jobs/{id}` auto-fallback, and `429` retry. Zero DB migration; all image surfaces (chat, LumeGram, portrait, scene) supported via `ImageProfileRegistry`.
+- Checks: `tests/unit/test_comfyui_workflow_provider.py` 7/7 passed; regression suite 170 passed (2 pre-existing OpenAI LLM probe failures unrelated); frontend `npx vue-tsc -b` + `npx vite build` passed; `atlas_check.py` 0 error; `fork_delta_check.py` OK.
+- Production deployment: Updated Coolify `yuralume` (`lg4wotyohbnhgs5y2mlhwb5z`) four app roles (`app`, `coordinator`, `worker`, `connector`) to the new digest (`postgresql` and `storage` untouched); `/health` 3x 200 `ok`, `/api/v1/system/version` reports `3e8ac314...`, unauthorized `/api/v1/characters` returns `401`.

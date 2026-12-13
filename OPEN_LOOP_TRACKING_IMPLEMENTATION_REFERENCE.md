@@ -1,6 +1,6 @@
 # Open-Loop Tracking Implementation Reference (`I-35 Phase 2B` / `A2`)
 
-**Status:** **Implemented (`a2o9p3n10064`) — awaiting owner confirmation for production DB backup, migration, and Coolify deploy** (by Antigravity, 2026-12-13; Q1=Option 1, Q2=Option 1, Q3=Option 1).
+**Status:** **Deployed & Verified on OVH/Coolify (`71b0461`, migration `a2o9p3n10064`)** (by Antigravity, 2026-12-13; Q1=Option 1, Q2=Option 1, Q3=Option 1).
 **Backlog & Parent:** `IDEAS_BACKLOG.md` `I-35` (`Phase 2B` / `A2`), `LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md` §4 & §11
 
 ---
@@ -183,12 +183,12 @@ Before executing ANY production migration or deployment:
 
 ## 9. Deployment Status & Ordered Implementation Checklist
 
-**Deployment Status:** **Implemented locally & ready for owner-confirmed production rollout (`a2o9p3n10064`, parent `p16c0n7act10063`).** Live `UPDATE_PROGRESS_LOG.md` confirms production PostgreSQL applied `p16c0n7act10063` on 2026-11-29 (`a57babe`), and live `ae7d601` introduced zero migrations; direct Windows SSH verification hit `ovh_deploy_ed25519` ACL `bad permissions` (`Toto\CodexSandboxOnline:(M)`) so live `alembic_version` must be re-checked on the host immediately before running backup + `alembic upgrade head`.
+**Deployment Status:** **Deployed & Verified on OVH/Coolify (`71b0461`, GH Actions `49075168919`, digest `sha256:32574607f31108f3d8d191c2075da6c18e922e6ab2f98f2f44ed420e1e25cc6c`, migration `p16c0n7act10063` → `a2o9p3n10064`).** Pre-migration backup `C:\Entertainment\yuralume\backups\pre-i35-2b-71b0461.dump` (`306,196,209` bytes, SHA256 `6b8ebfc9dc9ca1546363f6e72bfbd4a4804eb8d28d9bf5650b391af2bdd0b185`, 688 TOC entries) + compose backup `C:\Entertainment\yuralume\backups\coolify-compose-pre-71b0461.yml`.
 
 - [x] 1. Owner reviews `OPEN_LOOP_TRACKING_IMPLEMENTATION_REFERENCE.md` and resolves Q1, Q2, Q3 (all Option 1 approved 2026-12-13).
-- [x] 2. Check Alembic head chain & live baseline (`p16c0n7act10063` logged live in `UPDATE_PROGRESS_LOG.md`; re-verify `alembic_version` during owner-confirmed backup/migration window since Windows SSH hit deploy-key ACL).
+- [x] 2. Inspect live PostgreSQL `alembic_version` (`p16c0n7act10063` confirmed via SSH before backup & migration).
 - [x] 3. Implement `OpenLoop` entity, `OpenLoopRepositoryPort`, ORM row, additive Alembic migration (`a2o9p3n10064_conversation_open_loops.py`), SA/InMemory repos, and `CB0` `BackupTableRule` + DTO.
 - [x] 4. Implement `OpenLoopService`, `post_turn` schema/prompt integration, and `turn_undo` step (`OpenLoopDeleteStep`).
 - [x] 5. Wire volatile `"open_loops"` prompt section + `ChatService` + `ProactiveDispatcher` / `LLMProactiveDecider` + `bootstrap/container.py`.
 - [x] 6. Add comprehensive unit + SQLite migration roundtrip + `CB0` + golden tests (`test_open_loop_tracking.py`); run `atlas_check.py` and `fork_delta_check.py`.
-- [ ] 7. Scoped commit, push, GHCR build, **owner-confirmed DB backup + `alembic upgrade head`**, Coolify deploy, and production verification.
+- [x] 7. Scoped commit (`71b0461`), push, GHCR build (`49075168919`), owner-confirmed DB backup + `alembic upgrade head` (`a2o9p3n10064`), Coolify 4-role deploy, and production verification (`6/6 running:healthy`, `/health` 200, media read `80,557` bytes, 4x heartbeats at `71b0461`, 0 Telegram poll errors).
