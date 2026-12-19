@@ -731,3 +731,21 @@ warm／neutral 增量；其餘模式行為不變。
 | tests | `tests/unit/test_phase2_coherence_fixes.py`、`tests/unit/test_proactive_dispatcher.py`、`tests/unit/test_proactive_dispatcher_dialogue_summary.py`、`tests/unit/test_feed_candidate_silence_source.py` |
 
 **相關 reference：** `CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md`
+
+---
+
+### F-31 — 7 天連貫性修復 Phase 3（`stage` 第一人稱「我」規則、`novelty_gate` 直接問句／親密豁免、記憶槽位 `8 → 10` 含近 24h 高顯著度保底）
+
+**類型：** prompt / behavior / quality
+**狀態：** KEEP
+
+修復 7 天唯讀審查定位的零 migration P2 缺陷 `PF-27`：（1）`Fix 3A`：`src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_render_response_format_instruction` 的 stage 分支明確要求 `*...*` 動作／表情／感官描寫使用第一人稱「我」或省略主語自然第一人稱視角（禁以角色本名或「他／她」第三人稱自稱）；`messaging`／texting 分支位元組不變，並同步更新 23 份 stage golden snapshots（`stage_nudge_messaging.prompt.txt` 不變）；（2）`Fix 3B`：`src/kokoro_link/data/prompts/novelty_gate/gate.txt` 明確加入直接問句與親密情感延續豁免，並於 `src/kokoro_link/application/services/chat_service.py::_reply_quality_risk_score` 將非衝突語域下的 `emotional_intensity` 權重調為 `0.70`（衝突語域、`vulnerable_disclosure` 與重複證據維持原權重）；（3）`Fix 3C`：`src/kokoro_link/infrastructure/memory/ranker.py::rank_hybrid` 新增 `reserved_recent_slots`／`recent_window_hours`／`recent_min_salience`（不影響既有呼叫者），並於 `chat_service.py::_select_memories` 將 `_MEMORY_PROMPT_TOP_K` 自 `8` 擴至 `10`（保留原 8 格語意贏家＋2 格近 24h 高顯著度保底，不足時由語意排序補齊）。
+
+| 層 | 檔案 |
+|---|---|
+| data/prompts | `src/kokoro_link/data/prompts/novelty_gate/gate.txt` |
+| infrastructure | `src/kokoro_link/infrastructure/prompt/sections/dialogue.py`、`src/kokoro_link/infrastructure/memory/ranker.py` |
+| application | `src/kokoro_link/application/services/chat_service.py` |
+| tests | `tests/unit/test_phase3_coherence_fixes.py`、`tests/unit/prompt_golden/snapshots/` |
+
+**相關 reference：** `CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md`

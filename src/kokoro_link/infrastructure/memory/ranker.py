@@ -112,6 +112,9 @@ def rank_hybrid(
     now: datetime | None = None,
     weights: HybridWeights | None = None,
     similarities: Mapping[str, float] | None = None,
+    reserved_recent_slots: int = 0,
+    recent_window_hours: float = 24.0,
+    recent_min_salience: float = 0.70,
 ) -> list[MemoryItem]:
     """Rank memories using salience + recency + similarity + access.
 
@@ -123,6 +126,12 @@ def rank_hybrid(
     The access term uses ``1 - exp(-access_count / k)`` so each touch
     contributes diminishing returns — frequently-referenced memories
     get a durable boost without monopolising the ranking.
+
+    When ``reserved_recent_slots > 0``, ``top_k - reserved_recent_slots``
+    primary slots keep the normal semantic/hybrid winners, and the reserved
+    slots prioritise recent high-salience memories (within
+    ``recent_window_hours`` and ``salience >= recent_min_salience``),
+    backfilling from the remaining ranked list if fewer qualify.
     """
     if top_k <= 0:
         return []
@@ -170,4 +179,36 @@ def rank_hybrid(
         )
         scored.append((blended, item))
     scored.sort(key=lambda pair: pair[0], reverse=True)
-    return [item for _, item in scored[:top_k]]
+    if reserved_recent_slots <= 0:
+        return [item for _, item in scored[:top_k]]
+
+    effective_reserved = min(reserved_recent_slots, top_k)
+    primary_k = max(0, top_k - effective_reserved)
+    primary = [item for _, item in scored[:primary_k]]
+    picked_ids = {item.id for item in primary}
+    ref_utc = _as_utc(reference_now)
+    window_seconds = max(0.0, recent_window_hours * 3600.0)
+    recent_eligible = [
+        item
+        for _, item in scored[primary_k:]
+        if item.id not in picked_ids
+        and item.salience >= recent_min_salience
+        and (ref_utc - _as_utc(item.created_at)).total_seconds() <= window_seconds
+    ]
+    recent_eligible.sort(
+        key=lambda item: (_as_utc(item.created_at), item.salience),
+        reverse=True,
+    )
+    recent_picks = recent_eligible[:effective_reserved]
+    for item in recent_picks:
+        picked_ids.add(item.id)
+    result = primary + recent_picks
+    if len(result) < top_k:
+        for _, item in scored[primary_k:]:
+            if item.id in picked_ids:
+                continue
+            result.append(item)
+            picked_ids.add(item.id)
+            if len(result) >= top_k:
+                break
+    return result

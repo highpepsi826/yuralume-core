@@ -440,7 +440,10 @@ from kokoro_link.infrastructure.usage.llm_metering import MeteredChatModel
 from kokoro_link.infrastructure.state.recovery import apply_rest_recovery
 
 _MEMORY_POOL_SIZE = 80
-_MEMORY_PROMPT_TOP_K = 8
+_MEMORY_PROMPT_TOP_K = 10
+_MEMORY_RECENT_RESERVE_SLOTS = 2
+_MEMORY_RECENT_RESERVE_HOURS = 24.0
+_MEMORY_RECENT_RESERVE_MIN_SALIENCE = 0.70
 _RECENT_MESSAGE_LIMIT = 16
 _PROMPT_RAW_RECENT_MESSAGE_LIMIT = PROMPT_RAW_TAIL_MESSAGES
 """How many turns stay verbatim. One fact, stated in
@@ -4826,7 +4829,34 @@ class ChatService:
                 _LOGGER.exception("Semantic memory query failed; falling back to recency pool")
                 candidates = None
             if candidates:
-                return rank_hybrid(candidates, top_k=_MEMORY_PROMPT_TOP_K)
+                merged_candidates: list = list(candidates)
+                seen_ids = {
+                    getattr(c, "item", c).id for c in merged_candidates
+                }
+                try:
+                    recent_pool = await self._memory_repository.query(
+                        character_id,
+                        limit=12,
+                        min_salience=_MEMORY_RECENT_RESERVE_MIN_SALIENCE,
+                        world_scope=world_scope,
+                    )
+                except Exception:
+                    _LOGGER.exception(
+                        "Recent high-salience memory query failed; using semantic candidates only"
+                    )
+                    recent_pool = []
+                for item in recent_pool:
+                    if item.id not in seen_ids:
+                        merged_candidates.append(item)
+                        seen_ids.add(item.id)
+                return rank_hybrid(
+                    merged_candidates,
+                    top_k=_MEMORY_PROMPT_TOP_K,
+                    now=self._resolve_now(),
+                    reserved_recent_slots=_MEMORY_RECENT_RESERVE_SLOTS,
+                    recent_window_hours=_MEMORY_RECENT_RESERVE_HOURS,
+                    recent_min_salience=_MEMORY_RECENT_RESERVE_MIN_SALIENCE,
+                )
 
         pool = await self._memory_repository.query(
             character_id,
@@ -10048,8 +10078,16 @@ def _reply_quality_risk_score(
     if register_profile is not None:
         if register_profile.vulnerable_disclosure:
             scores.append(1.0)
+        emotional_weight = (
+            1.0
+            if register_profile.relationship_mode
+            in ("affectionate_conflict", "genuine_conflict")
+            else 0.70
+        )
         scores.extend((
-            register_profile.emotional_intensity * register_profile.confidence,
+            register_profile.emotional_intensity
+            * register_profile.confidence
+            * emotional_weight,
             register_profile.seriousness * register_profile.confidence,
             register_profile.help_seeking * register_profile.confidence,
         ))

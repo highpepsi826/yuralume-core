@@ -213,7 +213,7 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 - **Phase A**：移除重複 `honesty_discipline`（以 `shared/role_boundary.txt` 為單一權威）、拆細 `instructions_footer.txt` 並移除重複段、精簡 `register_guidance_base.txt`、`character_state` 與 `state_behavior` 合併數值、修正 4 處失效方位參照、移除 `schedule.py` 死碼 `suppress_location` 並於無行程時略過 `upcoming_days`、移除 `PromptSectionContext` 重複頂層 `turn_register_profile`。
 - **Phase B**：拆分靜態 `emotional_overload_rules` 與動態 `emotional_overload_trigger`、將常駐規則（`最高原則之一/二`＋`性格狀態對照`＋`時間錨與日期權威`）提煉至 `core_principles`（`chat/instructions_footer` 被覆寫時自動隱藏）、`residue` 移出至動態區、`tools` 與 `birthday` 置於前綴最尾端（`minimal` 前綴佔比達 **63.0%**），並透過 `assemble_parts()` / `build_parts()` 經 `ChatModelPort(..., system_prompt=...)` 與適配器（`AnthropicChatModel` 加掛 `cache_control: {"type": "ephemeral"}`、`OpenAICompatibleChatModel`／`CloudGatewayChatModel` 置於 `system`／`instructions`、`MeteredChatModel`／`MetadataCapturingChatModel` 合併計費與 trace）送出。
 
-**stage 格式規則與 `material_digest` 時區缺口（查證於 7f4a64f，2026-12-19，by Antigravity）：** `dialogue.py::_render_response_format_instruction` 的 stage 分支未明確要求 `*...*` 動作旁白使用第一人稱「我」（`PF-27`）；`PF-24`（`chat_service.py::_digest_emotion_lines`／`_digest_feed_lines` 本地時區與 `_digest_story_arc_lines` 移除未來節拍）已於 Phase 1 修正（詳見 [flows/chat-turn.md](flows/chat-turn.md)）。
+**stage 格式規則與 `material_digest` 時區缺口（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-27` 已於 Phase 3 修正（`dialogue.py::_render_response_format_instruction` stage 分支明確要求 `*...*` 使用第一人稱「我」；`novelty_gate/gate.txt` 豁免直接問句與親密延續並校準非衝突 `emotional_intensity` 權重）；`PF-24`（`chat_service.py::_digest_emotion_lines`／`_digest_feed_lines` 本地時區與 `_digest_story_arc_lines` 移除未來節拍）已於 Phase 1 修正（詳見 [flows/chat-turn.md](flows/chat-turn.md)）。
 
 ---
 
@@ -523,7 +523,7 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 那裡才跑 `ScheduleService`、`StoryArcService`、`GoalService`、
 `MemoryRepositoryPort`。
 
-**互動熱度截斷、里程碑迴圈與記憶近因權重（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-25`（`InteractionStrengthCalculator` 改查 `MessageRow`、`RelationshipMilestoneService._latest_band` 掃描含 `band:` tag 之列）已於 Phase 1 修正；`PF-27`（`rank_hybrid` 近因保底槽）仍待 Phase 3（見 [flows/chat-turn.md](flows/chat-turn.md)）。
+**互動熱度截斷、里程碑迴圈與記憶近因權重（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-25`（`InteractionStrengthCalculator` 改查 `MessageRow`、`RelationshipMilestoneService._latest_band` 掃描含 `band:` tag 之列）已於 Phase 1 修正；`PF-27`（`_MEMORY_PROMPT_TOP_K` 擴至 `10`＝原 8 格語意贏家＋`rank_hybrid` `reserved_recent_slots=2` 近 24h 高顯著度保底）已於 Phase 3 修正（見 [flows/chat-turn.md](flows/chat-turn.md)）。
 
 **起始關係種子寫入邊界與 Dream 管線（查證於 a3f98f8，2026-12-19，by Antigravity）：** `character_operator_relationship_seeds` 目前僅於創角（`CharacterService._save_initial_relationship_seed`）、UI 手動編輯（`initial_relationship.py::update_initial_relationship`）與稱呼改名（`RelationshipNamesService`／`TurnUndo` `address_preference`，僅改稱呼欄）寫入；`PersonaDreamService._run_consolidation_inner` 末尾各階段（Milestone → SelfReflection → DispositionDrift → BehavioralPattern → AddressPreference → `RelationshipCoherenceService`）均不回寫該表，且 `RelationshipCoherenceService` 嚴守不改動 `confirmed_by_user` 種子。`render_initial_relationship_seed_lines` 輸出的 `initial_relationship` 區段位於 `sections/order.py` volatile 區（`memory` 與 `relationship_anchor` 之間），不影響前綴快取。
 
