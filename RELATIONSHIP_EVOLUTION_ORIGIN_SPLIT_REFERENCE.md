@@ -1,6 +1,6 @@
 # RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE — 分離不可變相遇起點與自動演進關係現況（I-44）
 
-- **Status:** Implemented & Tested — Awaiting Production Backup & Migration (`r3l4ev0l10066`) Approval（2026-12-19，by Antigravity）
+- **Status:** Deployed & Verified — `7b79b10`（`r3l4ev0l10066`，正式機 6/6 healthy，待 owner 登入 UI 試玩驗收；2026-12-19，by Antigravity）
 - **Backlog 對應：** `IDEAS_BACKLOG.md` **`I-44`**（Priority `1`）
 - **關聯方案：** [CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md](CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md)（`O1` 長期解）
 - **基準 commit：** `a3f98f8`（Phase 1 聊天連貫性修正已部署驗證上線）
@@ -202,9 +202,9 @@
 - **API & Frontend：** 擁有權檢查（403/404）、手動編輯切換 `source=user_manual`、`vue-tsc -b && vite build` 通過。
 
 ### 7.4 部署狀態
-- **目前狀態：** 程式實作、後端單元測試（212 passed，含 24 份 `prompt_golden/` 零變更與 SQLite SA round-trip）、Alembic 單一 head（`r3l4ev0l10066`）與前端建置（`npm run build` exit 0）皆已完成；**尚未執行正式機 PG 備份、`alembic upgrade head` 或 Coolify 部署**（依 `AGENTS.md` 等待 owner 明確確認 migration 邊界）。
+- **目前狀態：** **已部署並驗證上線**（commit `7b79b101a3c217e8d8a50e20b5ac35ee7efde9a5`、GHCR digest `sha256:173ef37bcb3a1ae0ea0740aacf7738d2dc21b42330f68fa9ee07702b77a8e65a`、PG backup `C:\Entertainment\yuralume\backups\pre-i44-7b79b10.dump` `319,846,776` bytes / SHA256 `fd5dd568a25c...` / `694` TOC lines、Compose backup `C:\Entertainment\yuralume\backups\coolify-compose-pre-7b79b10.yml` `8,504` bytes、Alembic `c4p0s7ag10065` → `r3l4ev0l10066`、Coolify 6/6 `healthy`、HTTPS／version／media／heartbeats／Telegram 單一 lock owner 皆通過）。
 
-### 7.5 有序實作檢核表（已完成至正式機 migration 前）
+### 7.5 有序實作檢核表（已部署驗證完成）
 - [x] Owner 確認 §8 `Q1`–`Q4` 決策並將 `Status` 改為 `Approved`（2026-12-19，by Antigravity）
 - [x] 新增 Domain entity、Port、ORM、Alembic migration（`r3l4ev0l10066_relationship_evolution_states.py`）與 SA / InMemory repositories
 - [x] 註冊 CB0 備份 `CARRY` 與 `CharacterDataErasure`
@@ -213,7 +213,7 @@
 - [x] 新增 `relationship_state` API routes 與擴充 `operator_persona` 快照回傳
 - [x] 更新前端 `InitialRelationshipSettingsPanel.vue`、`OperatorPersonaPanel.vue` 與 3 語系 i18n
 - [x] 補齊單元測試、回歸 24 份 `prompt_golden/`、`npm run build`、`atlas_check.py` 與 `fork_delta_check.py`
-- [ ] Scoped commit/push → GHCR image → **正式機 PG 備份 + 單次受控 migration** → Coolify 部署與驗證
+- [x] Scoped commit/push → GHCR image → **正式機 PG 備份 + 單次受控 migration** → Coolify 部署與驗證（2026-12-19，by Antigravity）
 
 ---
 

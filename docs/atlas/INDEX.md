@@ -90,7 +90,7 @@ flowchart LR
 | `OPEN_LOOP_TRACKING_IMPLEMENTATION_REFERENCE.md` | chat / proactive / memory | 已部署並驗證上線 `71b0461`（`I-35 Phase 2B`／`A2`，`a2o9p3n10064`、`conversation_open_loops` ＋ `CB0`；2026-12-13，by Antigravity） | `flows/chat-turn.md`、`change-map` #2、#4、#9、#11 |
 | `DEDICATED_COPRESENCE_CHANNEL_REFERENCE.md` | chat / messaging | 已部署並驗證上線 `76ff24c`（`I-40`／`F-28`，`c4p0s7ag10065`，全 4 平台支援 `messaging`/`stage`＋雙向原生斜體＋proactive 隔離；2026-12-13，by Antigravity） | `flows/chat-turn.md`、`change-map` #4、#11 |
 | `CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md` | chat / proactive / scheduling / memory | **Phase 1–3（`a3f98f8` → `0017d34` → `71e1a0a`，全部零 migration）已部署驗證上線**；長期 `O1` 接續 `I-44`（2026-12-19，by Antigravity） | `flows/chat-turn.md`、`flows/proactive-message.md`、`change-map` #2、#4、#5、#8、#9、`PENDING_FIXES.md` `PF-22`–`PF-27` |
-| `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md` | relationship / prompt / persona | 實作與測試完成，待正式機備份與 migration (`r3l4ev0l10066`) 確認（`I-44`／`F-32`，2026-12-19，by Antigravity） | `change-map` #2、#4、#5、#9、`IDEAS_BACKLOG.md` `I-44` |
+| `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md` | relationship / prompt / persona | 已部署並驗證上線 `7b79b10`（`I-44`／`F-32`，`r3l4ev0l10066`；2026-12-19，by Antigravity） | `change-map` #2、#4、#5、#9、`IDEAS_BACKLOG.md` `I-44` |
 | `WORLD_AWARENESS_CALENDAR_WEATHER_GATE_REFERENCE.md` | chat / character | Draft，owner 已選定重用現有旗標的方案（I-36）；等待 owner 確認此設計文件後才可實作 | `flows/chat-turn.md`（同上，三個呼叫點的缺口） |
 | `ONGOING_INTERACTION_WRITEBACK_REFERENCE.md` | chat / scheduling | 已發布 `a37af30`、`53ab447`（I-21 第二期，2026-11-22）；待 owner 試玩 | `flows/chat-turn.md`、`change-map` #5 |
 | `ONGOING_INTERACTION_HOLD_REFERENCE.md` | chat / scheduling | 第一期已發布 `2aa978a`（I-21，2026-11-22） | `flows/chat-turn.md`、`change-map` #2、#6 |

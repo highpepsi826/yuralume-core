@@ -50,13 +50,13 @@ class LLMRelationshipEvolutionJudge(RelationshipEvolutionJudgePort):
                 return RelationshipEvolutionProposal(should_update=False)
             prompt = _build_prompt(payload)
             raw = await self._resolver.generate(prompt)
+            return _parse_proposal(raw)
         except Exception:
             _LOGGER.exception(
                 "relationship evolution judge call failed character=%s",
                 payload.character_name,
             )
             return RelationshipEvolutionProposal(should_update=False)
-        return _parse_proposal(raw)
 
 
 def _build_prompt(payload: RelationshipEvolutionInput) -> str:
@@ -103,7 +103,7 @@ def _parse_proposal(raw: str) -> RelationshipEvolutionProposal:
     log_parse_outcome(
         _LOGGER, outcome, site="persona.llm_relationship_evolution_judge",
     )
-    data = outcome.data
+    data = outcome.value
     if not isinstance(data, dict):
         return RelationshipEvolutionProposal(should_update=False)
     should_update = bool(data.get("should_update", False))

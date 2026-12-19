@@ -436,3 +436,152 @@ async def test_sa_relationship_evolution_repository_round_trip() -> None:
         assert await repo.delete("char-1", "op-1") is False
     finally:
         await engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# LLM judge parser & real-entity loader adapter tests (regression for I-44 500)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_llm_relationship_evolution_judge_parses_outcome_value() -> None:
+    from kokoro_link.infrastructure.persona.llm_relationship_evolution_judge import (
+        LLMRelationshipEvolutionJudge,
+        _parse_proposal,
+    )
+
+    class _FakeModel:
+        def __init__(self, reply: str) -> None:
+            self._reply = reply
+
+        async def generate(self, prompt: str, **kwargs) -> str:
+            _ = (prompt, kwargs)
+            return self._reply
+
+    base_input = RelationshipEvolutionInput(
+        character_name="Jc",
+        origin_seed_lines=("起點關係：網友",),
+        current_state=None,
+        familiarity_band="close",
+        total_messages=420,
+        days_since_first=30,
+        affection=80,
+        trust=75,
+        reflection_lines=("[week] 這週我們常常一起吃飯聊到很晚。",),
+        memory_lines=("[sal=0.90] 確認彼此心意。",),
+        operator_primary_language="zh-TW",
+    )
+
+    # 1. Clean JSON object
+    judge_ok = LLMRelationshipEvolutionJudge(
+        model=_FakeModel(
+            '{"should_update":true,"current_relationship_label":"穩定交往的伴侶",'
+            '"current_tone_distance":"親密自然","current_familiarity_boundary":"會自然留宿",'
+            '"current_living_arrangement":"常互相過夜","evolution_summary":"從網友走向穩定伴侶。",'
+            '"evidence_note":"長期互動與里程碑"}'
+        )
+    )
+    prop = await judge_ok.evaluate(base_input)
+    assert prop.should_update is True
+    assert prop.current_relationship_label == "穩定交往的伴侶"
+    assert prop.current_living_arrangement == "常互相過夜"
+
+    # 2. Markdown-fenced JSON
+    fenced = _parse_proposal(
+        '```json\n{"should_update":true,"current_relationship_label":"戀人","evidence_note":"fenced"}\n```'
+    )
+    assert fenced.should_update is True
+    assert fenced.current_relationship_label == "戀人"
+
+    # 3. should_update=false
+    no_change = _parse_proposal('{"should_update":false}')
+    assert no_change.should_update is False
+
+    # 4. Malformed prose (never raises)
+    judge_bad = LLMRelationshipEvolutionJudge(model=_FakeModel("這不是 JSON 格式"))
+    prop_bad = await judge_bad.evaluate(base_input)
+    assert prop_bad.should_update is False
+
+
+@pytest.mark.asyncio
+async def test_service_loads_real_interaction_strength_reflection_and_profile() -> None:
+    from datetime import date
+
+    from kokoro_link.domain.entities.operator_persona import InteractionStrength
+    from kokoro_link.domain.entities.self_reflection import PERIOD_WEEK, SelfReflection
+    from kokoro_link.domain.value_objects.familiarity import Familiarity
+    from kokoro_link.infrastructure.repositories.in_memory_relationship_evolution import (
+        InMemoryRelationshipEvolutionStateRepository,
+    )
+
+    now = datetime(2026, 12, 19, 8, 0, tzinfo=timezone.utc)
+    strength = InteractionStrength(
+        character_id="char-1",
+        operator_id="op-1",
+        first_message_at=now - timedelta(days=30),
+        total_user_messages=420,
+        days_since_first_contact=30,
+        messages_last_7_days=45,
+        messages_last_30_days=180,
+        longest_session_minutes=120,
+        shared_arc_realized_count=2,
+        shared_drama_count=1,
+        familiarity_band=Familiarity.CLOSE,
+        computed_at=now,
+    )
+    reflection = SelfReflection(
+        id="ref-1",
+        character_id="char-1",
+        operator_id="op-1",
+        period=PERIOD_WEEK,
+        narrative="這週彼此的默契加深了，開始像真正的情侶一樣規劃週末。",
+        dominant_themes=("relationships",),
+        period_start=date(2026, 12, 12),
+        period_end=date(2026, 12, 19),
+        created_at=now,
+    )
+
+    class _RealPersonaSvc:
+        async def get_interaction_strength(self, char_id: str, op_id: str):
+            assert (char_id, op_id) == ("char-1", "op-1")
+            return strength
+
+    class _RealReflectionRepo:
+        async def latest_for(self, char_id: str, op_id: str):
+            assert (char_id, op_id) == ("char-1", "op-1")
+            return [reflection]
+
+    class _RealProfileSvc:
+        async def get_for_user(self, user_id: str):
+            assert user_id == "op-1"
+            return SimpleNamespace(primary_language="ja-JP")
+
+    fake_judge = _FakeJudge(
+        RelationshipEvolutionProposal(
+            should_update=True,
+            current_relationship_label="穩定伴侶",
+            evolution_summary="從網友演進為穩定伴侶。",
+            evidence_note="test",
+        )
+    )
+    svc = RelationshipEvolutionService(
+        repository=InMemoryRelationshipEvolutionStateRepository(),
+        judge=fake_judge,
+        settings=HumanizationSettings(),
+        persona_service=_RealPersonaSvc(),
+        self_reflection_repository=_RealReflectionRepo(),
+        operator_profile_service=_RealProfileSvc(),
+    )
+    state, updated, reason = await svc.evaluate_for_pair(
+        "char-1", "op-1", force=True, now=now,
+    )
+    assert updated is True
+    assert reason == "updated"
+    assert state is not None
+    assert len(fake_judge.calls) == 1
+    sent = fake_judge.calls[0]
+    assert sent.total_messages == 420
+    assert sent.days_since_first == 30
+    assert sent.familiarity_band == "close"
+    assert sent.operator_primary_language == "ja-JP"
+    assert any("這週彼此的默契加深了" in line for line in sent.reflection_lines)

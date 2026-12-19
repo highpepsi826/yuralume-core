@@ -188,10 +188,22 @@ class RelationshipEvolutionService:
             return existing, False, "manual_lock"
 
         strength = await self._load_interaction_strength(character_id, operator_id)
-        total_messages = int(getattr(strength, "total_messages", 0) or 0)
+        total_messages = int(
+            getattr(strength, "total_user_messages", None)
+            if getattr(strength, "total_user_messages", None) is not None
+            else (getattr(strength, "total_messages", 0) or 0)
+        )
         messages_7d = int(getattr(strength, "messages_last_7_days", 0) or 0)
-        days_since_first = int(getattr(strength, "days_since_first_interaction", 0) or 0)
-        familiarity_band = str(getattr(strength, "familiarity_band", "stranger") or "stranger")
+        days_since_first = int(
+            getattr(strength, "days_since_first_contact", None)
+            if getattr(strength, "days_since_first_contact", None) is not None
+            else (getattr(strength, "days_since_first_interaction", 0) or 0)
+        )
+        raw_band = getattr(strength, "familiarity_band", "stranger")
+        if hasattr(raw_band, "value"):
+            familiarity_band = str(raw_band.value)
+        else:
+            familiarity_band = str(raw_band or "stranger")
         min_messages = max(1, int(self._settings.relationship_evolution_min_messages))
         cooldown = timedelta(
             hours=max(1, int(self._settings.relationship_evolution_cooldown_hours)),
@@ -345,7 +357,7 @@ class RelationshipEvolutionService:
         if self._profiles is None or not user_id:
             return DEFAULT_PRIMARY_LANGUAGE
         try:
-            profile = await self._profiles.get_profile(user_id)
+            profile = await self._profiles.get_for_user(user_id)
             lang = (getattr(profile, "primary_language", "") or "").strip()
             return lang or DEFAULT_PRIMARY_LANGUAGE
         except Exception:
@@ -357,7 +369,7 @@ class RelationshipEvolutionService:
         if self._reflections is None:
             return ()
         try:
-            rows = await self._reflections.list_for_pair(character_id, operator_id)
+            rows = await self._reflections.latest_for(character_id, operator_id)
         except Exception:
             _LOGGER.exception(
                 "relationship evolution: reflection load failed (%s/%s)",
@@ -366,7 +378,11 @@ class RelationshipEvolutionService:
             return ()
         lines: list[str] = []
         for row in (rows or ())[:2]:
-            summary = (getattr(row, "summary", "") or "").strip()
+            summary = (
+                getattr(row, "narrative", "")
+                or getattr(row, "summary", "")
+                or ""
+            ).strip()
             if summary:
                 period = getattr(row, "period", "") or "reflection"
                 lines.append(f"[{period}] {summary[:240]}")

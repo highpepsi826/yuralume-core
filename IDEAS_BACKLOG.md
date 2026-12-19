@@ -427,7 +427,7 @@ Group notes:
 
 - 痛點（2026-12-19 7 天審查）：目前 `character_operator_relationship_seeds` 只有一組欄位，同時扮演「當初怎麼認識」與「現在是什麼關係」，導致角色常駐帶著過時的起始設定（如仍以為尚未面基或分開住），但 owner 又希望角色談及往事時仍記得彼此從網友開始。
 - 方向：拆分「起點背景（Immutable Origin，永久保留）」與「目前關係現況（Current Relationship State，由夜間 dream／高顯著度關係里程碑提煉更新，並保留手動覆寫權限）」。
-- 設計文件（`Status: Implemented & Tested — Awaiting Production Backup & Migration (r3l4ev0l10066) Approval`）：[RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md](RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md)（`F-32` 已完成程式與前後端建置測試，待正式機 PG 備份與單次受控 migration 確認）。
+- 設計文件（`Status: Deployed & Verified`）：[RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md](RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md)（`7b79b10`／`F-32`／`r3l4ev0l10066` 已部署驗證上線，待 owner 登入 UI 試玩驗收）。
 - 相關：`CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md`、`PENDING_FIXES.md`（`PF-25`）。
 
 ## Change Log
@@ -435,6 +435,7 @@ Group notes:
 Earlier Change Log entries (2026-10-21 through 2026-12-13 `I-40 → done`) are
 archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 
+- 2026-12-19 Deployed & verified I-44 (`F-32`, commit `7b79b10`, digest `sha256:173ef37bcb3a...`, PG backup verified, single-shot Alembic `c4p0s7ag10065` → `r3l4ev0l10066`, Coolify 6/6 healthy, HTTPS/media/heartbeats/Telegram verified); pending owner UI playtest before marking `done`. (by Antigravity)
 - 2026-12-19 I-44 (`F-32`) implementation completed (backend, Alembic `r3l4ev0l10066`, prompt renderer + 6 consumers, Dream hook, API, frontend UI + i18n, 212 passed pytest + `npm run build` exit 0); awaiting production PG backup & migration approval. (by Antigravity)
 - 2026-12-19 Owner approved I-44 (Q1–Q4 locked, sequence Phase 2 → Phase 3 → I-44). (by Antigravity)
 - 2026-12-19 Raised I-44 priority to 1, marked designed, and drafted `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md` (awaiting owner approval on Q1–Q4 and Phase 2/3 sequencing). (by Antigravity)
