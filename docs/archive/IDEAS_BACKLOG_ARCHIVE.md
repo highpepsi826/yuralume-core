@@ -6,7 +6,7 @@ items.
 
 - For active ideas and `Next ID`, read `IDEAS_BACKLOG.md`.
 - Never reuse any ID listed here (`I-09`, `I-15`, `I-17`, `I-18`, `I-22`, `I-26`,
-  `I-30`, `I-31`, `I-34`, `I-35`, `I-36`, `I-37`, `I-39`, `I-40`, `I-42`).
+  `I-30`, `I-31`, `I-34`, `I-35`, `I-36`, `I-37`, `I-39`, `I-40`, `I-42`, `I-44`).
 
 ## Archived Items
 
@@ -25,6 +25,7 @@ items.
 | I-39 | Sync/display Telegram & WhatsApp messages in Web chat UI (unified cross-channel view so jumping between Telegram and Web does not lose visible history) | Web / Messaging / Chat | done | 2 | `WEB_UNIFIED_CHANNEL_HISTORY_REFERENCE.md` | 2026-12-13 |
 | I-40 | Dedicated Telegram/WhatsApp channel for co-presence (同場), separate from regular messaging bot, for stability and native push notifications instead of relying on Web chat | Co-presence / Messaging | done | 3 | `DEDICATED_COPRESENCE_CHANNEL_REFERENCE.md` | 2026-12-13 |
 | I-42 | Fix repetitive sentence structure & cadence ("重覆語感"): characters vary topics/words yet repeat the same syntactic templates and rhythm | Chat / Prompt / Quality | done (via I-35 Phase 2A) | 1 | `LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md` | 2026-12-13 |
+| I-44 | Separate immutable relationship origin (e.g. started as online friends) from evolving current relationship state (auto-updated by dream/milestones with manual override) | Relationship / Character | done | 1 | `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md` | 2026-12-19 |
 
 Retired IDs (never included as standalone table rows after merge, never reuse):
 - `I-17` — merged into `I-10` on 2026-10-24.
@@ -404,3 +405,4 @@ Retired IDs (never included as standalone table rows after merge, never reuse):
 - 2026-12-13 I-40 → `designed`: audited `MessagingAccountRow` (`uq_messaging_accounts_platform_character`), `MessagingAccountService`, `TelegramPollingService` per-account lease isolation, `MessagingDispatcher` (`PresenceFrame.messaging`), `outbound_message_segments.py::strip_action_narration`, `proactive_delivery/eligible_binding.py`, and `sections/dialogue.py::_presence_frame_uses_texting_style`; recorded structural facts into `docs/atlas/flows/chat-turn.md` and drafted `DEDICATED_COPRESENCE_CHANNEL_REFERENCE.md` (`Status: Draft`, `interaction_mode` `'messaging'|'stage'`, awaiting owner confirmation on Q1–Q3; zero source/frontend/migration changes written). (by Antigravity)
 - 2026-12-13 I-40 → `implemented (awaiting prod migration)`: owner locked Q1 (symmetric native platform italic output+input + single cohesive message), Q2 Option 1 (exclude `stage` from proactive/follow-up pushes), and Q3 Option 2 (all 4 platforms). Implemented `interaction_mode`, `c4p0s7ag10065` Alembic migration (`a2o9p3n10064` → `c4p0s7ag10065`), `PresenceFrame.external_stage`, Telegram UTF-16 `entities.italic` reconstruction + HTML `<i>` outbound with HTTP 400 plain-text fallback, WhatsApp `_action_` bidirectional conversion, `list_eligible_proactive_bindings` `stage` exclusion, REST API/DTO, frontend `ChannelBindingsPanel.vue` + `ChatBubble.vue` `*_stage` labels + 3-locale i18n, and `F-28`. Verified 12/12 new unit & SQLite migration roundtrip tests + `npm run build`; awaiting owner approval for PG backup, `alembic upgrade head`, and Coolify deploy. (by Antigravity)
 - 2026-12-13 I-40 → `done`: owner authorized PG backup (`pre-i40-76ff24c.dump`, `306,461,096 bytes`, SHA256 `bf9c2fcd...`, 679 TOC entries), single-shot `alembic upgrade head` (`a2o9p3n10064` → `c4p0s7ag10065`), and Coolify 4-role deployment (`76ff24c`, GH Actions `49083703664`, digest `sha256:3ec91295...`); verified 6/6 `running:healthy`, `/health` 3× 200 `ok`, `/api/v1/system/version` `76ff24c5...`, media read `2,560,862` bytes, 4x heartbeats healthy, and 1 Telegram polling owner with 0 errors. (by Antigravity)
+- 2026-12-19 I-44 → `done`: separated immutable `character_operator_relationship_seeds` from auto-evolving `character_operator_relationship_states` (`F-32`, Alembic `r3l4ev0l10066`, `7b79b10` + hotfix `0b201b4` fixing `outcome.value` and 3 loader adapter mismatches); verified live by owner via «立即重新推演». (by Antigravity)

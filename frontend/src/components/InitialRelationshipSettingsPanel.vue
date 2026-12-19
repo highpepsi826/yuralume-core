@@ -290,19 +290,31 @@ watch(() => props.character.id, () => { void load() }, { immediate: true })
             <span>{{ t('characterEdit.relationshipState.labelField') }}</span>
             <strong>{{ currentState?.current_relationship_label || t('characterEdit.initialRelationship.unset') }}</strong>
           </div>
-          <div v-if="currentState?.current_tone_distance" class="initial-relationship-settings__row">
+          <div
+            v-if="currentState?.current_tone_distance"
+            class="initial-relationship-settings__row initial-relationship-settings__row--stacked"
+          >
             <span>{{ t('characterEdit.relationshipState.toneField') }}</span>
             <strong>{{ currentState.current_tone_distance }}</strong>
           </div>
-          <div v-if="currentState?.current_living_arrangement" class="initial-relationship-settings__row">
+          <div
+            v-if="currentState?.current_living_arrangement"
+            class="initial-relationship-settings__row initial-relationship-settings__row--stacked"
+          >
             <span>{{ t('characterEdit.relationshipState.livingField') }}</span>
             <strong>{{ currentState.current_living_arrangement }}</strong>
           </div>
-          <div v-if="currentState?.evolution_summary" class="initial-relationship-settings__row">
+          <div
+            v-if="currentState?.evolution_summary"
+            class="initial-relationship-settings__row initial-relationship-settings__row--stacked"
+          >
             <span>{{ t('characterEdit.relationshipState.summaryField') }}</span>
             <strong>{{ currentState.evolution_summary }}</strong>
           </div>
-          <div v-if="currentState?.evidence_note" class="initial-relationship-settings__row">
+          <div
+            v-if="currentState?.evidence_note"
+            class="initial-relationship-settings__row initial-relationship-settings__row--stacked"
+          >
             <span>{{ t('characterEdit.relationshipState.evidenceField') }}</span>
             <strong>{{ currentState.evidence_note }}</strong>
           </div>
@@ -460,15 +472,53 @@ watch(() => props.character.id, () => { void load() }, { immediate: true })
 .initial-relationship-settings__row {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 12px;
   color: var(--color-text-secondary);
   font-size: var(--font-xs);
+  line-height: 1.5;
+}
+
+.initial-relationship-settings__row > span {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .initial-relationship-settings__row strong {
   color: var(--color-text-primary);
   font-weight: 600;
   text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.initial-relationship-settings__row--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.initial-relationship-settings__row--stacked strong {
+  text-align: left;
+  font-weight: 500;
+  line-height: 1.55;
+}
+
+@media (max-width: 640px) {
+  .initial-relationship-settings__section-header {
+    flex-wrap: wrap;
+  }
+
+  .initial-relationship-settings__row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+
+  .initial-relationship-settings__row strong {
+    text-align: left;
+  }
 }
 
 .initial-relationship-settings__actions {

@@ -1,6 +1,6 @@
 # RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE — 分離不可變相遇起點與自動演進關係現況（I-44）
 
-- **Status:** Deployed & Verified — `7b79b10`（`r3l4ev0l10066`，正式機 6/6 healthy，待 owner 登入 UI 試玩驗收；2026-12-19，by Antigravity）
+- **Status:** Done — Deployed & Owner-Verified（`7b79b10` + `0b201b4`，`r3l4ev0l10066`；2026-12-19，by Antigravity）
 - **Backlog 對應：** `IDEAS_BACKLOG.md` **`I-44`**（Priority `1`）
 - **關聯方案：** [CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md](CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md)（`O1` 長期解）
 - **基準 commit：** `a3f98f8`（Phase 1 聊天連貫性修正已部署驗證上線）

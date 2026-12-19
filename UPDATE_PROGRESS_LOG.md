@@ -3,6 +3,15 @@
 Entries are newest first. Work dated before 2026-09-01 is archived in
 `docs/archive/PROGRESS_LOG_ARCHIVE_PRE_2026-09.md`.
 
+### 2026-12-19 - Deploy post-turn memory anti-re-extraction & playful banter salience tiers (F-33, zero migration) (by Antigravity)
+
+- Status: deployed and verified (zero migration). Source commit `62b014f` (`62b014f1ec0e20dc759b6204db476307dccbb863`) on `local/customizations`, pushed to `origin/local/customizations`.
+- Image publication: verified directly on GHCR via `docker buildx imagetools inspect` — `ghcr.io/highpepsi826/yuralume-core/app:sha-62b014f` resolved to immutable index digest `sha256:ec113f9f977971c945347f05769b8e4e75ecc9cc4fdef4eeae98f780881d90a2` (built `2026-12-19T10:58:39Z`).
+- Coolify deployment: backed up prior compose to `C:\Entertainment\yuralume\backups\coolify-compose-pre-62b014f.yml` (`8,504` bytes); re-pinned `app`, `coordinator`, `worker`, `connector` in service `yuralume` (`lg4wotyohbnhgs5y2mlhwb5z`) from `sha256:f37f2593ab0c...` to `sha256:ec113f9f9779...` (`4` replacements) and restarted (`postgresql`, `storage`, volumes, secrets, and `alembic_version=r3l4ev0l10066` unchanged).
+- Changes: updated `src/kokoro_link/data/prompts/post_turn/processor.txt` with (1) `只記本輪新事，禁止重寫前情舊互動` (preventing re-extraction of prior-turn / proactive-message recollections that bypass bigram dedup and occupy Phase 3's 24h high-salience reserve slots), and (2) tiered handling distinguishing pure hypotheticals (`<= 0.35`, no schedule/promise side effects), live playful banter (`（開玩笑／打趣）`, `salience 0.40–0.55`, `audience="private"`), and factual life cues inside joking tone (`0.55–0.65`). Added unit test in `tests/unit/test_post_turn_processor.py`, registered `F-33`, and updated `docs/atlas/change-map.md` §9.
+- Checks: `72 passed, 0 failed` (`test_post_turn_processor.py`, `test_i35_phase1_coherence.py`, `test_post_turn_negative_feedback.py`, `test_post_turn_address_changes.py`, `test_post_turn_promise_updates.py`, `test_post_turn_schedule_adjustments.py`); `atlas_check.py` 0 errors; `fork_delta_check.py` OK (282 anchors).
+- Production verification: OVH `docker ps` 6/6 `(healthy)` (`ec113f9f9779` on 4 app roles); `GET https://yuralume.tototoproject.com/health` HTTP 200 `status=ok` (3×); `/api/v1/system/version` `62b014f1ec0e20dc759b6204db476307dccbb863`; `/` HTTP 200 (`2,512` bytes); `/api/v1/characters/.../relationship-state` unauth HTTP 401; representative media HTTP 200 `image/png` (`2,143,578` bytes); `alembic_version=r3l4ev0l10066`; `runtime_process_heartbeats` all 4 roles `healthy` at `62b014f1ec0e` (`coord=t`, `worker=t`, `conn=running`); both Telegram accounts enabled and `no_err=t`, single lock owner `telegram-polling-1e538307-1183-4dc6-98a5-21d2d5f60573`.
+
 ### 2026-12-19 - Fix I-44 relationship evolution judge parser and loader adapters (zero migration) (by Antigravity)
 
 - Status: deployed and verified (hotfix for `I-44` `POST /characters/{id}/relationship-state/evaluate` HTTP 500, zero migration). Source commit `0b201b4` (`0b201b4537891ab400addfe47807ebf5887207f3`) on `local/customizations`, pushed to `origin/local/customizations`.

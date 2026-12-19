@@ -47,7 +47,6 @@ Rationale" below. This is a working suggestion, not an approval.
 
 | ID | Idea | Area | Status | Priority | Ref | Updated |
 |---|---|---|---|---|---|---|
-| I-44 | Separate immutable relationship origin (e.g. started as online friends) from evolving current relationship state (auto-updated by dream/milestones with manual override) | Relationship / Character | in-progress | 1 | `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md` | 2026-12-19 |
 | I-07 | Primary/secondary API rotation: fail over to another API on error, optional per feature | Providers | idea | 2 | - | 2026-10-21 |
 | I-02 | TTS integration | Voice | idea | 3 | - | 2026-10-21 |
 | I-03 | Voice messages in Telegram and web chat | Voice / Telegram / Web | idea | 4 | - | 2026-10-21 |
@@ -79,7 +78,6 @@ Rationale" below. This is a working suggestion, not an approval.
 
 ## Priority Rationale
 
-- **1 I-44 relationship origin vs current state**: raised to #1 (2026-12-19, by Antigravity) alongside the 7-day chat coherence remediation so old creation seeds stop clashing with current relationship stage; design drafted in `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md`.
 - **1 I-09 memory**: `done (core)` — archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 - **2 I-07 API rotation**: provider outages affect every feature; needed as a
   foundation before I-10 (local model with cloud fallback).
@@ -423,17 +421,12 @@ Group notes:
   - 評估 LumeGram 貼文「已保留 `image_prompt` 但 `image_url=None`」是否提供延後補圖或手動補生圖能力。
 - 相關：`I-07`、`PENDING_FIXES.md`（`PF-18` 同類 LLM 無重試問題）、`docs/atlas/change-map.md` §8。
 
-### I-44 分離「關係起點（不可變）」與「目前關係現況（隨互動演進）」
-
-- 痛點（2026-12-19 7 天審查）：目前 `character_operator_relationship_seeds` 只有一組欄位，同時扮演「當初怎麼認識」與「現在是什麼關係」，導致角色常駐帶著過時的起始設定（如仍以為尚未面基或分開住），但 owner 又希望角色談及往事時仍記得彼此從網友開始。
-- 方向：拆分「起點背景（Immutable Origin，永久保留）」與「目前關係現況（Current Relationship State，由夜間 dream／高顯著度關係里程碑提煉更新，並保留手動覆寫權限）」。
-- 設計文件（`Status: Deployed & Verified`）：[RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md](RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md)（`7b79b10`／`F-32`／`r3l4ev0l10066` 已部署驗證上線，待 owner 登入 UI 試玩驗收）。
-- 相關：`CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md`、`PENDING_FIXES.md`（`PF-25`）。
-
 ## Change Log
 
 Earlier Change Log entries (2026-10-21 through 2026-12-13 `I-40 → done`) are
 archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
+
+- 2026-12-19 Owner verified I-44 live («立即重新推演» succeeded); marked I-44 done and archived to `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`. (by Antigravity)
 
 - 2026-12-19 Deployed & verified I-44 (`F-32`, commit `7b79b10`, digest `sha256:173ef37bcb3a...`, PG backup verified, single-shot Alembic `c4p0s7ag10065` → `r3l4ev0l10066`, Coolify 6/6 healthy, HTTPS/media/heartbeats/Telegram verified); pending owner UI playtest before marking `done`. (by Antigravity)
 - 2026-12-19 I-44 (`F-32`) implementation completed (backend, Alembic `r3l4ev0l10066`, prompt renderer + 6 consumers, Dream hook, API, frontend UI + i18n, 212 passed pytest + `npm run build` exit 0); awaiting production PG backup & migration approval. (by Antigravity)
