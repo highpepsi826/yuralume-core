@@ -4000,7 +4000,7 @@ class ChatService:
             return raw_idle_minutes
         if raw_idle_minutes > 48 * 60:
             return raw_idle_minutes
-        local_tz = self._operator_timezone(operator)
+        local_tz = _operator_timezone(operator)
         start_date = ensure_utc(last_active_at).astimezone(local_tz).date()
         end_date = ensure_utc(now_utc).astimezone(local_tz).date()
         activities: list[ScheduleActivity] = []
@@ -4051,12 +4051,19 @@ class ChatService:
             return pending_state
         if idle_minutes is None or idle_minutes < self._idle_drift_threshold_minutes:
             return pending_state
-        effective_idle = await self._adjust_idle_minutes_for_schedule(
-            character=character,
-            raw_idle_minutes=idle_minutes,
-            now_utc=now_utc or self._resolve_now(),
-            operator=operator,
-        )
+        try:
+            effective_idle = await self._adjust_idle_minutes_for_schedule(
+                character=character,
+                raw_idle_minutes=idle_minutes,
+                now_utc=now_utc or self._resolve_now(),
+                operator=operator,
+            )
+        except Exception:
+            _LOGGER.exception(
+                "Idle-drift schedule adjustment failed character=%s raw_idle_min=%.1f",
+                character.id, idle_minutes,
+            )
+            effective_idle = idle_minutes
         if effective_idle < self._idle_drift_threshold_minutes:
             return pending_state
         operator_language = (

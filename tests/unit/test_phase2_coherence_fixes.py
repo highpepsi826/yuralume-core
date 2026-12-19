@@ -470,3 +470,108 @@ async def test_feed_collector_suppresses_silence_and_solo_sleep_during_stage() -
     assert solo_sleep.id not in ref_ids
     assert verified_shared.id in ref_ids
     assert all(c.source.kind != "silence" for c in candidates)
+
+
+# ---------------------------------------------------------------------------
+# Regression tests: ChatService._adjust_idle_minutes_for_schedule & fail-soft
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_chat_service_adjust_idle_minutes_uses_operator_timezone() -> None:
+    from kokoro_link.application.services.chat_service import ChatService
+    from kokoro_link.domain.entities.operator_profile import OperatorProfile
+
+    # 2026-12-17 15:30 UTC == 2026-12-17 23:30 HK
+    # 2026-12-18 00:15 UTC == 2026-12-18 08:15 HK (raw gap = 525 min)
+    last_active = datetime(2026, 12, 17, 15, 30, tzinfo=timezone.utc)
+    now_utc = datetime(2026, 12, 18, 0, 15, tzinfo=timezone.utc)
+    char = _make_character(last_active_at=last_active)
+    sleep_act = ScheduleActivity.create(
+        start_at=datetime(2026, 12, 17, 16, 0, tzinfo=timezone.utc),  # 00:00 HK
+        end_at=datetime(2026, 12, 17, 23, 30, tzinfo=timezone.utc),  # 07:30 HK (450 min)
+        description="睡覺",
+        category="sleep",
+        location="玩家家",
+    )
+    hk_schedule = DailySchedule.create(
+        character_id=char.id,
+        date_=date(2026, 12, 18),
+        activities=[sleep_act],
+        is_planned=True,
+    )
+    requested_dates: list[date] = []
+
+    class _ScheduleStub:
+        async def get_schedule(self, character_id: str, *, date_: date):
+            requested_dates.append(date_)
+            if character_id == char.id and date_ == date(2026, 12, 18):
+                return hk_schedule
+            return None
+
+    svc = object.__new__(ChatService)
+    svc._schedule_service = _ScheduleStub()  # type: ignore[attr-defined]
+    operator = OperatorProfile(
+        id="op-1",
+        display_name="Player",
+        timezone_id="Asia/Hong_Kong",
+    )
+    effective = await svc._adjust_idle_minutes_for_schedule(
+        character=char,
+        raw_idle_minutes=525.0,
+        now_utc=now_utc,
+        operator=operator,
+    )
+    assert requested_dates == [date(2026, 12, 17), date(2026, 12, 18)]
+    assert effective == pytest.approx(75.0)
+
+
+@pytest.mark.asyncio
+async def test_chat_service_maybe_apply_idle_drift_fails_soft_on_schedule_error() -> None:
+    from kokoro_link.application.services.chat_service import ChatService
+    from kokoro_link.domain.entities.operator_profile import OperatorProfile
+
+    seen_idle_minutes: list[float] = []
+
+    class _JudgeStub:
+        async def judge(
+            self,
+            *,
+            character: Character,
+            idle_minutes: float,
+            operator_primary_language: str = "zh-TW",
+        ) -> IdleDrift:
+            seen_idle_minutes.append(idle_minutes)
+            return IdleDrift()
+
+    class _BrokenScheduleStub:
+        async def get_schedule(self, character_id: str, *, date_: date):
+            raise RuntimeError("schedule boom")
+
+    svc = object.__new__(ChatService)
+    svc._idle_drift_judge = _JudgeStub()  # type: ignore[attr-defined]
+    svc._idle_drift_threshold_minutes = 60.0  # type: ignore[attr-defined]
+    svc._schedule_service = _BrokenScheduleStub()  # type: ignore[attr-defined]
+
+    async def _explode(**kwargs):  # noqa: ANN003
+        raise RuntimeError("unexpected adjust error")
+
+    svc._adjust_idle_minutes_for_schedule = _explode  # type: ignore[method-assign]
+
+    now_utc = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
+    char = _make_character(last_active_at=now_utc - timedelta(minutes=180))
+    pending_state = char.state
+    operator = OperatorProfile(
+        id="op-1",
+        display_name="Player",
+        timezone_id="Asia/Hong_Kong",
+    )
+    result = await svc._maybe_apply_idle_drift(
+        character=char,
+        pending_state=pending_state,
+        idle_minutes=180.0,
+        operator=operator,
+        now_utc=now_utc,
+    )
+    assert result == pending_state
+    assert seen_idle_minutes == [180.0]
