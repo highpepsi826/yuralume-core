@@ -61,6 +61,12 @@ import BranchingDramaPlayer from '@/components/branching-drama/BranchingDramaPla
 import DramaSceneGalleryPanel from '@/components/branching-drama/DramaSceneGallery.vue'
 import ArcTemplateIntakeWizard from '@/components/ArcTemplateIntakeWizard.vue'
 import StudioCreatorPanel from '@/components/studio/StudioCreatorPanel.vue'
+import StudioWritingStylePicker from '@/components/studio/StudioWritingStylePicker.vue'
+import {
+  DEFAULT_STUDIO_WRITING_STYLE,
+  getStudioWritingStyle,
+  type StudioWritingStyle,
+} from '@/utils/api/studioWritingStyle'
 import { useLocale } from '@/composables/useLocale'
 import { useTimezone } from '@/composables/useTimezone'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
@@ -94,6 +100,7 @@ const dramas = ref<BranchingDramaSummary[]>([])
 const selectedDrama = ref<BranchingDrama | null>(null)
 const selectedCharacterIds = ref<string[]>([])
 const promptText = ref('')
+const writingStyle = ref<StudioWritingStyle>({ ...DEFAULT_STUDIO_WRITING_STYLE })
 const totalSegments = ref(6)
 const operatorPosition = ref<DramaOperatorPosition>(
   DEFAULT_DRAMA_OPERATOR_POSITION,
@@ -622,6 +629,7 @@ async function handleCreate() {
       operator_position: operatorPosition.value,
       operator_note: operatorNote.value.trim() || null,
       visual_style: visualStyle.value,
+      writing_style: writingStyle.value,
     })
     selectedDrama.value = created
     selectedCharacterIds.value = []
@@ -814,6 +822,9 @@ onMounted(async () => {
   // seed text never rides the Referer header (see captureSeedHandoff).
   const handoff = captureSeedHandoff()
   await refreshLists()
+  getStudioWritingStyle()
+    .then((saved) => { writingStyle.value = saved })
+    .catch(() => { /* fail-soft to web_novel default */ })
   if (handoff) applySeedHandoff(handoff)
   startPolling()
 })
@@ -1143,6 +1154,9 @@ onBeforeUnmount(stopPolling)
               :rows="2"
               :maxlength="DRAMA_OPERATOR_NOTE_MAX_CHARS"
             />
+          </div>
+          <div class="bd-page__field">
+            <StudioWritingStylePicker v-model="writingStyle" />
           </div>
           <div class="bd-page__field bd-page__field--inline">
             <label class="field-label">{{ t('branchingDrama.page.totalSegmentsLabel') }}</label>

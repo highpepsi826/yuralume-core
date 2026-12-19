@@ -19,10 +19,12 @@ fails or returns empty so the loop terminates gracefully.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from kokoro_link.application.services.fusion_character_brief import (
     CharacterBrief,
+    render_voice_fingerprints_block,
 )
 from kokoro_link.application.services.model_resolver import ModelResolver
 from kokoro_link.contracts.active_llm import ActiveLLMProviderPort
@@ -35,6 +37,16 @@ from kokoro_link.domain.value_objects.fusion_critique import (
 from kokoro_link.domain.value_objects.fusion_outline import FusionOutline
 from kokoro_link.infrastructure.prompt.operator_language import (
     render_operator_language_hint,
+)
+from kokoro_link.infrastructure.prompt.prose_naturalness import (
+    render_fiction_prose_block,
+)
+from kokoro_link.infrastructure.prompt.studio_sampling import (
+    generate_with_studio_sampling,
+)
+from kokoro_link.infrastructure.prompt.studio_writing_style import (
+    StudioWritingStyle,
+    render_studio_writing_style_block,
 )
 from kokoro_link.infrastructure.prompts import get_default_loader
 
@@ -60,10 +72,12 @@ class FusionStoryPolisher:
         provider: ActiveLLMProviderPort | None = None,
         model: ChatModelPort | None = None,
         feature_key: str | None = None,
+        sampling_settings_provider: Callable[[], Any] | None = None,
     ) -> None:
         self._resolver = ModelResolver(
             provider=provider, model=model, feature_key=feature_key,
         )
+        self._sampling_settings_provider = sampling_settings_provider
 
     async def polish(
         self,
@@ -75,6 +89,7 @@ class FusionStoryPolisher:
         critique: FusionStoryCritique | None = None,
         round_index: int = 0,
         operator_primary_language: str = "zh-TW",
+        writing_style: StudioWritingStyle | None = None,
     ) -> str:
         """Pick whole vs. spot mode based on the critique, then run it.
 
@@ -96,12 +111,14 @@ class FusionStoryPolisher:
                 prompt=prompt, outline=outline, draft_text=draft_text,
                 briefs=briefs, critique=critique, round_index=round_index,
                 operator_primary_language=operator_primary_language,
+                writing_style=writing_style,
             )
         if critique.severity >= SEVERITY_SEVERE:
             return await self.polish_whole(
                 prompt=prompt, outline=outline, draft_text=draft_text,
                 briefs=briefs, critique=critique, round_index=round_index,
                 operator_primary_language=operator_primary_language,
+                writing_style=writing_style,
             )
         anchored = [f for f in critique.findings if f.has_anchor()]
         if not anchored:
@@ -109,11 +126,13 @@ class FusionStoryPolisher:
                 prompt=prompt, outline=outline, draft_text=draft_text,
                 briefs=briefs, critique=critique, round_index=round_index,
                 operator_primary_language=operator_primary_language,
+                writing_style=writing_style,
             )
         return await self.polish_spots(
             prompt=prompt, outline=outline, draft_text=draft_text,
             briefs=briefs, critique=critique, round_index=round_index,
             operator_primary_language=operator_primary_language,
+            writing_style=writing_style,
         )
 
     async def polish_whole(
@@ -126,6 +145,7 @@ class FusionStoryPolisher:
         critique: FusionStoryCritique | None = None,
         round_index: int = 0,
         operator_primary_language: str = "zh-TW",
+        writing_style: StudioWritingStyle | None = None,
     ) -> str:
         """Whole-draft rewrite in one LLM call. Falls back to the input
         on empty output / exception."""
@@ -141,9 +161,14 @@ class FusionStoryPolisher:
             critique=critique,
             round_index=round_index,
             operator_primary_language=operator_primary_language,
+            writing_style=writing_style,
         )
         try:
-            raw = await self._resolver.generate(full_prompt)
+            raw = await generate_with_studio_sampling(
+                self._resolver,
+                full_prompt,
+                self._sampling_settings_provider,
+            )
         except Exception:
             _LOGGER.exception("fusion polisher (whole) LLM call failed")
             return draft_text
@@ -163,6 +188,7 @@ class FusionStoryPolisher:
         critique: FusionStoryCritique,
         round_index: int = 0,
         operator_primary_language: str = "zh-TW",
+        writing_style: StudioWritingStyle | None = None,
     ) -> str:
         """Rewrite only the paragraphs the critic anchored a finding to.
 
@@ -196,9 +222,11 @@ class FusionStoryPolisher:
                 prompt=prompt, outline=outline, draft_text=draft_text,
                 briefs=briefs, critique=critique, round_index=round_index,
                 operator_primary_language=operator_primary_language,
+                writing_style=writing_style,
             )
 
         cast = "、".join(b.short_label() for b in briefs) or "（未指定）"
+        voice_block = render_voice_fingerprints_block(briefs)
         for idx in sorted(per_paragraph.keys()):
             target = paragraphs[idx]
             context_before = _join_window(
@@ -211,6 +239,7 @@ class FusionStoryPolisher:
                 prompt=prompt,
                 outline=outline,
                 cast=cast,
+                voice_block=voice_block,
                 target_index=idx,
                 target_text=target,
                 context_before=context_before,
@@ -219,9 +248,14 @@ class FusionStoryPolisher:
                 ambient_findings=ambient,
                 round_index=round_index,
                 operator_primary_language=operator_primary_language,
+                writing_style=writing_style,
             )
             try:
-                raw = await self._resolver.generate(spot_prompt)
+                raw = await generate_with_studio_sampling(
+                    self._resolver,
+                    spot_prompt,
+                    self._sampling_settings_provider,
+                )
             except Exception:
                 _LOGGER.exception(
                     "fusion polisher (spot) LLM call failed idx=%s", idx,
@@ -249,8 +283,10 @@ def _build_whole_prompt(
     critique: FusionStoryCritique | None,
     round_index: int,
     operator_primary_language: str = "zh-TW",
+    writing_style: StudioWritingStyle | None = None,
 ) -> str:
     cast = "、".join(b.short_label() for b in briefs) or "（未指定）"
+    voice_block = render_voice_fingerprints_block(briefs)
     transition_block = _render_transition_block(outline)
     critique_block = _render_critique_block(critique)
     body = get_default_loader().render(
@@ -259,12 +295,15 @@ def _build_whole_prompt(
         theme=outline.theme,
         title=outline.title,
         cast=cast,
+        voice_block=voice_block,
         prompt_text=prompt.strip() or "（未指定）",
         transition_block=transition_block,
         draft_text=draft_text,
         critique_block=critique_block,
         target_min=_TARGET_MIN,
         target_max=_TARGET_MAX,
+        prose_rules=render_fiction_prose_block(compact=True) + "\n\n",
+        style_block=render_studio_writing_style_block(writing_style) + "\n\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
     return f"{language_hint}\n\n{body}" if language_hint else body
@@ -283,6 +322,8 @@ def _build_spot_prompt(
     ambient_findings: Sequence[FusionCritiqueFinding],
     round_index: int,
     operator_primary_language: str = "zh-TW",
+    voice_block: str = "",
+    writing_style: StudioWritingStyle | None = None,
 ) -> str:
     issue_block = _render_findings_block(
         findings, header="critic 對這一段的具體點評（必須逐條解決）：",
@@ -311,6 +352,7 @@ def _build_spot_prompt(
         theme=outline.theme,
         title=outline.title,
         cast=cast,
+        voice_block=voice_block,
         prompt_text=prompt.strip() or "（未指定）",
         target_index=target_index,
         target_text=target_text,
@@ -318,6 +360,8 @@ def _build_spot_prompt(
         after_block=after_block,
         issue_block=issue_block,
         ambient_block=ambient_block,
+        prose_rules=render_fiction_prose_block(compact=True) + "\n\n",
+        style_block=render_studio_writing_style_block(writing_style) + "\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
     return f"{language_hint}\n\n{body}" if language_hint else body

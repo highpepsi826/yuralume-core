@@ -35,6 +35,10 @@ from typing import Any
 
 from kokoro_link.application.services.fusion_character_brief import (
     CharacterBrief,
+    render_voice_fingerprints_block,
+)
+from kokoro_link.infrastructure.diversity.fiction_evidence import (
+    render_fiction_evidence_block,
 )
 from kokoro_link.application.services.model_resolver import ModelResolver
 from kokoro_link.contracts.active_llm import ActiveLLMProviderPort
@@ -137,6 +141,13 @@ def _build_prompt(
     previous_critique: FusionStoryCritique | None,
 ) -> str:
     cast = "、".join(b.short_label() for b in briefs) or "（未指定）"
+    voice_block = render_voice_fingerprints_block(briefs)
+    raw_text = "\n\n".join(paragraphs)
+    evidence_block = render_fiction_evidence_block(
+        raw_text,
+        character_names=[b.short_label() for b in briefs if b.short_label()],
+        target_max_chars=8500,
+    )
     outline_block = "\n".join(
         f"  {b.sequence + 1}. {b.act}「{b.title}」 — {b.hook}"
         for b in outline.beats
@@ -169,6 +180,8 @@ def _build_prompt(
         cast=cast,
         prompt_text=prompt.strip() or "（未指定）",
         outline_block=outline_block,
+        voice_block=voice_block,
+        evidence_block=evidence_block,
         transition_block=transition_block,
         max_index=max_index,
         enumerated_draft=enumerated_draft,

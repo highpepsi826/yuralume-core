@@ -62,9 +62,31 @@ class CharacterBrief:
     name: str
     summary: str
     text: str
+    speaking_style: str = ""
+    personality_summary: str = ""
 
     def short_label(self) -> str:
         return self.name or self.character_id
+
+    def voice_summary(self) -> str:
+        """Compact 1-line character voice fingerprint for Critics/Polishers.
+
+        Persona fields only — never includes memories, so branching drama's
+        chat-history isolation invariant holds.
+        """
+        style = (self.speaking_style or "").strip() or "（未設定）"
+        persona = (self.personality_summary or "").strip()
+        if persona:
+            return f"- {self.short_label()}：說話風格＝{style}；性格＝{persona}"
+        return f"- {self.short_label()}：說話風格＝{style}"
+
+
+def render_voice_fingerprints_block(briefs: Sequence[CharacterBrief]) -> str:
+    """Render compact voice fingerprints for Critic/Polisher prompts."""
+    if not briefs:
+        return ""
+    lines = [b.voice_summary() for b in briefs]
+    return "角色聲線指紋（核對對白語氣／句長／用詞是否貼合各角色，勿被旁白腔同化）：\n" + "\n".join(lines) + "\n\n"
 
 
 class FusionCharacterBriefBuilder:
@@ -95,6 +117,8 @@ class FusionCharacterBriefBuilder:
             name=character.name,
             summary=character.summary or "",
             text=text,
+            speaking_style=(character.speaking_style or "").strip(),
+            personality_summary="、".join(character.personality),
         )
 
     async def build_many(
@@ -117,6 +141,8 @@ class FusionCharacterBriefBuilder:
             name=character.name,
             summary=character.summary or "",
             text=text,
+            speaking_style=(character.speaking_style or "").strip(),
+            personality_summary="、".join(character.personality),
         )
 
     def build_persona_only_many(

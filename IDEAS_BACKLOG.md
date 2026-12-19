@@ -3,7 +3,7 @@
 This file collects brainstormed ideas and development notes for this local
 fork. It is shared by Claude Code, Codex, and Antigravity.
 
-- **Next ID: I-46** (never reuse any active, archived, or retired ID).
+- **Next ID: I-47** (never reuse any active, archived, or retired ID).
 - Completed, merged, and parked items (plus older Change Log entries) are
   archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md` (read-only history).
 
@@ -75,7 +75,8 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-38 | Tune local ComfyUI Workflow (`F-20`) image generation quality (cluttered/noisy outputs; inspect CFG/temperature and prompt adaptation; deferred while GPT image covers SFW) | Media / Local | idea | 14 | `COMFYUI_WORKFLOW_PROVIDER_IMPLEMENTATION_REFERENCE.md` | 2026-12-12 |
 | I-41 | Optional player personal schedule (need not be filled out); characters can autonomously decide whether to coordinate/adjust around player's entries | Schedule / Player / Prompt | idea | 7 | - | 2026-12-12 |
 | I-43 | Image generation resilience & retry/fallback for LumeGram (and image providers): transient 5xx/504 timeouts drop feed post images to text-only with no retry | Media / Feed / Providers | idea | - | - | 2026-12-13 |
-| I-45 | Speech diversity, anti-template rhythm rotation, sampling/retry bump, and natural Chinese prose (AI-prose detox) across chat & proactive | Chat / Proactive / Prompt / LLM | designed | 2 | `SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md` | 2026-12-19 |
+| I-45 | Speech diversity, anti-template rhythm rotation, sampling/retry bump, and natural Chinese prose (AI-prose detox) across chat & proactive | Chat / Proactive / Prompt / LLM | in-progress | 2 | `SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md` | 2026-12-19 |
+| I-46 | Studio (short stories, branching drama, story-arc scenes) AI-prose detox, character voice preservation in Critic/Polisher, fiction cadence evidence, and optional style anchor | Studio / Prompt / LLM | in-progress | - | `STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md` | 2026-12-19 |
 
 ## Priority Rationale
 
@@ -426,14 +427,27 @@ Group notes:
 
 - 痛點（2026-12-19 7 天 353 則去重發言審查＋owner 補充）：主動訊息鎖死「稱呼＋剛…＋……＋二選一」填空公式；Telegram 聊天 75.9% 鎖死兩段報備體；同場 69% 為多段動作交錯三明治；且 `phrase_habit` 自我強化重複語助詞／稱呼、反物理英譯動詞、緊張保護罐頭詞、對偶數值公式句、與八類 AI 腔病症影響自然語感。
 - 方向：Phase A（`phrase_habit` 去重淨化冷卻、`retry_directive` 排在 footer 後且動態組尾句、格式指引鬆綁、去雙重貼上＋結構指紋摘要）＋ Phase B（主動訊息反重複鏈路、開場形狀正向輪換、同日 `story_event` 防重發）＋ Phase C（擴充 cadence 觀測與正向替代 extractor）＋ Phase D（`SamplingOverrides`、重試昇溫與模型 A/B 對照）＋ Phase E（自然中文語感與去 AI 腔三層寫作紀律）。零 migration。
-- 設計文件（`Status: Draft`）：[SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md](SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md)（待與 owner 討論拍板 §10 `Q1`–`Q5`；owner 已預先授權於 Phase A 部署時清理線上 Jc 重複／泛用 `phrase_habit` 列）。
+- 設計文件（`Status: Deployed & Verified` at `1736f24`）：[SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md](SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md)（Phase A–E 全數上線、Jc 48 列重複／泛用 `phrase_habit` 清理與 `speaking_style` 更新完成；待 owner 試玩驗收後標記 `done`）。
 - 相關：`docs/atlas/flows/chat-turn.md`、`docs/atlas/flows/proactive-message.md`。 (by Antigravity)
+
+### I-46 創作專區（短篇小說／分歧劇場／劇情弧場景）去 AI 腔與敘事品質優化
+
+- 痛點（2026-12-19 程式碼盤點＋2025–2026 AI 小說實務對照）：
+  1. **Critic／Polisher 角色聲線盲區**：`fusion_story_critic.py::_build_prompt`、`fusion_story_polisher.py::_build_whole_prompt` / `_build_spot_prompt`、`branching_drama_critic.py::_build_prompt` 全都只傳 `cast`（角色名字字串），未傳 `speaking_style` 或性格聲線；`branching/critic.txt` 要求審「對白是否貼合角色說話風格」卻根本看不到說話風格。
+  2. **三條創作管線全面欠缺中文去 AI 腔紀律**：`fusion`、`branching`、`story` 均未接入 `PROSE_NATURALNESS_LINES`，也缺小說專用反 AI 腔規範（禁段尾偽哲理昇華、禁動作後替讀者翻譯情緒、言情／緊張生理罐頭庫、禁每幕天色光影空轉起手）。
+  3. **分歧劇場初稿與互動回合無描寫紀律**；`_build_scene_response_prompt` 更無 Critic／Polisher 複審。
+  4. **缺乏跨幕節奏觀測證據**、`fusion_story_service.py` 檔頭 `_MAX_POLISH_ROUNDS` docstring 過時、無獨立於聊天的文風樣本（Style Anchor）與保守創作採樣控制。
+- 方向：整合 2025–2026 實務（結構化約束、解耦規劃／散文、多代理聲線指紋、Few-Shot 文風錨點），規劃 Phase 1（拆分 `prose_naturalness.py` 共用底層＋創作敘事層接軌）→ Phase 2（修復 Critic／Polisher 聲線盲區）→ Phase 3（輕量節奏觀測器 `fiction_evidence.py`＋幕間接縫優化）→ Phase 4（可選：Style Preset／Few-Shot 文風樣本／獨立創作採樣）。Phase 1–3 零 migration。
+- 設計文件（`Status: Draft`）：[STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md](STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md)（待與 owner 討論拍板 §10 `Q1`–`Q5`）。
+- 相關：`docs/atlas/change-map.md` #13、`I-45`（`SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md`）。 (by Antigravity)
 
 ## Change Log
 
 Earlier Change Log entries (2026-10-21 through 2026-12-13 `I-40 → done`) are
 archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 
+- 2026-12-19 Added I-46 (designed) and drafted `STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md` (Studio AI-prose detox, Critic/Polisher voice-blindness fix, fiction cadence evidence, and optional style presets/anchors backed by 2025–2026 AI fiction practices) plus recorded verified Studio pipeline facts in `docs/atlas/change-map.md` #13; bumped `Next ID: I-47`. (by Antigravity)
+- 2026-12-19 Deployed & verified I-45 (`F-34`, commit `1736f24`, digest `sha256:02bd0e4443a5...`, zero migration, Coolify 6/6 healthy, HTTPS/media/heartbeats/Telegram verified, `site.llm_sampling` Admin UI sliders live, Jc 48 duplicate/generic `phrase_habit` rows cleaned `473 -> 425` and `speaking_style` updated); set `in-progress` pending owner playtest before marking `done`. (by Antigravity)
 - 2026-12-19 Added I-45 (designed) and drafted `SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md` (Phases A–E: phrase_habit loop fix, retry/footer order, proactive diversity, cadence/positive framing, sampling/retry bump, and natural Chinese prose / AI-prose detox) plus synced verified structural findings to Atlas; bumped `Next ID: I-46`. (by Antigravity)
 - 2026-12-19 Owner verified I-44 live («立即重新推演» succeeded); marked I-44 done and archived to `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`. (by Antigravity)
 

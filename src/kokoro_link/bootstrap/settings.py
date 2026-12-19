@@ -475,6 +475,22 @@ class LlmSamplingSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class StudioSamplingSettings:
+    """Conservative hot-reloadable sampling posture for Studio prose (I-46 Phase 4B).
+
+    Isolated from ``LlmSamplingSettings`` (chat) and strictly scoped to
+    long-form fiction drafting/polishing — never applied to structured JSON
+    planners, critics, classifiers, or scene-interaction JSON responses.
+    """
+
+    enabled: bool = True
+    temperature: float = 0.85
+    top_p: float | None = None
+    presence_penalty: float = 0.15
+    frequency_penalty: float = 0.05
+
+
+@dataclass(frozen=True, slots=True)
 class WorldEventSettings:
     """World-event pool configuration.
 
@@ -1274,6 +1290,7 @@ class AppSettings:
     )
     world_events: WorldEventSettings = field(default_factory=WorldEventSettings)
     llm_sampling: LlmSamplingSettings = field(default_factory=LlmSamplingSettings)
+    studio_sampling: StudioSamplingSettings = field(default_factory=StudioSamplingSettings)
     anthropic: AnthropicProviderConfig = field(default_factory=AnthropicProviderConfig)
     user_timezone: UserTimezoneSettings = field(default_factory=UserTimezoneSettings)
     default_primary_language: str = DEFAULT_PRIMARY_LANGUAGE

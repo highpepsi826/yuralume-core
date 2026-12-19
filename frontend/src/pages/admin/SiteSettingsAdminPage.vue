@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { notification } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import { UiBadge, UiButton, UiSection } from '@/components/ui'
@@ -11,6 +11,7 @@ import {
   type FusionMaterialRuntimeConfig,
   type GeoIpRuntimeConfig,
   type LlmSamplingRuntimeConfig,
+  type StudioSamplingRuntimeConfig,
   type NsfwRuntimeConfig,
   type WeatherRuntimeConfig,
   type WorldEventRuntimeConfig,
@@ -63,6 +64,25 @@ function resetLlmSampling(): void {
   Object.assign(llmSampling, LLM_SAMPLING_DEFAULTS)
 }
 
+const STUDIO_SAMPLING_DEFAULTS: StudioSamplingRuntimeConfig = {
+  enabled: true,
+  temperature: 0.85,
+  top_p: null,
+  presence_penalty: 0.15,
+  frequency_penalty: 0.05,
+}
+const studioSampling = reactive<StudioSamplingRuntimeConfig>({ ...STUDIO_SAMPLING_DEFAULTS })
+const studioTopPEnabled = computed({
+  get: () => studioSampling.top_p !== null,
+  set: (enabled: boolean) => {
+    studioSampling.top_p = enabled ? (studioSampling.top_p ?? 0.92) : null
+  },
+})
+
+function resetStudioSampling(): void {
+  Object.assign(studioSampling, STUDIO_SAMPLING_DEFAULTS)
+}
+
 function assign<T extends object>(target: T, src: T): void {
   Object.assign(target, src)
 }
@@ -70,7 +90,7 @@ function assign<T extends object>(target: T, src: T): void {
 async function loadAll(): Promise<void> {
   loading.value = true
   try {
-    const [w, c, g, n, we, fm, ls] = await Promise.all([
+    const [w, c, g, n, we, fm, ls, ss] = await Promise.all([
       getAppSettingsGroup<WeatherRuntimeConfig>('weather'),
       getAppSettingsGroup<CalendarRuntimeConfig>('calendar'),
       getAppSettingsGroup<GeoIpRuntimeConfig>('geoip'),
@@ -78,6 +98,7 @@ async function loadAll(): Promise<void> {
       getAppSettingsGroup<WorldEventRuntimeConfig>('world_events'),
       getAppSettingsGroup<FusionMaterialRuntimeConfig>('fusion_material'),
       getAppSettingsGroup<LlmSamplingRuntimeConfig>('llm_sampling'),
+      getAppSettingsGroup<StudioSamplingRuntimeConfig>('studio_sampling'),
     ])
     assign(weather, w)
     assign(calendar, c)
@@ -86,6 +107,7 @@ async function loadAll(): Promise<void> {
     assign(worldEvents, we)
     assign(fusionMaterial, fm)
     assign(llmSampling, ls)
+    assign(studioSampling, ss)
   } catch (err) {
     notification.error({
       message: t('admin.siteSettings.loadFailed'),
@@ -332,6 +354,63 @@ onMounted(loadAll)
           </UiButton>
           <UiButton variant="secondary" @click="resetLlmSampling">
             {{ t('admin.siteSettings.llmSampling.resetDefaults') }}
+          </UiButton>
+        </div>
+      </UiSection>
+
+      <!-- Studio Fiction Conservative Sampling (I-46 Phase 4B) -->
+      <UiSection :title="t('admin.siteSettings.studioSampling.title')" bordered>
+        <p class="field-hint">{{ t('admin.siteSettings.studioSampling.hint') }}</p>
+        <label class="field-label site-settings__check">
+          <input v-model="studioSampling.enabled" type="checkbox" />
+          {{ t('admin.siteSettings.studioSampling.enabled') }}
+        </label>
+        <div class="site-settings__grid site-settings__sliders">
+          <label class="field-label site-settings__slider-row">
+            <span class="site-settings__slider-head">
+              <span>{{ t('admin.siteSettings.studioSampling.temperature') }}</span>
+              <span class="site-settings__slider-val">{{ studioSampling.temperature.toFixed(2) }}</span>
+            </span>
+            <input v-model.number="studioSampling.temperature" type="range" min="0.5" max="1.05" step="0.05" />
+          </label>
+          <label class="field-label site-settings__slider-row">
+            <span class="site-settings__slider-head">
+              <span>{{ t('admin.siteSettings.studioSampling.presencePenalty') }}</span>
+              <span class="site-settings__slider-val">{{ studioSampling.presence_penalty.toFixed(2) }}</span>
+            </span>
+            <input v-model.number="studioSampling.presence_penalty" type="range" min="0" max="0.4" step="0.05" />
+          </label>
+          <label class="field-label site-settings__slider-row">
+            <span class="site-settings__slider-head">
+              <span>{{ t('admin.siteSettings.studioSampling.frequencyPenalty') }}</span>
+              <span class="site-settings__slider-val">{{ studioSampling.frequency_penalty.toFixed(2) }}</span>
+            </span>
+            <input v-model.number="studioSampling.frequency_penalty" type="range" min="0" max="0.2" step="0.01" />
+          </label>
+          <div class="field-label site-settings__slider-row">
+            <label class="site-settings__check" style="margin: 0">
+              <input v-model="studioTopPEnabled" type="checkbox" />
+              {{ t('admin.siteSettings.studioSampling.topPEnabled') }}
+              <span v-if="studioSampling.top_p !== null" class="site-settings__slider-val">
+                {{ studioSampling.top_p.toFixed(2) }}
+              </span>
+            </label>
+            <input
+              v-if="studioSampling.top_p !== null"
+              v-model.number="studioSampling.top_p"
+              type="range"
+              min="0.5"
+              max="1"
+              step="0.01"
+            />
+          </div>
+        </div>
+        <div class="site-settings__actions">
+          <UiButton variant="primary" :loading="saving.studio_sampling" @click="saveGroup('studio_sampling', studioSampling)">
+            {{ t('admin.siteSettings.save') }}
+          </UiButton>
+          <UiButton variant="secondary" @click="resetStudioSampling">
+            {{ t('admin.siteSettings.studioSampling.resetDefaults') }}
           </UiButton>
         </div>
       </UiSection>

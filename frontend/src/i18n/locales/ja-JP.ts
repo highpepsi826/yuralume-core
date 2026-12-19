@@ -525,6 +525,40 @@ export const messages: MessageSchema = {
     creatorPanel: {
       eyebrow: 'クリエイターパネル',
     },
+    writingStyle: {
+      label: '文体設定（任意）',
+      presetGroupLabel: '文体プリセットを選択',
+      presets: {
+        web_novel: {
+          label: '軽快なWeb小説テンポ',
+          hint: 'テンポの良い段落と強い動詞で物語を進め、節目には自然な引きを置きます（デフォルト）。',
+        },
+        balanced: {
+          label: 'バランス標準',
+          hint: '現代短編らしい自然なリズムで、会話と描写の均衡を保ちます。',
+        },
+        plain_literary: {
+          label: '抑制された白描',
+          hint: '形容詞を減らし、具体的な物・動作・余白で感情を語ります。',
+        },
+        visual_novel: {
+          label: '繊細なビジュアルノベル',
+          hint: '視線と五感の描写を活かしつつ、定型表現や説教臭い締めを避けます。',
+        },
+        custom: {
+          label: 'カスタム文体',
+          hint: 'あなたのカスタム指示と参考サンプルを最優先します。',
+        },
+      },
+      customLabel: 'カスタム文体指示',
+      customPlaceholder: '例：乾いたユーモア、短文中心、含みのある会話、天気描写の導入を避ける…',
+      sampleLabel: '文体参考サンプル（Few-Shot・任意）',
+      samplePlaceholder: 'リズムや距離感を合わせるための 200〜800 文字の抜粋を貼り付け…',
+      sampleHint: '文長リズム・距離感・句読点のみを参考にし、筋書きや人物は模倣しません。',
+      saveDefault: 'デフォルト文体として保存',
+      savedDefault: 'デフォルト文体を保存しました',
+      saveDefaultFailed: '保存に失敗しました',
+    },
     notifications: {
       loadFailed: '脚本の読み込みに失敗しました',
       saved: '脚本「{id}」を保存しました',
@@ -5521,6 +5555,16 @@ export const messages: MessageSchema = {
         retryMaxTemperature: '再試行時の temperature 上限',
         retryMinPresencePenalty: '再試行時の presence_penalty 下限',
         resetDefaults: '推奨デフォルトに戻す',
+      },
+      studioSampling: {
+        title: '創作エリア専用サンプリング（保守・分離）',
+        hint: 'チャット設定とは完全に分離され、短編・分岐劇の本文執筆および推敲にのみ適用されます（JSON 企画・批評・分類・会話応答には非適用）。低めの frequency_penalty 上限で長文中のキャラ名劣化を防ぎます。',
+        enabled: '創作専用サンプリングを有効にする',
+        temperature: '執筆 temperature',
+        presencePenalty: 'presence_penalty',
+        frequencyPenalty: 'frequency_penalty',
+        topPEnabled: 'top_p を指定する',
+        resetDefaults: '保守デフォルトに戻す',
       },
     },
     worldFeeds: {

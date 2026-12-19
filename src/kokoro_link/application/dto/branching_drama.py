@@ -6,6 +6,9 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
+from kokoro_link.application.dto.studio_writing_style import (
+    StudioWritingStylePayload,
+)
 from kokoro_link.application.services.branching_drama_gallery import (
     CollectedScene,
     DramaSceneGallery,
@@ -58,6 +61,7 @@ class CreateBranchingDramaRequest(BaseModel):
         default=None, max_length=OPERATOR_NOTE_MAX_CHARS,
     )
     visual_style: str | None = Field(default=None, max_length=32)
+    writing_style: StudioWritingStylePayload | None = None
     """Which look this drama's scene images are drawn in (BD10).
 
     Optional rather than required, and ``None`` is *not* "anime": it means

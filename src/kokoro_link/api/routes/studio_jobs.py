@@ -15,6 +15,13 @@ from kokoro_link.api.dependencies import (
     get_container,
     get_current_user_id,
 )
+from kokoro_link.application.dto.studio_writing_style import (
+    StudioWritingStylePayload,
+)
+from kokoro_link.application.services.studio_writing_style_store import (
+    read_default_studio_writing_style,
+    write_default_studio_writing_style,
+)
 from kokoro_link.bootstrap.container import ServiceContainer
 
 
@@ -39,3 +46,31 @@ async def get_active_studio_jobs(
         return ActiveStudioJobsResponse(running=0)
     running = await jobs.list_running()
     return ActiveStudioJobsResponse(running=len(running))
+
+
+@router.get(
+    "/studio/writing-style",
+    response_model=StudioWritingStylePayload,
+)
+async def get_studio_writing_style(
+    container: ServiceContainer = Depends(get_container),
+    current_user_id: str = Depends(get_current_user_id),
+) -> StudioWritingStylePayload:
+    repo = getattr(container, "runtime_settings_repository", None)
+    style = await read_default_studio_writing_style(repo, current_user_id)
+    return StudioWritingStylePayload.from_domain(style)
+
+
+@router.put(
+    "/studio/writing-style",
+    response_model=StudioWritingStylePayload,
+)
+async def update_studio_writing_style(
+    payload: StudioWritingStylePayload,
+    container: ServiceContainer = Depends(get_container),
+    current_user_id: str = Depends(get_current_user_id),
+) -> StudioWritingStylePayload:
+    repo = getattr(container, "runtime_settings_repository", None)
+    style = payload.to_domain()
+    await write_default_studio_writing_style(repo, current_user_id, style)
+    return StudioWritingStylePayload.from_domain(style)

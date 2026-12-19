@@ -153,9 +153,16 @@ from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.value_objects.visual_generation_style import (
     normalise_visual_generation_style,
 )
+from kokoro_link.application.services.studio_writing_style_store import (
+    read_branching_drama_writing_style,
+    read_default_studio_writing_style,
+    write_branching_drama_writing_style,
+)
+from kokoro_link.contracts.runtime_settings import RuntimeSettingsRepositoryPort
 from kokoro_link.infrastructure.prompt.character_identity import (
     render_character_visual_identity_lines,
 )
+from kokoro_link.infrastructure.prompt.studio_writing_style import StudioWritingStyle
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -176,6 +183,7 @@ _OPTIONAL_COLLABORATOR_KWARGS = frozenset({
     "operator_primary_language",
     "operator_position",
     "operator_note",
+    "writing_style",
 })
 """Kwargs the planner / director / critic gained after their first ship.
 
@@ -339,6 +347,7 @@ class BranchingDramaService:
         # that construct this service without a character repository keep
         # working unchanged.
         activity_anchor: CharacterActivityAnchor | None = None,
+        runtime_settings_repository: RuntimeSettingsRepositoryPort | None = None,
     ) -> None:
         self._repo = repository
         self._character_service = character_service
@@ -379,6 +388,7 @@ class BranchingDramaService:
             CloudActionBillingService | NullActionBillingService
         ) = action_billing or NullActionBillingService()
         self._activity_anchor = activity_anchor
+        self._runtime_settings_repository = runtime_settings_repository
         self._tasks: dict[int, asyncio.Task] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         # Nodes this process is currently redrawing by hand (BD6). Not a
@@ -440,6 +450,7 @@ class BranchingDramaService:
         visual_style: str | None = None,
         operator_primary_language: str = "zh-TW",
         user_id: str | None = None,
+        writing_style: StudioWritingStyle | None = None,
     ) -> BranchingDrama:
         """Persist the pending row and kick off the creation pipeline.
 
@@ -482,6 +493,17 @@ class BranchingDramaService:
                 visual_style=resolved_visual_style,
             )
             await self._repo.add(drama)
+
+            resolved_writing_style = (
+                writing_style
+                if writing_style is not None
+                else await read_default_studio_writing_style(
+                    self._runtime_settings_repository, user_id,
+                )
+            )
+            await write_branching_drama_writing_style(
+                self._runtime_settings_repository, drama.id, resolved_writing_style,
+            )
 
             ctx = _PipelineContext(
                 drama_id=drama.id,
@@ -624,11 +646,15 @@ class BranchingDramaService:
             # uncharged opening cannot inherit somebody else's reservation
             # and have its calls waived against it.
             with interaction_scope(charge.context if charge else None):
+                drama_writing_style = await read_branching_drama_writing_style(
+                    self._runtime_settings_repository, drama.id,
+                )
                 narration = await self._narrate_with_language(
                     node=root, briefs=briefs, previous_turns=(),
                     operator_primary_language=operator_primary_language,
                     operator_position=drama.operator_position,
                     operator_note=drama.operator_note,
+                    writing_style=drama_writing_style,
                 )
                 narration = await self._review_and_polish(
                     node=root, narration_text=narration, briefs=briefs,
@@ -636,6 +662,7 @@ class BranchingDramaService:
                     operator_primary_language=operator_primary_language,
                     operator_position=drama.operator_position,
                     operator_note=drama.operator_note,
+                    writing_style=drama_writing_style,
                 )
                 session = DramaSession.start(
                     drama_id=drama_id, root_node_id=root.id,
@@ -709,6 +736,9 @@ class BranchingDramaService:
                 ACTION_BRANCHING_DRAMA_INTERACT,
             ),
         ):
+            drama_writing_style = await read_branching_drama_writing_style(
+                self._runtime_settings_repository, drama.id,
+            )
             response, advance_hint = await self._respond_with_language(
                 node=current_node,
                 briefs=briefs,
@@ -718,6 +748,7 @@ class BranchingDramaService:
                 operator_primary_language=operator_primary_language,
                 operator_position=drama.operator_position,
                 operator_note=drama.operator_note,
+                writing_style=drama_writing_style,
             )
 
             session = session.with_exchange(
@@ -812,6 +843,9 @@ class BranchingDramaService:
                     characters,
                 )
 
+                drama_writing_style = await read_branching_drama_writing_style(
+                    self._runtime_settings_repository, drama.id,
+                )
                 narration = await self._narrate_with_language(
                     node=next_node,
                     briefs=briefs,
@@ -819,6 +853,7 @@ class BranchingDramaService:
                     operator_primary_language=operator_primary_language,
                     operator_position=drama.operator_position,
                     operator_note=drama.operator_note,
+                    writing_style=drama_writing_style,
                 )
                 narration = await self._review_and_polish(
                     node=next_node, narration_text=narration, briefs=briefs,
@@ -826,6 +861,7 @@ class BranchingDramaService:
                     operator_primary_language=operator_primary_language,
                     operator_position=drama.operator_position,
                     operator_note=drama.operator_note,
+                    writing_style=drama_writing_style,
                 )
 
                 is_ending = next_node.depth >= drama.total_segments - 1
@@ -885,6 +921,7 @@ class BranchingDramaService:
         operator_primary_language: str = "zh-TW",
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
+        writing_style: StudioWritingStyle | None = None,
     ) -> str:
         """Single-round critic→polish on a freshly narrated turn.
 
@@ -924,6 +961,7 @@ class BranchingDramaService:
                 briefs=briefs,
                 previous_turns=previous_turns,
                 operator_primary_language=operator_primary_language,
+                writing_style=writing_style,
             )
         except Exception:
             _LOGGER.exception(
@@ -987,6 +1025,7 @@ class BranchingDramaService:
         operator_primary_language: str,
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
+        writing_style: StudioWritingStyle | None = None,
     ) -> str:
         return await _call_dropping_unsupported_kwargs(
             self._director.narrate,
@@ -996,6 +1035,7 @@ class BranchingDramaService:
             operator_primary_language=operator_primary_language,
             operator_position=operator_position,
             operator_note=operator_note,
+            writing_style=writing_style,
         )
 
     async def _respond_with_language(
@@ -1009,6 +1049,7 @@ class BranchingDramaService:
         operator_primary_language: str,
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
+        writing_style: StudioWritingStyle | None = None,
     ) -> tuple[str, str | None]:
         return await _call_dropping_unsupported_kwargs(
             self._director.respond_in_scene,
@@ -1020,6 +1061,7 @@ class BranchingDramaService:
             operator_primary_language=operator_primary_language,
             operator_position=operator_position,
             operator_note=operator_note,
+            writing_style=writing_style,
         )
 
     async def _polish_with_language(
@@ -1031,6 +1073,7 @@ class BranchingDramaService:
         briefs: Sequence[CharacterBrief],
         previous_turns: Sequence,
         operator_primary_language: str,
+        writing_style: StudioWritingStyle | None = None,
     ) -> str:
         # No position kwarg here on purpose: the polisher rewrites against
         # the critique, and the critique was already produced under the
@@ -1045,6 +1088,7 @@ class BranchingDramaService:
             briefs=briefs,
             previous_turns=previous_turns,
             operator_primary_language=operator_primary_language,
+            writing_style=writing_style,
         )
 
     # ── generation pipeline ───────────────────────────────────────

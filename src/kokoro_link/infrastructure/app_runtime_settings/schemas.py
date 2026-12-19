@@ -127,6 +127,21 @@ class LlmSamplingRuntimeConfig(BaseModel):
     retry_min_presence_penalty: float = Field(default=0.45, ge=0.0, le=2.0)
 
 
+class StudioSamplingRuntimeConfig(BaseModel):
+    """Conservative Studio prose sampling knobs (I-46 Phase 4B, hot-reloaded).
+
+    Isolated from ``site.llm_sampling``. Applies only to fiction drafting and
+    polishing (never structured JSON planners/critics/classifiers/scene replies).
+    Stored in ``app_runtime_settings`` under ``site.studio_sampling``.
+    """
+
+    enabled: bool = True
+    temperature: float = Field(default=0.85, ge=0.50, le=1.05)
+    top_p: float | None = Field(default=None, ge=0.50, le=1.00)
+    presence_penalty: float = Field(default=0.15, ge=0.0, le=0.40)
+    frequency_penalty: float = Field(default=0.05, ge=0.0, le=0.20)
+
+
 class CharacterFreezeRuntimeConfig(BaseModel):
     """Auto-freeze policy for dormant characters (CHARACTER_FREEZE_PLAN).
 
@@ -156,6 +171,7 @@ APP_SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "character_freeze": CharacterFreezeRuntimeConfig,
     "fusion_material": FusionMaterialRuntimeConfig,
     "llm_sampling": LlmSamplingRuntimeConfig,
+    "studio_sampling": StudioSamplingRuntimeConfig,
 }
 
 # The KV key each group persists under. Prefixed to avoid colliding with
@@ -176,6 +192,7 @@ __all__ = [
     "GeoIpRuntimeConfig",
     "LlmSamplingRuntimeConfig",
     "NsfwRuntimeConfig",
+    "StudioSamplingRuntimeConfig",
     "WeatherRuntimeConfig",
     "WorldEventRuntimeConfig",
     "key_for_group",

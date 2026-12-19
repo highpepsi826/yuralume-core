@@ -146,6 +146,11 @@ async def create_fusion_story(
                     )
                 ),
                 user_id=current_user_id,
+                writing_style=(
+                    payload.writing_style.to_domain()
+                    if payload.writing_style is not None
+                    else None
+                ),
             )
     except ValueError as exc:
         raise HTTPException(

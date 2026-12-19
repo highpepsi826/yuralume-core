@@ -17,7 +17,8 @@ beat manually via ``iterate/beat/{idx}`` once the provider is healthy.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from kokoro_link.application.services.fusion_character_brief import (
     CharacterBrief,
@@ -31,6 +32,16 @@ from kokoro_link.domain.value_objects.fusion_outline import (
 )
 from kokoro_link.infrastructure.prompt.operator_language import (
     render_operator_language_hint,
+)
+from kokoro_link.infrastructure.prompt.prose_naturalness import (
+    render_fiction_prose_block,
+)
+from kokoro_link.infrastructure.prompt.studio_sampling import (
+    generate_with_studio_sampling,
+)
+from kokoro_link.infrastructure.prompt.studio_writing_style import (
+    StudioWritingStyle,
+    render_studio_writing_style_block,
 )
 from kokoro_link.infrastructure.prompts import get_default_loader
 
@@ -47,10 +58,12 @@ class FusionStoryWriter:
         provider: ActiveLLMProviderPort | None = None,
         model: ChatModelPort | None = None,
         feature_key: str | None = None,
+        sampling_settings_provider: Callable[[], Any] | None = None,
     ) -> None:
         self._resolver = ModelResolver(
             provider=provider, model=model, feature_key=feature_key,
         )
+        self._sampling_settings_provider = sampling_settings_provider
 
     async def write_beat(
         self,
@@ -63,6 +76,7 @@ class FusionStoryWriter:
         previous_tail: str = "",
         regenerate_hint: str | None = None,
         operator_primary_language: str = "zh-TW",
+        writing_style: StudioWritingStyle | None = None,
     ) -> str:
         """Return prose for ``beat``. Never raises — falls back on error.
 
@@ -93,9 +107,14 @@ class FusionStoryWriter:
             previous_tail=previous_tail,
             regenerate_hint=regenerate_hint,
             operator_primary_language=operator_primary_language,
+            writing_style=writing_style,
         )
         try:
-            raw = await self._resolver.generate(full_prompt)
+            raw = await generate_with_studio_sampling(
+                self._resolver,
+                full_prompt,
+                self._sampling_settings_provider,
+            )
         except Exception:
             _LOGGER.exception(
                 "fusion writer LLM call failed beat sequence=%s",
@@ -123,6 +142,7 @@ def _build_prompt(
     previous_tail: str,
     regenerate_hint: str | None,
     operator_primary_language: str = "zh-TW",
+    writing_style: StudioWritingStyle | None = None,
 ) -> str:
     relevant: list[CharacterBrief] = []
     if beat.focus_character_ids:
@@ -206,6 +226,8 @@ def _build_prompt(
         beat_dramatic_question=beat.dramatic_question or "（請依 hook 自行發掘）",
         brief_block=brief_block,
         regenerate_block=regenerate_block,
+        prose_rules=render_fiction_prose_block() + "\n\n",
+        style_block=render_studio_writing_style_block(writing_style) + "\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
     return f"{language_hint}\n\n{body}" if language_hint else body

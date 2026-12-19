@@ -61,7 +61,7 @@ import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from kokoro_link.application.services.notification_service import (
@@ -120,6 +120,13 @@ from kokoro_link.contracts.studio_jobs import (
     StudioGenerationJob,
     StudioJobRepositoryPort,
 )
+from kokoro_link.application.services.studio_writing_style_store import (
+    read_default_studio_writing_style,
+    read_fusion_story_writing_style,
+    write_fusion_story_writing_style,
+)
+from kokoro_link.contracts.runtime_settings import RuntimeSettingsRepositoryPort
+from kokoro_link.infrastructure.prompt.studio_writing_style import StudioWritingStyle
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.entities.fusion_story import (
     STATUS_FAILED,
@@ -159,11 +166,10 @@ _CHARGE_PARAM_KEYS = ("charge_id", "interaction_id", "action_key")
 """Job-param keys that let a restarted process re-attach the action charge."""
 
 _MAX_POLISH_ROUNDS = 3
-"""Hard cap on the critic→polish loop. Round 1 is always a blind polish
-on the writer's concatenated output; subsequent rounds run only when
-the critic asks for more. Three is enough for the LLM to converge — past
-that we're paying tokens for diminishing returns and the orchestrator
-just locks in whatever round 3 produced."""
+"""Hard cap on the critic→polish loop. Each round asks the critic first on
+the current text and runs polish (spot or whole) only when findings exist;
+it stops early when the critic reports clean or ``should_continue=False``.
+Three rounds is enough to converge without runaway token spend."""
 
 
 @dataclass(slots=True)
@@ -179,6 +185,7 @@ class _PipelineContext:
     characters: list[Character]
     briefs: list[CharacterBrief]
     operator_primary_language: str = "zh-TW"
+    writing_style: StudioWritingStyle | None = None
 
 
 class FusionStoryService:
@@ -204,6 +211,7 @@ class FusionStoryService:
         # same reason a 分歧劇場 press does. Optional (``None`` → not tracked)
         # so rigs without a character repository keep working unchanged.
         activity_anchor: CharacterActivityAnchor | None = None,
+        runtime_settings_repository: RuntimeSettingsRepositoryPort | None = None,
     ) -> None:
         self._repository = repository
         self._character_service = character_service
@@ -230,6 +238,7 @@ class FusionStoryService:
             CloudActionBillingService | NullActionBillingService
         ) = action_billing or NullActionBillingService()
         self._activity_anchor = activity_anchor
+        self._runtime_settings_repository = runtime_settings_repository
         # Active background tasks per story id — keeping a strong ref
         # is required (asyncio's task registry holds only weak refs and
         # an unobserved exception would silently disappear).
@@ -269,6 +278,7 @@ class FusionStoryService:
         prompt: str,
         operator_primary_language: str = "zh-TW",
         user_id: str | None = None,
+        writing_style: StudioWritingStyle | None = None,
     ) -> FusionStory:
         """Persist the pending row and kick off the full pipeline.
 
@@ -299,12 +309,24 @@ class FusionStoryService:
             )
             await self._repository.add(story)
 
+            resolved_style = (
+                writing_style
+                if writing_style is not None
+                else await read_default_studio_writing_style(
+                    self._runtime_settings_repository, user_id,
+                )
+            )
+            await write_fusion_story_writing_style(
+                self._runtime_settings_repository, story.id, resolved_style,
+            )
+
             ctx = _PipelineContext(
                 story_id=story.id,
                 prompt=story.prompt,
                 characters=characters,
                 briefs=await self._brief_builder.build_many(characters),
                 operator_primary_language=operator_primary_language,
+                writing_style=resolved_style,
             )
             await self._track_and_spawn(
                 kind=JOB_KIND_FUSION_CREATE,
@@ -362,6 +384,9 @@ class FusionStoryService:
                 characters=characters,
                 briefs=await self._brief_builder.build_many(characters),
                 operator_primary_language=operator_primary_language,
+                writing_style=await read_fusion_story_writing_style(
+                    self._runtime_settings_repository, story.id,
+                ),
             )
             await self._track_and_spawn(
                 kind=JOB_KIND_FUSION_ITERATE_OUTLINE,
@@ -420,6 +445,9 @@ class FusionStoryService:
                 characters=characters,
                 briefs=await self._brief_builder.build_many(characters),
                 operator_primary_language=operator_primary_language,
+                writing_style=await read_fusion_story_writing_style(
+                    self._runtime_settings_repository, story.id,
+                ),
             )
             await self._track_and_spawn(
                 kind=JOB_KIND_FUSION_ITERATE_BEAT,
@@ -473,6 +501,9 @@ class FusionStoryService:
                 characters=characters,
                 briefs=await self._brief_builder.build_many(characters),
                 operator_primary_language=operator_primary_language,
+                writing_style=await read_fusion_story_writing_style(
+                    self._runtime_settings_repository, story.id,
+                ),
             )
             await self._track_and_spawn(
                 kind=JOB_KIND_FUSION_POLISH,
@@ -1031,6 +1062,9 @@ class FusionStoryService:
             operator_primary_language=str(
                 params.get("operator_primary_language") or "zh-TW",
             ),
+            writing_style=await read_fusion_story_writing_style(
+                self._runtime_settings_repository, story.id,
+            ),
         )
         runner = self._resume_runner(job, ctx, story)
         if runner is None:
@@ -1218,6 +1252,7 @@ class FusionStoryService:
                 previously_summary=_compose_summary(running_summary_parts),
                 previous_tail=last_tail,
                 operator_primary_language=ctx.operator_primary_language,
+                writing_style=ctx.writing_style,
             )
             running_summary_parts.append(_summarise_beat(plan, content))
             last_tail = _extract_tail(content)
@@ -1275,6 +1310,7 @@ class FusionStoryService:
             previous_tail=previous_tail,
             regenerate_hint=hint,
             operator_primary_language=ctx.operator_primary_language,
+            writing_style=ctx.writing_style,
         )
         # Lease re-verify after the writer await, before persisting the beat.
         if lease is not None:
@@ -1323,6 +1359,7 @@ class FusionStoryService:
                 critique=critique,
                 round_index=round_i,
                 operator_primary_language=ctx.operator_primary_language,
+                writing_style=ctx.writing_style,
             )
 
         # Lease re-verify after the critic/polish awaits, before locking in the
@@ -1368,30 +1405,31 @@ class FusionStoryService:
         previous_tail: str,
         operator_primary_language: str,
         regenerate_hint: str | None = None,
+        writing_style: StudioWritingStyle | None = None,
     ) -> str:
-        try:
-            return await self._writer.write_beat(
-                prompt=prompt,
-                outline=outline,
-                beat=beat,
-                briefs=briefs,
-                previously_summary=previously_summary,
-                previous_tail=previous_tail,
-                regenerate_hint=regenerate_hint,
-                operator_primary_language=operator_primary_language,
-            )
-        except TypeError as exc:
-            if "operator_primary_language" not in str(exc):
-                raise
-            return await self._writer.write_beat(
-                prompt=prompt,
-                outline=outline,
-                beat=beat,
-                briefs=briefs,
-                previously_summary=previously_summary,
-                previous_tail=previous_tail,
-                regenerate_hint=regenerate_hint,
-            )
+        kwargs: dict[str, Any] = {
+            "prompt": prompt,
+            "outline": outline,
+            "beat": beat,
+            "briefs": briefs,
+            "previously_summary": previously_summary,
+            "previous_tail": previous_tail,
+            "regenerate_hint": regenerate_hint,
+            "operator_primary_language": operator_primary_language,
+        }
+        if writing_style is not None:
+            kwargs["writing_style"] = writing_style
+        while True:
+            try:
+                return await self._writer.write_beat(**kwargs)
+            except TypeError as exc:
+                msg = str(exc)
+                if "writing_style" in msg and "writing_style" in kwargs:
+                    del kwargs["writing_style"]
+                elif "operator_primary_language" in msg and "operator_primary_language" in kwargs:
+                    del kwargs["operator_primary_language"]
+                else:
+                    raise
 
     async def _polish_with_language(
         self,
@@ -1403,28 +1441,30 @@ class FusionStoryService:
         critique: FusionStoryCritique | None,
         round_index: int,
         operator_primary_language: str,
+        writing_style: StudioWritingStyle | None = None,
     ) -> str:
-        try:
-            return await self._polisher.polish(
-                prompt=prompt,
-                outline=outline,
-                draft_text=draft_text,
-                briefs=briefs,
-                critique=critique,
-                round_index=round_index,
-                operator_primary_language=operator_primary_language,
-            )
-        except TypeError as exc:
-            if "operator_primary_language" not in str(exc):
-                raise
-            return await self._polisher.polish(
-                prompt=prompt,
-                outline=outline,
-                draft_text=draft_text,
-                briefs=briefs,
-                critique=critique,
-                round_index=round_index,
-            )
+        kwargs: dict[str, Any] = {
+            "prompt": prompt,
+            "outline": outline,
+            "draft_text": draft_text,
+            "briefs": briefs,
+            "critique": critique,
+            "round_index": round_index,
+            "operator_primary_language": operator_primary_language,
+        }
+        if writing_style is not None:
+            kwargs["writing_style"] = writing_style
+        while True:
+            try:
+                return await self._polisher.polish(**kwargs)
+            except TypeError as exc:
+                msg = str(exc)
+                if "writing_style" in msg and "writing_style" in kwargs:
+                    del kwargs["writing_style"]
+                elif "operator_primary_language" in msg and "operator_primary_language" in kwargs:
+                    del kwargs["operator_primary_language"]
+                else:
+                    raise
 
     # ---- internal: helpers ------------------------------------------
 

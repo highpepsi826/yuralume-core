@@ -6658,10 +6658,14 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
             provider=active_llm_provider, feature_key=FEATURE_FUSION_STORY,
         ),
         writer=FusionStoryWriter(
-            provider=active_llm_provider, feature_key=FEATURE_FUSION_STORY,
+            provider=active_llm_provider,
+            feature_key=FEATURE_FUSION_STORY,
+            sampling_settings_provider=site_settings_holder.studio_sampling,
         ),
         polisher=FusionStoryPolisher(
-            provider=active_llm_provider, feature_key=FEATURE_FUSION_STORY,
+            provider=active_llm_provider,
+            feature_key=FEATURE_FUSION_STORY,
+            sampling_settings_provider=site_settings_holder.studio_sampling,
         ),
         critic=FusionStoryCritic(
             provider=active_llm_provider,
@@ -6672,6 +6676,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         execution_lease=studio_execution_lease,
         action_billing=action_billing_service,
         activity_anchor=character_activity_anchor,
+        runtime_settings_repository=runtime_settings_repository,
     )
     # Fusion material-richness stats (Creator Studio C1-P1). Shares
     # ``select_brief_memories`` with the brief builder above so the picker
@@ -6923,6 +6928,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         director=BranchingDramaDirector(
             provider=active_llm_provider,
             feature_key=FEATURE_BRANCHING_DRAMA,
+            sampling_settings_provider=site_settings_holder.studio_sampling,
         ),
         critic=BranchingDramaCritic(
             provider=active_llm_provider,
@@ -6931,6 +6937,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         polisher=BranchingDramaPolisher(
             provider=active_llm_provider,
             feature_key=FEATURE_BRANCHING_DRAMA_CRITIC,
+            sampling_settings_provider=site_settings_holder.studio_sampling,
         ),
         uploads_dir=app_settings.uploads_dir,
         scene_image=scene_image_port,
@@ -6942,6 +6949,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         image_prefetch_depth=_drama_image_prefetch_depth(),
         action_billing=action_billing_service,
         activity_anchor=character_activity_anchor,
+        runtime_settings_repository=runtime_settings_repository,
     )
 
     # BD7 — the exit from a finished playthrough: the line the player

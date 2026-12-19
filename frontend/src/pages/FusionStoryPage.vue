@@ -43,6 +43,12 @@ import {
 import CharacterMultiSelect from '@/components/fusion-story/CharacterMultiSelect.vue'
 import ArcTemplateIntakeWizard from '@/components/ArcTemplateIntakeWizard.vue'
 import FusionStoryStatusBadge from '@/components/fusion-story/FusionStoryStatusBadge.vue'
+import StudioWritingStylePicker from '@/components/studio/StudioWritingStylePicker.vue'
+import {
+  DEFAULT_STUDIO_WRITING_STYLE,
+  getStudioWritingStyle,
+  type StudioWritingStyle,
+} from '@/utils/api/studioWritingStyle'
 import FusionStoryViewer from '@/components/fusion-story/FusionStoryViewer.vue'
 import StudioCreatorPanel from '@/components/studio/StudioCreatorPanel.vue'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
@@ -64,6 +70,7 @@ const stories = ref<FusionStorySummary[]>([])
 const selectedStory = ref<FusionStory | null>(null)
 const selectedCharacterIds = ref<string[]>([])
 const promptText = ref('')
+const writingStyle = ref<StudioWritingStyle>({ ...DEFAULT_STUDIO_WRITING_STYLE })
 // The lone character carried in from a single-character seed (chat /
 // memoir "寫成番外"). Drives a one-time, optional "invite a co-star" nudge
 // (a solo cast is valid on its own since C1-5), which auto-clears the
@@ -279,6 +286,7 @@ async function handleCreate() {
     const created = await createFusionStory({
       character_ids: selectedCharacterIds.value,
       prompt: promptText.value.trim(),
+      writing_style: writingStyle.value,
     })
     selectedStory.value = created
     selectedCharacterIds.value = []
@@ -479,6 +487,9 @@ onMounted(async () => {
   // Referer header of every same-origin request into access logs.
   const handoff = deepLinkId ? null : captureSeedHandoff()
   await refreshLists()
+  getStudioWritingStyle()
+    .then((saved) => { writingStyle.value = saved })
+    .catch(() => { /* fail-soft to web_novel default */ })
   if (deepLinkId) {
     // Landing on a pushed link is not a "just finished" moment.
     celebrate.value = false
@@ -653,6 +664,9 @@ onBeforeUnmount(stopPolling)
               rows="4"
               :placeholder="t('fusionStory.page.promptPlaceholder')"
             />
+          </div>
+          <div class="fusion-page__field">
+            <StudioWritingStylePicker v-model="writingStyle" />
           </div>
           <div class="fusion-page__actions">
             <UiButton

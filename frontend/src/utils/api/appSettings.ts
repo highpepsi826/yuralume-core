@@ -70,6 +70,19 @@ export interface LlmSamplingRuntimeConfig {
   retry_min_presence_penalty: number
 }
 
+/**
+ * Conservative hot-reloadable sampling knobs for Studio prose drafting/polish
+ * (I-46 Phase 4B). Isolated from chat `llm_sampling`; never affects JSON
+ * planners, critics, classifiers, or scene-interaction responses.
+ */
+export interface StudioSamplingRuntimeConfig {
+  enabled: boolean
+  temperature: number
+  top_p: number | null
+  presence_penalty: number
+  frequency_penalty: number
+}
+
 export async function getAppSettingsGroup<T>(group: string): Promise<T> {
   const { data } = await axios.get<{ group: string; values: T }>(
     `/api/v1/admin/app-settings/${group}`,

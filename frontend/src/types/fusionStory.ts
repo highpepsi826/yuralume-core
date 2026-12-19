@@ -1,3 +1,5 @@
+import type { StudioWritingStyle } from '@/utils/api/studioWritingStyle'
+
 export type FusionStoryStatus =
   | 'planning'
   | 'writing'
@@ -92,6 +94,7 @@ export interface QuotedActionPrice {
 export interface CreateFusionStoryPayload extends QuotedActionPrice {
   character_ids: string[]
   prompt: string
+  writing_style?: StudioWritingStyle
 }
 
 export interface IterateOutlinePayload extends QuotedActionPrice {

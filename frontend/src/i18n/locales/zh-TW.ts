@@ -526,6 +526,40 @@ export const messages = {
     creatorPanel: {
       eyebrow: 'STORY ALTAR',
     },
+    writingStyle: {
+      label: '敘事文風（選填）',
+      presetGroupLabel: '選擇敘事文風預設',
+      presets: {
+        web_novel: {
+          label: '明快網文節奏',
+          hint: '段落輕快俐落、強動詞推進、少空轉鋪陳，小節尾自然留懸念鉤子（預設）。',
+        },
+        balanced: {
+          label: '中性均衡',
+          hint: '現代短篇自然質感，描寫與對話比例平衡，長短句自然起伏。',
+        },
+        plain_literary: {
+          label: '克制白描',
+          hint: '少形容詞、重具體物件與動作細節、留白克制，不直接點破情緒。',
+        },
+        visual_novel: {
+          label: '細膩視覺小說',
+          hint: '注重鏡頭與五感層次，仍嚴控比喻堆砌、生理罐頭詞與偽哲理昇華。',
+        },
+        custom: {
+          label: '自訂文風',
+          hint: '以你的自訂文風指引與參考樣本為最高文風準則。',
+        },
+      },
+      customLabel: '自訂文風指引',
+      customPlaceholder: '例如：偏好冷幽默短句、對話多一點潛台詞、少描寫天氣與眼神…',
+      sampleLabel: '文風參考樣本（Few-Shot，選填）',
+      samplePlaceholder: '貼上 200–800 字你喜歡的文風段落作為節奏錨點…',
+      sampleHint: '僅學習句長節奏、敘述距離與標點風格，不會抄襲樣本情節或角色。',
+      saveDefault: '儲存為我的預設文風',
+      savedDefault: '已儲存預設文風',
+      saveDefaultFailed: '儲存失敗，請稍後再試',
+    },
     notifications: {
       loadFailed: '載入劇本失敗',
       saved: '已儲存劇本「{id}」',
@@ -5450,6 +5484,16 @@ export const messages = {
         retryMaxTemperature: '重試溫度上限',
         retryMinPresencePenalty: '重試存在懲罰下限',
         resetDefaults: '恢復建議預設值',
+      },
+      studioSampling: {
+        title: '創作專區採樣參數（保守隔離）',
+        hint: '與聊天設定完全獨立，僅作用於短篇小說與分歧劇場的散文寫作／潤稿（絕不觸及 JSON 大綱規劃、編審裁判與互動回應）。較低的頻率懲罰上限可避免長篇懲罰角色名與道具。',
+        enabled: '啟用創作專區採樣參數',
+        temperature: '寫作溫度 (temperature)',
+        presencePenalty: '存在懲罰 (presence_penalty)',
+        frequencyPenalty: '頻率懲罰 (frequency_penalty)',
+        topPEnabled: '自訂 top_p',
+        resetDefaults: '恢復保守預設值',
       },
     },
     worldFeeds: {

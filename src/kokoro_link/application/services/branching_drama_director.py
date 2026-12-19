@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from kokoro_link.application.services.fusion_character_brief import (
@@ -42,6 +42,16 @@ from kokoro_link.infrastructure.prompt.drama_operator_position_lines import (
 from kokoro_link.infrastructure.prompt.operator_language import (
     render_operator_language_hint,
 )
+from kokoro_link.infrastructure.prompt.prose_naturalness import (
+    render_fiction_prose_block,
+)
+from kokoro_link.infrastructure.prompt.studio_sampling import (
+    generate_with_studio_sampling,
+)
+from kokoro_link.infrastructure.prompt.studio_writing_style import (
+    StudioWritingStyle,
+    render_studio_writing_style_block,
+)
 from kokoro_link.llm_output import (
     OBJECT_REGION,
     ParseReason,
@@ -68,10 +78,12 @@ class BranchingDramaDirector:
         provider: ActiveLLMProviderPort | None = None,
         model: ChatModelPort | None = None,
         feature_key: str | None = None,
+        sampling_settings_provider: Callable[[], Any] | None = None,
     ) -> None:
         self._resolver = ModelResolver(
             provider=provider, model=model, feature_key=feature_key,
         )
+        self._sampling_settings_provider = sampling_settings_provider
 
     async def narrate(
         self,
@@ -83,6 +95,7 @@ class BranchingDramaDirector:
         operator_primary_language: str = "zh-TW",
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
+        writing_style: StudioWritingStyle | None = None,
     ) -> str:
         if await self._resolver.is_fake():
             return _synthetic_narration(node)
@@ -95,9 +108,14 @@ class BranchingDramaDirector:
             operator_primary_language=operator_primary_language,
             operator_position=operator_position,
             operator_note=operator_note,
+            writing_style=writing_style,
         )
         try:
-            raw = await self._resolver.generate(prompt)
+            raw = await generate_with_studio_sampling(
+                self._resolver,
+                prompt,
+                self._sampling_settings_provider,
+            )
         except Exception:
             _LOGGER.exception(
                 "branching drama: narrate failed node=%s", node.id,
@@ -116,6 +134,7 @@ class BranchingDramaDirector:
         operator_primary_language: str = "zh-TW",
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
+        writing_style: StudioWritingStyle | None = None,
     ) -> tuple[str, str | None]:
         """Generate an in-scene response and optionally suggest advancement.
 
@@ -135,6 +154,7 @@ class BranchingDramaDirector:
             operator_primary_language=operator_primary_language,
             operator_position=operator_position,
             operator_note=operator_note,
+            writing_style=writing_style,
         )
         try:
             raw = await self._resolver.generate(prompt)
@@ -179,6 +199,7 @@ def _build_narrate_prompt(
     operator_primary_language: str = "zh-TW",
     operator_position: str = DEFAULT_OPERATOR_POSITION,
     operator_note: str | None = None,
+    writing_style: StudioWritingStyle | None = None,
 ) -> str:
     appearing_ids = set(node.appearing_character_ids)
     relevant_briefs = [b for b in briefs if b.character_id in appearing_ids]
@@ -236,6 +257,10 @@ def _build_narrate_prompt(
         "- 段落文字是玩家可見自然語言，必須使用上方「玩家可見自然語言輸出語言（BCP 47 標籤）」指定的語言。",
         "- **不要重複「之前發生的事」的情緒進展、衝突點、標誌性措辭或停頓動作**",
         "- 直接輸出段落文字，不要標題、不要前言",
+        "",
+        render_fiction_prose_block(),
+        "",
+        render_studio_writing_style_block(writing_style),
     ])
     language_hint = render_operator_language_hint(operator_primary_language)
     return f"{language_hint}\n\n{body}" if language_hint else body
@@ -251,6 +276,7 @@ def _build_scene_response_prompt(
     operator_primary_language: str = "zh-TW",
     operator_position: str = DEFAULT_OPERATOR_POSITION,
     operator_note: str | None = None,
+    writing_style: StudioWritingStyle | None = None,
 ) -> str:
     appearing_ids = set(node.appearing_character_ids)
     relevant_briefs = [b for b in briefs if b.character_id in appearing_ids]
@@ -300,6 +326,10 @@ def _build_scene_response_prompt(
         *render_drama_operator_position_lines(
             operator_position, operator_note, stage=STAGE_DIRECTOR_INTERACT,
         ),
+        "",
+        render_fiction_prose_block(compact=True),
+        "",
+        render_studio_writing_style_block(writing_style),
         "",
         "你的回覆必須是以下 JSON 格式（不加 markdown 標記）：",
         '{"response": "場景回應文字", "advance_hint": null}',

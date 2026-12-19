@@ -1,5 +1,7 @@
 import type { FusionToArcOperatorMode } from '@/types/fusionStory'
 
+import type { StudioWritingStyle } from '@/utils/api/studioWritingStyle'
+
 export type BranchingDramaStatus =
   | 'generating_outlines'
   | 'generating_images'
@@ -226,6 +228,7 @@ export interface CreateBranchingDramaPayload extends QuotedActionPrice {
    * it*. Omitting it never means "anime" — it means "you decide, once".
    */
   visual_style?: DramaVisualStyle
+  writing_style?: StudioWritingStyle
 }
 
 /**

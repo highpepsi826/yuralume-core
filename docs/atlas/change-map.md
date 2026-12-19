@@ -36,6 +36,20 @@ sources:
   - src/kokoro_link/api/routes/relationship_state.py
   - src/kokoro_link/infrastructure/memory/deduplicator.py
   - src/kokoro_link/data/prompts/post_turn/processor.txt
+  - src/kokoro_link/application/services/fusion_character_brief.py
+  - src/kokoro_link/application/services/fusion_story_service.py
+  - src/kokoro_link/application/services/fusion_story_writer.py
+  - src/kokoro_link/application/services/fusion_story_critic.py
+  - src/kokoro_link/application/services/fusion_story_polisher.py
+  - src/kokoro_link/application/services/branching_drama_director.py
+  - src/kokoro_link/application/services/branching_drama_critic.py
+  - src/kokoro_link/application/services/branching_drama_polisher.py
+  - src/kokoro_link/infrastructure/prompt/prose_naturalness.py
+  - src/kokoro_link/infrastructure/diversity/fiction_evidence.py
+  - src/kokoro_link/infrastructure/prompt/studio_writing_style.py
+  - src/kokoro_link/application/services/studio_writing_style_store.py
+  - src/kokoro_link/infrastructure/prompt/studio_sampling.py
+  - src/kokoro_link/infrastructure/app_runtime_settings/schemas.py
 symbols:
   - src/kokoro_link/application/services/feature_keys.py::FEATURE_GROUP_MEMBERS
   - src/kokoro_link/application/services/active_llm_provider.py::PreferenceBackedActiveLLMProvider
@@ -73,6 +87,22 @@ symbols:
   - src/kokoro_link/infrastructure/persistence/models.py::CharacterOperatorRelationshipStateRow
   - src/kokoro_link/api/routes/relationship_state.py::get_relationship_state
   - src/kokoro_link/infrastructure/memory/deduplicator.py::deduplicate
+  - src/kokoro_link/application/services/fusion_character_brief.py::CharacterBrief
+  - src/kokoro_link/application/services/fusion_character_brief.py::FusionCharacterBriefBuilder
+  - src/kokoro_link/application/services/fusion_story_service.py::FusionStoryService
+  - src/kokoro_link/application/services/fusion_story_writer.py::FusionStoryWriter
+  - src/kokoro_link/application/services/fusion_story_critic.py::FusionStoryCritic
+  - src/kokoro_link/application/services/fusion_story_polisher.py::FusionStoryPolisher
+  - src/kokoro_link/application/services/branching_drama_director.py::_build_narrate_prompt
+  - src/kokoro_link/application/services/branching_drama_director.py::_build_scene_response_prompt
+  - src/kokoro_link/application/services/branching_drama_critic.py::BranchingDramaCritic
+  - src/kokoro_link/application/services/branching_drama_polisher.py::BranchingDramaPolisher
+  - src/kokoro_link/infrastructure/prompt/prose_naturalness.py::FICTION_PROSE_LINES
+  - src/kokoro_link/infrastructure/diversity/fiction_evidence.py::build_fiction_cadence_evidence
+  - src/kokoro_link/infrastructure/prompt/studio_writing_style.py::StudioWritingStyle
+  - src/kokoro_link/application/services/studio_writing_style_store.py::read_default_studio_writing_style
+  - src/kokoro_link/infrastructure/prompt/studio_sampling.py::generate_with_studio_sampling
+  - src/kokoro_link/infrastructure/app_runtime_settings/schemas.py::StudioSamplingRuntimeConfig
 ---
 
 # 改動地圖
@@ -99,6 +129,7 @@ symbols:
 | 10 | 診斷匯出與可觀測性 | api + infrastructure | `routes/observability.py` | `test_observability_routes.py` |
 | 11 | Schema 變更與 migration | infrastructure | `persistence/models.py` | 見細節（無專屬測試） |
 | 12 | 服務接線與 DI 註冊 | bootstrap | `container.py` | 全套 unit suite |
+| 13 | 創作專區（短篇小說／分歧劇場／劇情弧場景） | application + infrastructure | `fusion_story_*.py`, `branching_drama_*.py` | `test_fusion_*.py`, `test_branching_*.py` |
 | — | 前端聊天面板與 i18n | frontend | `ChatPanel.vue`, locale bundles | 專案無前端測試 |
 
 ---
@@ -628,6 +659,23 @@ PG integration suite。
 
 **測試現況：** 沒有專屬測試。改 container 之後跑全套 unit suite；
 任何 `Depends(get_container)` 相關的 route 測試都會暴露漏接。
+
+---
+
+## 13. 創作專區（短篇小說／分歧劇場／劇情弧場景）（查證於 `1736f24`，2026-12-19，by Antigravity）
+
+**層：** `application` + `data/prompts/{fusion,branching,story}/`
+
+**既有管線與檔案（`I-46`／`F-35` 已實作，2026-12-19，by Antigravity）：**
+- 短篇小說（Fusion Story）：`fusion_character_brief.py::FusionCharacterBriefBuilder` → `fusion_story_planner`（`data/prompts/fusion/planner.txt`）→ `fusion_story_writer.py::FusionStoryWriter`（`fusion/writer.txt`，接入 `FICTION_PROSE_LINES`＋文風區塊＋`studio_sampling`）→ `fusion_story_service.py::FusionStoryService._stage_polish`（Critic-first 迴圈，上限 `_MAX_POLISH_ROUNDS = 3`，已修正過時註解）→ `fusion_story_critic.py::FusionStoryCritic`（`fusion/critic.txt`，接入 `voice_summary()`、`fiction_evidence.py` 確定性統計與 AI 腔審稿維度）↔ `fusion_story_polisher.py::FusionStoryPolisher`（`fusion/polisher_whole.txt` / `polisher_spot.txt`，spot 視窗 `_SPOT_CONTEXT_RADIUS = 1`，接入聲線指紋、精簡去 AI 腔、文風區塊與 `studio_sampling`）。
+- 分歧劇場（Branching Drama）：`FusionCharacterBriefBuilder.build_persona_only`（**跳過記憶庫，隔離聊天歷史**）→ `branching/planner_root.txt` / `planner_children.txt` → `branching_drama_director.py::_build_narrate_prompt`（接入 `FICTION_PROSE_LINES`＋文風區塊＋`studio_sampling`）→ `branching_drama_critic.py::BranchingDramaCritic`（`branching/critic.txt`，單輪，接入聲線指紋、`fiction_evidence.py` 與 AI 腔審稿維度）→ `branching_drama_polisher.py::BranchingDramaPolisher`（`branching/polisher.txt`，整段重寫，接入精簡去 AI 腔、文風區塊與 `studio_sampling`）。玩家即時互動回合走 `branching_drama_director.py::_build_scene_response_prompt`（已補入精簡去 AI 腔與文風區塊；仍**無 Critic／Polisher 複審且不套用 `studio_sampling`**）。
+- 劇情弧場景（Story Arc）：`data/prompts/story/beat_scene_writer.txt`、`expander_scene.txt`（已補入 15–25 字俐落短中句、壓低 `……` 與防 AI 腔紀律，保留絕對日期規則）。
+- 文風與採樣（全案零 migration）：`infrastructure/prompt/studio_writing_style.py::StudioWritingStyle`（預設 `web_novel` 明快網文節奏，支援自訂指引與 Few-Shot 樣本）＋ `application/services/studio_writing_style_store.py`（重用 `app_runtime_settings` `studio_style:` 隔離前綴存個人預設與個別作品鎖定快照，`GET/PUT /api/v1/studio/writing-style`）；管理端獨立保守採樣 `site.studio_sampling`（`StudioSamplingRuntimeConfig`、`SITE_SETTINGS_HOT_GROUPS`）經 `infrastructure/prompt/studio_sampling.py::generate_with_studio_sampling` 僅套用散文寫作／潤稿路徑。
+
+**不可違反：**
+- `BranchingDrama` 必須維持 `build_persona_only` 隔離聊天記憶（`voice_summary()` 亦僅含人設欄位）。
+- `fusion/critic.txt` 與 `branching/critic.txt` 必修項 #7–9（結構外露／語言不符／可見截斷）必須保留 `severity = 2`。
+- `site.studio_sampling` 嚴禁套用於任何 JSON 結構化呼叫（`planner`、`critic`、`classify`、`respond_in_scene`）。
 
 ---
 

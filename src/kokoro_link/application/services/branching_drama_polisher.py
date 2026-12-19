@@ -12,7 +12,8 @@ gameplay path never breaks because of a bad polish.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from kokoro_link.application.services.fusion_character_brief import (
     CharacterBrief,
@@ -30,6 +31,16 @@ from kokoro_link.domain.value_objects.drama_critique import (
 )
 from kokoro_link.infrastructure.prompt.operator_language import (
     render_operator_language_hint,
+)
+from kokoro_link.infrastructure.prompt.prose_naturalness import (
+    render_fiction_prose_block,
+)
+from kokoro_link.infrastructure.prompt.studio_sampling import (
+    generate_with_studio_sampling,
+)
+from kokoro_link.infrastructure.prompt.studio_writing_style import (
+    StudioWritingStyle,
+    render_studio_writing_style_block,
 )
 from kokoro_link.infrastructure.prompts import get_default_loader
 
@@ -49,10 +60,12 @@ class BranchingDramaPolisher:
         provider: ActiveLLMProviderPort | None = None,
         model: ChatModelPort | None = None,
         feature_key: str | None = None,
+        sampling_settings_provider: Callable[[], Any] | None = None,
     ) -> None:
         self._resolver = ModelResolver(
             provider=provider, model=model, feature_key=feature_key,
         )
+        self._sampling_settings_provider = sampling_settings_provider
 
     async def polish(
         self,
@@ -63,6 +76,7 @@ class BranchingDramaPolisher:
         briefs: Sequence[CharacterBrief],
         previous_turns: Sequence[DramaSessionTurn] = (),
         operator_primary_language: str = "zh-TW",
+        writing_style: StudioWritingStyle | None = None,
     ) -> str:
         narration_text = (narration_text or "").strip()
         if not narration_text:
@@ -79,9 +93,14 @@ class BranchingDramaPolisher:
             briefs=briefs,
             previous_turns=previous_turns,
             operator_primary_language=operator_primary_language,
+            writing_style=writing_style,
         )
         try:
-            raw = await self._resolver.generate(full_prompt)
+            raw = await generate_with_studio_sampling(
+                self._resolver,
+                full_prompt,
+                self._sampling_settings_provider,
+            )
         except Exception:
             _LOGGER.exception("drama polisher LLM call failed")
             return narration_text
@@ -134,6 +153,7 @@ def _build_prompt(
     briefs: Sequence[CharacterBrief],
     previous_turns: Sequence[DramaSessionTurn],
     operator_primary_language: str = "zh-TW",
+    writing_style: StudioWritingStyle | None = None,
 ) -> str:
     cast = "、".join(b.short_label() for b in briefs) or "（未指定）"
     brief_block = "\n\n".join(b.text for b in briefs) or "（無）"
@@ -154,6 +174,8 @@ def _build_prompt(
         narration_text=narration_text,
         critique_summary=critique.summary or "（未提供）",
         findings_block=findings_block,
+        prose_rules=render_fiction_prose_block(compact=True) + "\n\n",
+        style_block=render_studio_writing_style_block(writing_style) + "\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
     return f"{language_hint}\n\n{body}" if language_hint else body

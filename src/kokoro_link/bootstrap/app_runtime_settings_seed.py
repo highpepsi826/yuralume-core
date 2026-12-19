@@ -30,6 +30,7 @@ from kokoro_link.bootstrap.settings import (
     GeoIpSettings,
     LlmSamplingSettings,
     NsfwModeSettings,
+    StudioSamplingSettings,
     WeatherSettings,
     WorldEventSettings,
 )
@@ -40,6 +41,7 @@ from kokoro_link.infrastructure.app_runtime_settings.schemas import (
     GeoIpRuntimeConfig,
     LlmSamplingRuntimeConfig,
     NsfwRuntimeConfig,
+    StudioSamplingRuntimeConfig,
     WeatherRuntimeConfig,
     WorldEventRuntimeConfig,
 )
@@ -138,6 +140,17 @@ def _llm_sampling_default(settings: AppSettings) -> LlmSamplingRuntimeConfig:
     )
 
 
+def _studio_sampling_default(settings: AppSettings) -> StudioSamplingRuntimeConfig:
+    s = settings.studio_sampling
+    return StudioSamplingRuntimeConfig(
+        enabled=s.enabled,
+        temperature=s.temperature,
+        top_p=s.top_p,
+        presence_penalty=s.presence_penalty,
+        frequency_penalty=s.frequency_penalty,
+    )
+
+
 _GROUP_DEFAULT_BUILDERS = {
     "weather": _weather_default,
     "calendar": _calendar_default,
@@ -147,6 +160,7 @@ _GROUP_DEFAULT_BUILDERS = {
     "character_freeze": _character_freeze_default,
     "fusion_material": _fusion_material_default,
     "llm_sampling": _llm_sampling_default,
+    "studio_sampling": _studio_sampling_default,
 }
 
 
@@ -235,6 +249,15 @@ def apply_site_settings_overrides(
             retry_temperature_bump=llm_sampling.retry_temperature_bump,
             retry_max_temperature=llm_sampling.retry_max_temperature,
             retry_min_presence_penalty=llm_sampling.retry_min_presence_penalty,
+        )
+    studio_sampling = groups.get("studio_sampling")
+    if isinstance(studio_sampling, StudioSamplingRuntimeConfig):
+        changes["studio_sampling"] = StudioSamplingSettings(
+            enabled=studio_sampling.enabled,
+            temperature=studio_sampling.temperature,
+            top_p=studio_sampling.top_p,
+            presence_penalty=studio_sampling.presence_penalty,
+            frequency_penalty=studio_sampling.frequency_penalty,
         )
     if not changes:
         return settings

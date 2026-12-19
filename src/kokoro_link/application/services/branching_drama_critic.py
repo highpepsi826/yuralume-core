@@ -23,6 +23,10 @@ from collections.abc import Sequence
 
 from kokoro_link.application.services.fusion_character_brief import (
     CharacterBrief,
+    render_voice_fingerprints_block,
+)
+from kokoro_link.infrastructure.diversity.fiction_evidence import (
+    render_fiction_evidence_block,
 )
 from kokoro_link.application.services.model_resolver import ModelResolver
 from kokoro_link.contracts.active_llm import ActiveLLMProviderPort
@@ -148,6 +152,11 @@ def _build_prompt(
     operator_note: str | None = None,
 ) -> str:
     cast = "、".join(b.short_label() for b in briefs) or "（未指定）"
+    voice_block = render_voice_fingerprints_block(briefs)
+    evidence_block = render_fiction_evidence_block(
+        "\n\n".join(paragraphs),
+        character_names=[b.short_label() for b in briefs if b.short_label()],
+    )
     enumerated = "\n\n".join(
         f"[#{i}] {p}" for i, p in enumerate(paragraphs)
     )
@@ -164,6 +173,8 @@ def _build_prompt(
         node_summary=node.summary,
         tone_line=tone_line,
         prior_block=prior_block,
+        voice_block=voice_block,
+        evidence_block=evidence_block,
         max_index=max_index,
         enumerated=enumerated,
         max_findings=_MAX_FINDINGS,

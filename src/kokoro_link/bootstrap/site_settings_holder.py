@@ -45,6 +45,7 @@ from kokoro_link.bootstrap.settings import (
     CalendarSettings,
     GeoIpSettings,
     LlmSamplingSettings,
+    StudioSamplingSettings,
     WeatherSettings,
     WorldEventSettings,
 )
@@ -55,6 +56,7 @@ SITE_SETTINGS_HOT_GROUPS: tuple[str, ...] = (
     "geoip",
     "world_events",
     "llm_sampling",
+    "studio_sampling",
 )
 """``app_runtime_settings`` groups this holder tracks and reloads."""
 
@@ -78,6 +80,7 @@ class SiteSettingsSnapshot:
     geoip: GeoIpSettings
     world_events: WorldEventSettings
     llm_sampling: LlmSamplingSettings = LlmSamplingSettings()
+    studio_sampling: StudioSamplingSettings = StudioSamplingSettings()
     source: OverlaySource = "db"
 
     @classmethod
@@ -91,6 +94,7 @@ class SiteSettingsSnapshot:
             geoip=settings.geoip,
             world_events=settings.world_events,
             llm_sampling=settings.llm_sampling,
+            studio_sampling=settings.studio_sampling,
             source=source,
         )
 
@@ -128,6 +132,9 @@ class SiteSettingsHolder:
 
     def llm_sampling(self) -> LlmSamplingSettings:
         return self._snapshot.llm_sampling
+
+    def studio_sampling(self) -> StudioSamplingSettings:
+        return self._snapshot.studio_sampling
 
     def calendar_region(self) -> str:
         """The site calendar region code — the deployment's own region.

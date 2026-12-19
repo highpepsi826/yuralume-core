@@ -527,6 +527,40 @@ export const messages: MessageSchema = {
     creatorPanel: {
       eyebrow: 'STORY ALTAR',
     },
+    writingStyle: {
+      label: 'Writing style (optional)',
+      presetGroupLabel: 'Select writing style preset',
+      presets: {
+        web_novel: {
+          label: 'Brisk Web-Novel Pace',
+          hint: 'Snappy paragraphs, strong verbs, fast dialogue-driven progression, and light cliffhanger hooks (default).',
+        },
+        balanced: {
+          label: 'Balanced',
+          hint: 'Natural modern short-story pacing with an even mix of dialogue and description.',
+        },
+        plain_literary: {
+          label: 'Restrained Plain Prose',
+          hint: 'Minimal adjectives, concrete objects and actions, generous subtext and white space.',
+        },
+        visual_novel: {
+          label: 'Detailed Visual Novel',
+          hint: 'Rich camera framing and sensory texture without cliché body tells or pseudo-philosophical endings.',
+        },
+        custom: {
+          label: 'Custom Style',
+          hint: 'Follows your custom style instructions and reference excerpt above all else.',
+        },
+      },
+      customLabel: 'Custom style instructions',
+      customPlaceholder: 'e.g. Dry humor, punchy short sentences, subtext-heavy dialogue, minimal weather openings…',
+      sampleLabel: 'Style reference sample (Few-Shot, optional)',
+      samplePlaceholder: 'Paste a 200–800 char excerpt to anchor rhythm and cadence…',
+      sampleHint: 'Learns sentence rhythm, narrative distance, and punctuation only—never copies plot or characters.',
+      saveDefault: 'Save as my default style',
+      savedDefault: 'Default style saved',
+      saveDefaultFailed: 'Failed to save default style',
+    },
     notifications: {
       loadFailed: 'Failed to load scripts',
       saved: 'Saved script "{id}"',
@@ -5451,6 +5485,16 @@ export const messages: MessageSchema = {
         retryMaxTemperature: 'Retry max temperature',
         retryMinPresencePenalty: 'Retry min presence penalty',
         resetDefaults: 'Reset defaults',
+      },
+      studioSampling: {
+        title: 'Studio Fiction Sampling (Conservative & Isolated)',
+        hint: 'Completely separate from chat settings. Applies only to Studio fiction drafting and polishing (never JSON planners, critics, classifiers, or scene-interaction JSON). Low frequency-penalty cap prevents penalizing character names in long stories.',
+        enabled: 'Enable Studio sampling parameters',
+        temperature: 'Writing temperature',
+        presencePenalty: 'Presence penalty',
+        frequencyPenalty: 'Frequency penalty',
+        topPEnabled: 'Override top_p',
+        resetDefaults: 'Reset conservative defaults',
       },
     },
     worldFeeds: {

@@ -6,6 +6,9 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
+from kokoro_link.application.dto.studio_writing_style import (
+    StudioWritingStylePayload,
+)
 from kokoro_link.contracts.fusion_to_arc import (
     VALID_FUSION_OPERATOR_MODES,
     normalise_fusion_operator_mode,
@@ -232,6 +235,7 @@ class CreateFusionStoryRequest(QuotedActionPriceMixin):
     # (422) while the service enforces the same floor for non-HTTP callers.
     character_ids: list[str] = Field(..., min_length=1, max_length=5)
     prompt: str = Field(..., min_length=1, max_length=2000)
+    writing_style: StudioWritingStylePayload | None = None
 
 
 class IterateOutlineRequest(QuotedActionPriceMixin):

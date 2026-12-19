@@ -107,6 +107,7 @@ def test_hot_groups_and_keys_agree() -> None:
         "geoip",
         "world_events",
         "llm_sampling",
+        "studio_sampling",
     )
     assert SITE_SETTINGS_HOT_KEYS == tuple(
         key_for_group(g) for g in SITE_SETTINGS_HOT_GROUPS
