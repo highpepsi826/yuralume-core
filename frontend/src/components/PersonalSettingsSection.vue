@@ -16,7 +16,6 @@ import IdentityCardManagerPanel from './IdentityCardManagerPanel.vue'
 import NsfwModeSetting from './NsfwModeSetting.vue'
 import PlayerPasswordPanel from './PlayerPasswordPanel.vue'
 import PlayerPlaceLocaleSettings from './PlayerPlaceLocaleSettings.vue'
-import PromptCustomizationSetting from './PromptCustomizationSetting.vue'
 import QuotaOverageSettings from './QuotaOverageSettings.vue'
 import SimpleImageProfilePicker from './SimpleImageProfilePicker.vue'
 import TtsPregenSetting from './TtsPregenSetting.vue'
@@ -346,13 +345,6 @@ defineExpose({ flashWebNotification, flashAdminEntry })
          mode, and an empty wrapper would still draw its divider — the
          self-host preferences group must stay byte-identical (plan AP4). -->
     <QuotaOverageSettings class="overage-section" />
-    <!-- 提示詞工作室（PromptCustomizationSetting）是一個整頁式的編輯介面，
-         不是一格偏好開關。放在群組最前面會讓玩家一打開個人設定就先撞到
-         一份提示詞編輯器，所以挪到整個群組的最後：偏好先出現，工作室
-         仍然在同一個群組裡、一樣可以到達。 -->
-    <section class="voice-pregen-section">
-      <PromptCustomizationSetting />
-    </section>
   </section>
 
   <RouterLink
