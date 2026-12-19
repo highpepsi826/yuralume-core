@@ -9167,6 +9167,17 @@ class ChatService:
                     update.promise_id, update.action,
                 )
 
+    async def _reconcile_goal_adjustments(
+        self, *, character_id: str, adjustments: list,
+    ) -> None:
+        """Apply exact-key commitment updates to active character goals."""
+        if self._goal_service is None:
+            return
+        await self._goal_service.reconcile_commitment_adjustments(
+            character_id=character_id,
+            adjustments=adjustments,
+        )
+
     async def _reconcile_message_promises(
         self, *, character_id: str, promises: list,
         operator: OperatorProfile | None,

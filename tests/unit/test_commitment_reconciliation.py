@@ -245,3 +245,42 @@ async def test_pending_promise_reconciliation_updates_open_only() -> None:
     assert updated_resolving is not None and updated_resolving.scheduled_for.hour == 16
     assert unchanged_done is not None and unchanged_done.scheduled_for.hour == 12
     assert unchanged_ambiguous is not None and unchanged_ambiguous.scheduled_for.hour == 13
+
+
+@pytest.mark.asyncio
+async def test_chat_service_reconcile_goal_adjustments_delegates_to_goal_service() -> None:
+    repo = InMemoryGoalRepository()
+    goal_service = GoalService(repo)
+    active = CharacterGoal.create(character_id="c1", content="old", commitment_key="meet")
+    done = CharacterGoal.create(character_id="c1", content="done", commitment_key="locked")
+    await repo.add(active)
+    await repo.add(done)
+    await goal_service.update_goal(done.id, UpdateGoalRequest(status="done"))
+
+    service = object.__new__(ChatService)
+    service._goal_service = goal_service  # type: ignore[attr-defined]
+    await service._reconcile_goal_adjustments(
+        character_id="c1",
+        adjustments=[
+            GoalAdjustmentSignal(
+                commitment_key="meet",
+                content="週日改約 18:00",
+                target_date_iso="2026-08-31",
+            ),
+            GoalAdjustmentSignal(commitment_key="locked", content="must stay"),
+        ],
+    )
+    stored_active = await repo.get(active.id)
+    stored_done = await repo.get(done.id)
+    assert stored_active is not None
+    assert stored_active.content == "週日改約 18:00"
+    assert stored_active.target_date == date(2026, 8, 31)
+    assert stored_done is not None
+    assert stored_done.content == "done"
+
+    # Also returns cleanly when goal_service is not wired.
+    service._goal_service = None  # type: ignore[attr-defined]
+    await service._reconcile_goal_adjustments(
+        character_id="c1",
+        adjustments=[GoalAdjustmentSignal(commitment_key="meet", content="noop")],
+    )
