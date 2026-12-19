@@ -3,6 +3,18 @@
 Entries are newest first. Work dated before 2026-09-01 is archived in
 `docs/archive/PROGRESS_LOG_ARCHIVE_PRE_2026-09.md`.
 
+### 2026-12-19 - Fix I-44 relationship evolution judge parser and loader adapters (zero migration) (by Antigravity)
+
+- Status: deployed and verified (hotfix for `I-44` `POST /characters/{id}/relationship-state/evaluate` HTTP 500, zero migration). Source commit `0b201b4` (`0b201b4537891ab400addfe47807ebf5887207f3`) on `local/customizations`, pushed to `origin/local/customizations`.
+- Image publication: verified on GHCR via `docker buildx imagetools inspect` — `ghcr.io/highpepsi826/yuralume-core/app:sha-0b201b4` resolved to immutable index digest `sha256:f37f2593ab0c025c69943366e29bf71a6c44123bb4b4b52531281b4a75a60ba3` (built `2026-12-19T08:58:38Z`).
+- Coolify deployment: backed up prior compose to `C:\Entertainment\yuralume\backups\coolify-compose-pre-0b201b4.yml` (`8,504` bytes); re-pinned `app`, `coordinator`, `worker`, `connector` in service `yuralume` (`lg4wotyohbnhgs5y2mlhwb5z`) from `sha256:173ef37bcb3a...` to `sha256:f37f2593ab0c...` (`4` replacements) and restarted (`postgresql`, `storage`, volumes, secrets, and `alembic_version=r3l4ev0l10066` unchanged).
+- Changes:
+  - Fixed `llm_relationship_evolution_judge.py::_parse_proposal` reading `outcome.value` instead of nonexistent `outcome.data` (direct cause of HTTP 500) and moved `_parse_proposal(raw)` inside the fail-soft `try` block.
+  - Fixed `relationship_evolution_service.py`: `_load_reflection_lines` now calls `latest_for(character_id, operator_id)` and reads `row.narrative` (instead of `list_for_pair`/`summary`); `evaluate_for_pair` reads `InteractionStrength.total_user_messages`, `days_since_first_contact`, and unwraps `Familiarity.value`; `_resolve_language` calls `get_for_user(user_id)` (instead of `get_profile`).
+  - Added real-entity unit tests in `tests/unit/test_relationship_evolution.py` covering `LLMRelationshipEvolutionJudge` + `_parse_proposal` and real `InteractionStrength` / `SelfReflection` / `get_for_user` wiring.
+- Checks: `182 passed, 0 failed` (`test_relationship_evolution.py`, 24 `prompt_golden/`, `prompt_sections/`, `test_initial_relationship_routes.py`, `test_persona_dream_coherence_tail.py`); `atlas_check.py` 0 errors; `fork_delta_check.py` OK (281 anchors).
+- Production verification: OVH `docker ps` 6/6 `(healthy)` (`f37f2593ab0c` on 4 app roles); `GET https://yuralume.tototoproject.com/health` HTTP 200 `status=ok` (3×); `/api/v1/system/version` `0b201b4537891ab400addfe47807ebf5887207f3`; `/` HTTP 200 (`2,512` bytes); `/api/v1/characters/.../relationship-state` unauth HTTP 401; representative media HTTP 200 `image/png` (`2,143,578` bytes); `alembic_version=r3l4ev0l10066`; `runtime_process_heartbeats` all 4 roles `healthy` at `0b201b453789` (`coord=t`, `worker=t`, `conn=running`); both Telegram accounts enabled and `no_err=t`, single lock owner `telegram-polling-cd81a6f9-2fbd-4c1a-91d7-51849fb28894`. Pending: owner re-test of 「立即重新推演」.
+
 ### 2026-12-19 - Deploy I-44 relationship origin vs evolving current state (F-32, Alembic r3l4ev0l10066) (by Antigravity)
 
 - Status: deployed and verified (`I-44` / `F-32`, 1 additive migration `c4p0s7ag10065 -> r3l4ev0l10066`). Source commit `7b79b10` (`7b79b101a3c217e8d8a50e20b5ac35ee7efde9a5`) on `local/customizations`, pushed to `origin/local/customizations`.

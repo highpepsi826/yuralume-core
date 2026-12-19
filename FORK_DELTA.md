@@ -770,3 +770,19 @@ warm／neutral 增量；其餘模式行為不變。
 | tests | `tests/unit/test_relationship_evolution.py` |
 
 **相關 reference：** `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md`
+
+---
+
+### F-33 — Post-turn 記憶防重記與日常打趣／玩笑中事實分級規則
+
+**類型：** prompt / quality
+**狀態：** KEEP
+
+針對線上觀察到 `post_turn` 將前則主動訊息重提的舊互動再次寫入 `memory_items`（繞過字元 bigram 去重並佔滿 Phase 3 近 24h 高顯著度保底名額），以及切換模型後日常打趣與玩笑中夾帶生活事實被整輪過濾的差異，微調 `src/kokoro_link/data/prompts/post_turn/processor.txt`：（1）新增「只記本輪新事，禁止重寫前情舊互動」，明訂 `近期對話脈絡` 僅供理解指代與語氣，禁重記前幾輪或剛才主動訊息回顧的舊動作；（2）細分 `事實與假設區分紀律` 與 `memories` 規則：純假設／腦洞維持省略或 `<= 0.35`（禁改行程與承諾），當下真實互動的可愛打趣允許標註 `（開玩笑／打趣）`、`salience 0.40–0.55`、`audience="private"` 留存（不搶佔 `>= 0.70` 保底槽位），玩笑語氣夾帶的真實生活事實則白話記錄事實本身（`salience 0.55–0.65`）。
+
+| 層 | 檔案 |
+|---|---|
+| data/prompts | `src/kokoro_link/data/prompts/post_turn/processor.txt` |
+| tests | `tests/unit/test_post_turn_processor.py` |
+
+**相關 reference：** 無（零 migration prompt 品質微調）

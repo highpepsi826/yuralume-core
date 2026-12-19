@@ -34,6 +34,8 @@ sources:
   - src/kokoro_link/infrastructure/prompt/initial_relationship.py
   - src/kokoro_link/application/services/relationship_evolution_service.py
   - src/kokoro_link/api/routes/relationship_state.py
+  - src/kokoro_link/infrastructure/memory/deduplicator.py
+  - src/kokoro_link/data/prompts/post_turn/processor.txt
 symbols:
   - src/kokoro_link/application/services/feature_keys.py::FEATURE_GROUP_MEMBERS
   - src/kokoro_link/application/services/active_llm_provider.py::PreferenceBackedActiveLLMProvider
@@ -70,6 +72,7 @@ symbols:
   - src/kokoro_link/application/services/relationship_evolution_service.py::RelationshipEvolutionService
   - src/kokoro_link/infrastructure/persistence/models.py::CharacterOperatorRelationshipStateRow
   - src/kokoro_link/api/routes/relationship_state.py::get_relationship_state
+  - src/kokoro_link/infrastructure/memory/deduplicator.py::deduplicate
 ---
 
 # 改動地圖
@@ -534,6 +537,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 **起始關係種子寫入邊界與 Dream 管線（查證於 a3f98f8，2026-12-19，by Antigravity）：** `character_operator_relationship_seeds` 目前僅於創角（`CharacterService._save_initial_relationship_seed`）、UI 手動編輯（`initial_relationship.py::update_initial_relationship`）與稱呼改名（`RelationshipNamesService`／`TurnUndo` `address_preference`，僅改稱呼欄）寫入；`PersonaDreamService._run_consolidation_inner` 末尾各階段（Milestone → SelfReflection → DispositionDrift → BehavioralPattern → AddressPreference → `RelationshipCoherenceService`）均不回寫該表，且 `RelationshipCoherenceService` 嚴守不改動 `confirmed_by_user` 種子。`render_initial_relationship_seed_lines` 輸出的 `initial_relationship` 區段位於 `sections/order.py` volatile 區（`memory` 與 `relationship_anchor` 之間），不影響前綴快取。
 
 **分離演進中目前關係現況（查證於 I-44，2026-12-19，by Antigravity）：** 新增獨立資料表 `character_operator_relationship_states`（`CharacterOperatorRelationshipStateRow`，migration `r3l4ev0l10066`）專責存放自動演進或手動維護的目前關係現況，而 `character_operator_relationship_seeds` 永久保留不可變相遇起點與玩家授權邊界（`schedule_involvement_policy`、`proactive_permission`、`proactive_cadence_hint`）。`RelationshipEvolutionService` 掛載為 `PersonaDreamService._run_consolidation_inner` 尾段（`RelationshipCoherenceService` 之後，fail-soft；預設 48h 冷卻＋≥15 則新訊息＋成熟舊角首次 bootstrap，`manual_lock=true` 跳過）；UI／API 透過 `api/routes/relationship_state.py` 提供查詢、手動編輯／鎖定／重設與立即重新推演；6 個消費端改經 `render_relationship_context_lines`／`render_arc_planner_relationship_lines` 在既有 volatile `initial_relationship` 區段分層渲染（「目前關係現況」→「最初相遇起點」→「玩家設定的互動邊界」），`current_state` 為空時輸出與舊函式位元組完全相同。
+
+**`post_turn` 記憶防重記與去重盲點（查證於 0b201b4，2026-12-19，by Antigravity）：** `ChatService._do_post_turn` 寫入 `memory_items` 前僅呼叫 `deduplicator.py::deduplicate` 做字元 bigram Jaccard 相似度比對；當 `post_turn` 把前幾輪或剛才主動訊息重提的舊互動換句話重述時會繞過去重，甚至佔滿 Phase 3 近 24h 高顯著度保底槽位。`data/prompts/post_turn/processor.txt` 因此明確加入「只記本輪新事，禁止重寫前情舊互動」，並將「純假設（`<= 0.35`）」、「真實互動中的可愛打趣（`（開玩笑／打趣）`、`salience 0.40–0.55`、`audience="private"`，不擠佔 `>= 0.70` 24h 保底）」與「玩笑語氣夾帶的生活事實（白話記錄、`salience 0.55–0.65`）」分級處理（`F-33`）。
 
 **不可違反：**
 - `content_mode` 不可由內容掃描回填（見 `invariants.md` §A）。

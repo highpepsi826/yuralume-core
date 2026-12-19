@@ -489,3 +489,26 @@ async def test_arc_mark_realized_preserves_narrative_and_skip_beat() -> None:
     assert "出場=舞台監督" in prompt
     assert "必演=是" in prompt
     assert "文化祭禮堂後台" in prompt
+
+
+@pytest.mark.asyncio
+async def test_prompt_enforces_no_re_extraction_and_playful_banter_tiers() -> None:
+    """F-33: anti-re-extraction of prior/proactive recollections plus bounded
+    salience tiers for playful banter and factual cues inside joking tone."""
+    model = _ScriptedModel('{"memories": []}')
+    processor = LLMPostTurnProcessor(model=model)
+
+    await processor.process(
+        character=_character(),
+        conversation_id="conv-1",
+        user_message="你今晚再留下，我家的床要抗議了",
+        assistant_message="我先去煮蕎麥麵",
+    )
+
+    prompt = model.prompts[0]
+    assert "只記本輪新事，禁止重寫前情舊互動" in prompt
+    assert "嚴禁把舊動作當成新事件再寫一次" in prompt
+    assert "（開玩笑／打趣）" in prompt
+    assert "0.40–0.55" in prompt
+    assert "0.55–0.65" in prompt
+    assert 'audience' in prompt and '"private"' in prompt
