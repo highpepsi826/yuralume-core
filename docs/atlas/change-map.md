@@ -169,7 +169,7 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 **層：** `infrastructure`（組裝在 `application` 被呼叫）
 
 **檔案：**
-- `infrastructure/prompt/sections/order.py` — `SECTION_ORDER` :38–178，**66 個 section**、`PREFIX_BOUNDARY_SECTION = "presence_frame"`（I-37 Phase B 重分層；I-35 Phase 2B 於 volatile 區 `persona_curiosity` 後加入 `"open_loops"`，查證於 2026-12-13，by Antigravity）
+- `infrastructure/prompt/sections/order.py` — `SECTION_ORDER` :38–178，**66 個 section**、`PREFIX_BOUNDARY_SECTION = "presence_frame"`（I-37 Phase B 重分層；I-35 Phase 2B 加入 `"open_loops"`；`I-45`／`F-34` 將 `"retry_directive"` 移至 `"instructions_footer"` 之後並把 `PROSE_NATURALNESS_LINES` 放入快取前綴 `core_principles`，2026-12-19，by Antigravity）
 - `infrastructure/prompt/sections/registry.py` — `assemble_parts()`、`assemble()`、`default_registry()`、`PromptSectionRegistry.ordered()`
 - `infrastructure/prompt/sections/` — `identity.py`、`dialogue.py`、`state.py`、`schedule.py`、`story.py`、`intimacy.py`、`context.py`、`vision.py`、`health_care.py`、`tools.py`、`text.py`
 - `infrastructure/prompt/default.py` — `build_parts()`、`build()`、`assemble_parts`
@@ -257,7 +257,7 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 `conflict_response_style`（`register_blocks.py` 的「關係衝突時的行為」）；
 見 `flows/proactive-message.md` 的 PF-16 段。）
 
-（查證於 7f4a64f，2026-12-19，by Antigravity：`PF-26` 已於 Phase 2 修正——`HeuristicProactiveGate` 維持 10 分鐘冷卻，`ProactiveDispatcher` 補入 `_effective_idle_minutes`、`_recent_stage_activity`（60 分鐘內注入 `【同場互動狀態】`）、送出前 `_pre_delivery_freshness_block_reason` 二次新鮮度檢查與 `has_recent_sent_attempt_in_window`；`PendingFollowUpDispatcher._should_skip_duplicate_morning_promise` 略過同晨重複早安，詳見 [flows/proactive-message.md](flows/proactive-message.md)。）
+（查證於 7f4a64f，2026-12-19，by Antigravity：`PF-26` 已於 Phase 2 修正——`HeuristicProactiveGate` 維持 10 分鐘冷卻，`ProactiveDispatcher` 補入 `_effective_idle_minutes`、`_recent_stage_activity`（60 分鐘內注入 `【同場互動狀態】`）、送出前 `_pre_delivery_freshness_block_reason` 二次新鮮度檢查與 `has_recent_sent_attempt_in_window`；`PendingFollowUpDispatcher._should_skip_duplicate_morning_promise` 略過同晨重複早安，詳見 [flows/proactive-message.md](flows/proactive-message.md)。`I-45`／`F-34` 另補齊共享 `self_repetition_hint`、開場形狀正向輪換、當日 `story_events` 防重發、`site.llm_sampling` 熱更新採樣與重試昇溫。）
 
 **檔案：**
 - `application/services/proactive_dispatcher.py`（90 天內 8 次）

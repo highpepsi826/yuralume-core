@@ -119,6 +119,8 @@ def render_turn_register_block(
 
 def render_diversity_evidence_block(
     evidence: ReplyDiversityEvidence | None,
+    *,
+    include_hint_text: bool = True,
 ) -> list[str]:
     if evidence is None:
         return []
@@ -134,7 +136,7 @@ def render_diversity_evidence_block(
         lines.append(
             f"- 近期回覆平均 embedding 自相似：{evidence.mean_self_similarity:.3f}",
         )
-    if evidence.self_repetition_hint.strip():
+    if include_hint_text and evidence.self_repetition_hint.strip():
         lines.append(
             "- LLM 已點名重複模式："
             + _clip(evidence.self_repetition_hint.strip(), 260),
@@ -142,7 +144,7 @@ def render_diversity_evidence_block(
     for item in evidence.phrase_frequency_lines[:4]:
         if item.strip():
             lines.append("- 頻率窗：" + _clip(item.strip(), 180))
-    for item in evidence.cadence_evidence_lines[:3]:
+    for item in evidence.cadence_evidence_lines[:5]:
         if item.strip():
             lines.append("- 節奏與句構觀測：" + _clip(item.strip(), 180))
     return lines

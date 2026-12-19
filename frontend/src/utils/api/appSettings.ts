@@ -56,6 +56,20 @@ export interface FusionMaterialRuntimeConfig {
   rich_min_chars: number
 }
 
+/**
+ * Hot-reloadable sampling knobs for player-visible chat & proactive prose
+ * (I-45 Phase D). Never affects structured JSON extractors or judges.
+ */
+export interface LlmSamplingRuntimeConfig {
+  enabled: boolean
+  temperature: number
+  presence_penalty: number
+  frequency_penalty: number
+  retry_temperature_bump: number
+  retry_max_temperature: number
+  retry_min_presence_penalty: number
+}
+
 export async function getAppSettingsGroup<T>(group: string): Promise<T> {
   const { data } = await axios.get<{ group: string; values: T }>(
     `/api/v1/admin/app-settings/${group}`,

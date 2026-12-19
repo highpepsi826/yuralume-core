@@ -5439,6 +5439,18 @@ export const messages = {
         richMinCount: '充足門檻：記憶條數',
         richMinChars: '充足門檻：總字數',
       },
+      llmSampling: {
+        title: '對話多樣性採樣與重試昇溫',
+        hint: '僅作用於聊天與主動訊息的文字生成（絕不影響 JSON 抽取與品質裁判），儲存後立即熱更新至所有服務。若供應商不支援 penalty 參數，系統會自動降級剔除。',
+        enabled: '啟用自訂採樣參數',
+        temperature: '基礎溫度 (temperature)',
+        presencePenalty: '存在懲罰 (presence_penalty)',
+        frequencyPenalty: '頻率懲罰 (frequency_penalty)',
+        retryTemperatureBump: '品質重試昇溫幅度',
+        retryMaxTemperature: '重試溫度上限',
+        retryMinPresencePenalty: '重試存在懲罰下限',
+        resetDefaults: '恢復建議預設值',
+      },
     },
     worldFeeds: {
       title: '世界事件 RSS Feeds',

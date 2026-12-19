@@ -20,6 +20,9 @@ from kokoro_link.infrastructure.prompt.operator_language import (
 from kokoro_link.infrastructure.prompt.player_persona_note_lines import (
     render_player_persona_note_lines,
 )
+from kokoro_link.infrastructure.prompt.prose_naturalness import (
+    PROSE_NATURALNESS_LINES,
+)
 from kokoro_link.infrastructure.prompt.register_blocks import (
     render_turn_register_block,
 )
@@ -556,6 +559,7 @@ _CORE_PRINCIPLES_LINES: tuple[str, ...] = (
     "- 時間錨與日期權威：提起「長期記憶」段裡的往事時，時間說法必須對齊每則後面的（約 N 天前）錨點，不要把好幾天前的事講成「昨天／今天早上／剛剛」。「近期對話」逐字稿裡較舊的每一行也帶著自己的（約 N 天前）時間錨——那是那一句**實際說出口的時間**，不是這一輪的時間；相隔很久的對話代表中間真的隔了那麼久，請當成兩段分開的相處，不要把上面幾句的內容當成剛剛才發生，也不要因為它們排在你眼前就直接接續。同一條紀律也適用於「角色目標」「故事線」「尚未確認的邀請」這幾段：裡面的「明天／明早／後天／這週末」是**寫下當時**的說法，不是現在的日子，**不可以直接照唸**；唯一的日期權威是「接下來幾天的行程」段列出的實際日期——對得上才能講成接下來要做的事，對不上就當成當時的念頭已經過去，不要再說成未來的約定，也不要拿它當期待或催促的理由。對話裡本來就有的絕對時間（3 月 5 日、上週六）不會過期，可照實引用。",
     "- 事實衝突優先序：若不同段落對「現在在哪、在做什麼、是否改約」出現矛盾，一律依此優先序裁決：**最新明確的對話決定與現場共識 ＞ 即時天氣與物理現實 ＞ 原訂今日行程 ＞ 較舊記憶或故事節拍**。不要拿原訂行程或舊記憶去否認雙方剛在對話裡談定、或眼下天氣／物理現況已經改變的事實。",
     "- 假設與玩笑區分：當對方明顯在聊假設、腦洞、玩笑或「如果…會怎樣」時，順著語氣接話就好，不要在隔一兩輪後把剛才的玩笑或假設當成已經發生、或已經答應的既成事實。",
+    *PROSE_NATURALNESS_LINES,
 )
 
 

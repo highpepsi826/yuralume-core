@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date as date_type, datetime, timedelta, timezone, tzinfo
 from typing import TYPE_CHECKING
@@ -222,12 +222,23 @@ from kokoro_link.domain.value_objects.content_flow import (
     CONTENT_TOLERANCE_FRONTIER,
     sanitize_messages_for_tolerance,
 )
-from kokoro_link.domain.services.address_resolver import resolve_character_address
+from kokoro_link.application.services.self_repetition_store import (
+    read_shared_self_repetition_hint,
+)
+from kokoro_link.infrastructure.diversity.reply_evidence import (
+    _cadence_evidence_lines,
+    build_proactive_opener_rotation_hints,
+    build_reply_diversity_evidence,
+)
+from kokoro_link.domain.services.address_resolver import (
+    resolve_character_address,
+    resolve_player_address,
+)
 from kokoro_link.domain.value_objects.proactive_outcome import ProactiveOutcome
 from kokoro_link.domain.value_objects.proactive_trigger import ProactiveTrigger
 from kokoro_link.domain.value_objects.resolved_address import AddressProvenance
 from kokoro_link.domain.value_objects.tool_call import ToolCall
-from kokoro_link.domain.value_objects.timezone import timezone_for_id
+from kokoro_link.domain.value_objects.timezone import timezone_for_id, to_timezone
 from kokoro_link.infrastructure.localization import localized_fallback_text
 from kokoro_link.infrastructure.prompt.initial_relationship import (
     render_initial_relationship_seed_lines,
@@ -562,6 +573,8 @@ class ProactiveDispatcher:
         ) = None,
         story_scene_sessions: "StorySceneSessionRepositoryPort | None" = None,
         quiet_hours_service: "QuietHoursService | None" = None,
+        runtime_settings_repository=None,  # noqa: ANN001 - optional cross-process KV
+        embedder=None,  # noqa: ANN001 - optional EmbedderPort for proactive self-similarity
     ) -> None:
         self._characters = character_repository
         self._conversations = conversation_repository
@@ -608,6 +621,8 @@ class ProactiveDispatcher:
         self._weather_context_port = weather_context_port
         self._schedule_service = schedule_service
         self._operator_persona_service = operator_persona_service
+        self._runtime_settings_repository = runtime_settings_repository
+        self._embedder = embedder
         self._player_persona_note_repository = player_persona_note_repository
         self._prompt_customization_service = prompt_customization_service
         self._relationship_seed_repository = relationship_seed_repository
@@ -1171,6 +1186,36 @@ class ProactiveDispatcher:
             if resolved_character.provenance in _SEED_OR_OBSERVED_PROVENANCE
             else None
         )
+        resolved_player = resolve_player_address(
+            seed=relationship_seed,
+            persona=None,
+            profile=operator,
+        )
+        player_address_term = (
+            resolved_player.primary
+            if resolved_player is not None and not resolved_player.is_fallback
+            else (getattr(operator, "display_name", "") or "")
+        )
+        self_repetition_hint = (
+            await read_shared_self_repetition_hint(
+                self._runtime_settings_repository, character.id,
+            )
+            or ""
+        )
+        opener_rotation_hints = build_proactive_opener_rotation_hints(
+            tuple(
+                attempt.message or ""
+                for attempt in recent_sent_attempts[:3]
+                if attempt.message
+            ),
+            player_address=player_address_term,
+        )
+        used_story_event_ids_today = _collect_used_story_event_ids_today(
+            recent_sent_attempts=recent_sent_attempts,
+            story_events=story_events,
+            now=when,
+            local_tz=operator_tz,
+        )
         operator_primary_language = _language_for_operator(operator)
         operator_location_context = prompt_location_fact(operator)
         unanswered_streak = _count_unanswered_streak(
@@ -1258,6 +1303,9 @@ class ProactiveDispatcher:
             conflict_response_style=getattr(
                 character, "conflict_response_style", "auto",
             ),
+            self_repetition_hint=self_repetition_hint,
+            opener_rotation_hints=opener_rotation_hints,
+            used_story_event_ids_today=used_story_event_ids_today,
         )
         if self._intention_judge is not None:
             try:
@@ -1659,6 +1707,15 @@ class ProactiveDispatcher:
             message=decision.message,
             metadata={
                 "persona_curiosity": persona_curiosity_metadata,
+                "used_story_event_ids": list(
+                    _match_referenced_story_event_ids(
+                        decision.message or "",
+                        tuple(
+                            e for e in context.story_events
+                            if getattr(e, "id", None) not in set(context.used_story_event_ids_today)
+                        ),
+                    ),
+                ),
                 **quality_metadata,
                 **honesty_metadata,
             },
@@ -1718,7 +1775,9 @@ class ProactiveDispatcher:
         profile = await self._profile_proactive_register(
             context, character, recent_turns=recent_dialogue.recent_turns,
         )
-        diversity = _proactive_diversity_evidence(context)
+        diversity = await _proactive_diversity_evidence_async(
+            context, embedder=self._embedder,
+        )
 
         def context_for(draft: ProactiveDecision) -> NoveltyGateContext:
             return self._proactive_gate_context(
@@ -1737,6 +1796,7 @@ class ProactiveDispatcher:
                     f"{context.recent_dialogue_summary}\n"
                     f"上一輪主動訊息品質問題：{feedback}"
                 ).strip(),
+                is_quality_retry=True,
             )
             try:
                 retry_decision = await self._decider.decide(retry_context)
@@ -1872,7 +1932,7 @@ class ProactiveDispatcher:
                 for attempt in context.recent_sent_attempts[:4]
                 if attempt.message
             ),
-            self_repetition_hint="",
+            self_repetition_hint=context.self_repetition_hint or "",
             latest_user_message=context.recent_dialogue_summary,
             content_tolerance=CONTENT_TOLERANCE_FRONTIER,
             register_profile=register_profile,
@@ -4666,6 +4726,64 @@ def _proactive_event_evidence(attempt: ProactiveAttempt) -> str:
     return " | ".join(parts)[:240]
 
 
+def _collect_used_story_event_ids_today(
+    *,
+    recent_sent_attempts: Sequence[ProactiveAttempt],
+    story_events: Sequence[StoryEvent],
+    now: datetime,
+    local_tz: tzinfo,
+) -> tuple[str, ...]:
+    """Identify today's story events already pushed in an earlier sent attempt (I-45 B3)."""
+    if not recent_sent_attempts or not story_events:
+        return ()
+    today_date = to_timezone(now, local_tz).date()
+    used: set[str] = set()
+    for attempt in recent_sent_attempts:
+        att_at = getattr(attempt, "decided_at", None)
+        if att_at is None or to_timezone(att_at, local_tz).date() != today_date:
+            continue
+        meta = getattr(attempt, "metadata", None)
+        if isinstance(meta, Mapping):
+            raw_ids = meta.get("used_story_event_ids")
+            if isinstance(raw_ids, (list, tuple)):
+                for item in raw_ids:
+                    if isinstance(item, str) and item:
+                        used.add(item)
+        # Fallback for attempts logged before metadata stamping: match bigrams.
+        msg = (getattr(attempt, "message", "") or "").strip()
+        if msg:
+            used.update(_match_referenced_story_event_ids(msg, story_events))
+    return tuple(sorted(used))
+
+
+def _match_referenced_story_event_ids(
+    message: str,
+    story_events: Sequence[StoryEvent],
+) -> tuple[str, ...]:
+    """Heuristic match connecting a sent push to today's story events (overlap ≥ 0.25)."""
+    import re as _re
+
+    msg_clean = "".join(_re.findall(r"[\u4e00-\u9fff\w]+", message or ""))
+    if len(msg_clean) < 4:
+        return ()
+    msg_bi = {msg_clean[i:i + 2] for i in range(len(msg_clean) - 1)}
+    matched: list[str] = []
+    for event in story_events:
+        event_id = getattr(event, "id", None)
+        if not event_id:
+            continue
+        ev_clean = "".join(_re.findall(r"[\u4e00-\u9fff\w]+", event.narrative or ""))
+        if len(ev_clean) < 4:
+            continue
+        ev_bi = {ev_clean[i:i + 2] for i in range(len(ev_clean) - 1)}
+        if not ev_bi:
+            continue
+        overlap = len(msg_bi & ev_bi) / min(len(msg_bi), len(ev_bi))
+        if overlap >= 0.28:
+            matched.append(event_id)
+    return tuple(matched)
+
+
 def _proactive_diversity_evidence(
     context: ProactiveContext,
 ) -> ReplyDiversityEvidence:
@@ -4674,15 +4792,60 @@ def _proactive_diversity_evidence(
         for attempt in context.recent_sent_attempts[:8]
         if attempt.message
     )
+    cadence_lines = _cadence_evidence_lines(lines)
+    hint = (context.self_repetition_hint or "").strip()
     return ReplyDiversityEvidence(
         assistant_line_count=len(lines),
-        self_repetition_hint="",
+        self_repetition_hint=hint,
         phrase_frequency_lines=(
             (
                 "recent_sent_attempts 已提供近期主動訊息；請判斷是否重複同一目的或措辭。"
             )
             if lines else ()
         ),
+        cadence_evidence_lines=cadence_lines,
+    )
+
+
+async def _proactive_diversity_evidence_async(
+    context: ProactiveContext,
+    *,
+    embedder=None,
+) -> ReplyDiversityEvidence:
+    """Async variant that also computes embedding self-similarity when available (I-45 B1)."""
+    base = _proactive_diversity_evidence(context)
+    lines = [
+        attempt.message.strip()
+        for attempt in context.recent_sent_attempts[:8]
+        if attempt.message and attempt.message.strip()
+    ]
+    if (
+        embedder is None
+        or not getattr(embedder, "is_operational", False)
+        or len(lines) < 2
+    ):
+        return base
+    from kokoro_link.domain.entities.conversation import Message, MessageRole
+
+    pseudo_msgs = [
+        Message(role=MessageRole.ASSISTANT, content=text) for text in reversed(lines)
+    ]
+    try:
+        full = await build_reply_diversity_evidence(
+            recent_messages=pseudo_msgs,
+            self_repetition_hint=context.self_repetition_hint,
+            embedder=embedder,
+        )
+    except Exception:
+        return base
+    return ReplyDiversityEvidence(
+        assistant_line_count=base.assistant_line_count,
+        max_self_similarity=full.max_self_similarity,
+        mean_self_similarity=full.mean_self_similarity,
+        self_repetition_hint=base.self_repetition_hint,
+        phrase_frequency_lines=base.phrase_frequency_lines,
+        cadence_evidence_lines=base.cadence_evidence_lines,
+        metadata=full.metadata,
     )
 
 

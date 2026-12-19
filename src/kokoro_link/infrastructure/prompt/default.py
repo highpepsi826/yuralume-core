@@ -34,6 +34,9 @@ from kokoro_link.contracts.persona_curiosity import PersonaCuriosityPlan
 from kokoro_link.contracts.prompt_material_digest import PromptMaterialDigest
 from kokoro_link.contracts.register_profile import RegisterProfile
 from kokoro_link.contracts.reply_quality import ReplyDiversityEvidence
+from kokoro_link.infrastructure.diversity.reply_evidence import (
+    detect_overused_phrase_habits,
+)
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.entities.character_goal import CharacterGoal
 from kokoro_link.domain.entities.conversation import Conversation, Message
@@ -205,6 +208,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         turn_register_profile: RegisterProfile | None = None,
         reply_diversity_evidence: ReplyDiversityEvidence | None = None,
         retry_directive: str | None = None,
+        retry_axes: "tuple[str, ...]" = (),
         resolved_player_address: "ResolvedAddress | None" = None,
         resolved_character_address: "ResolvedAddress | None" = None,
         address_change_lines: "list[str] | None" = None,
@@ -268,6 +272,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
             turn_register_profile=turn_register_profile,
             reply_diversity_evidence=reply_diversity_evidence,
             retry_directive=retry_directive,
+            retry_axes=retry_axes,
             resolved_player_address=resolved_player_address,
             resolved_character_address=resolved_character_address,
             address_change_lines=address_change_lines,
@@ -333,6 +338,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         turn_register_profile: RegisterProfile | None = None,
         reply_diversity_evidence: ReplyDiversityEvidence | None = None,
         retry_directive: str | None = None,
+        retry_axes: "tuple[str, ...]" = (),
         resolved_player_address: "ResolvedAddress | None" = None,
         resolved_character_address: "ResolvedAddress | None" = None,
         address_change_lines: "list[str] | None" = None,
@@ -395,6 +401,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
                 turn_register_profile=turn_register_profile,
                 reply_diversity_evidence=reply_diversity_evidence,
                 retry_directive=retry_directive,
+                retry_axes=retry_axes,
                 resolved_player_address=resolved_player_address,
                 resolved_character_address=resolved_character_address,
                 address_change_lines=address_change_lines,
@@ -472,6 +479,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         turn_register_profile: RegisterProfile | None,
         reply_diversity_evidence: ReplyDiversityEvidence | None,
         retry_directive: str | None,
+        retry_axes: "tuple[str, ...]" = (),
         resolved_player_address: "ResolvedAddress | None",
         resolved_character_address: "ResolvedAddress | None",
         address_change_lines: "list[str] | None",
@@ -563,6 +571,15 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
                 persona_curiosity_plan=persona_curiosity_plan,
                 material_digest=material_digest,
                 retry_directive=retry_directive,
+                retry_axes=tuple(retry_axes or ()),
+                cooled_phrase_habits=detect_overused_phrase_habits(
+                    tuple(phrase_habit_lines or ()),
+                    sanitize_messages_for_tolerance(
+                        recent_messages,
+                        content_tolerance=content_tolerance,
+                    ),
+                    self_repetition_hint,
+                ),
                 presence_frame=presence_frame or PresenceFrame.web_stage(),
                 stage_nudge=stage_nudge,
                 due_open_loops=tuple(due_open_loops or ()),

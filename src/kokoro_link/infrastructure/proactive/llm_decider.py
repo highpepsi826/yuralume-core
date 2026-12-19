@@ -68,6 +68,14 @@ from kokoro_link.infrastructure.prompt.proactive_beat_invitation import (
 from kokoro_link.infrastructure.prompt.proactive_streak import (
     render_unanswered_streak_lines,
 )
+from kokoro_link.contracts.llm import (
+    ChatModelPort,
+    SamplingOverrides,
+    bind_sampling_overrides,
+)
+from kokoro_link.infrastructure.prompt.prose_naturalness import (
+    PROSE_NATURALNESS_LINES,
+)
 from kokoro_link.infrastructure.prompt.register_blocks import (
     render_conflict_response_line,
 )
@@ -149,6 +157,7 @@ class LLMProactiveDecider(ProactiveDeciderPort):
         model: ChatModelPort | None = None,
         provider: ActiveLLMProviderPort | None = None,
         max_message_chars: int = _MAX_MESSAGE_CHARS,
+        sampling_settings_provider=None,
     ) -> None:
         self._resolver = ModelResolver(
             provider=provider,
@@ -156,6 +165,7 @@ class LLMProactiveDecider(ProactiveDeciderPort):
             feature_key=FEATURE_PROACTIVE_MESSAGE,
         )
         self._max_message_chars = max_message_chars
+        self._sampling_settings_provider = sampling_settings_provider
 
     async def decide(self, context: ProactiveContext) -> ProactiveDecision:
         if await self._resolver.is_fake(character=context.character):
@@ -174,11 +184,49 @@ class LLMProactiveDecider(ProactiveDeciderPort):
         # re-enters ``decide`` with a mutated context).
         return replace(decision, prompt_assembled=prompt)
 
+    def _resolve_sampling_overrides(
+        self, *, is_retry: bool,
+    ) -> SamplingOverrides | None:
+        provider = self._sampling_settings_provider
+        if provider is None:
+            return None
+        try:
+            cfg = provider()
+        except Exception:
+            return None
+        if cfg is None or not getattr(cfg, "enabled", False):
+            return None
+        base = SamplingOverrides(
+            temperature=getattr(cfg, "temperature", None),
+            presence_penalty=getattr(cfg, "presence_penalty", None),
+            frequency_penalty=getattr(cfg, "frequency_penalty", None),
+        )
+        if not is_retry:
+            return base
+        return base.with_retry_bump(
+            temperature_bump=getattr(cfg, "retry_temperature_bump", 0.10),
+            max_temperature=getattr(cfg, "retry_max_temperature", 1.15),
+            min_presence_penalty=getattr(cfg, "retry_min_presence_penalty", 0.45),
+        )
+
     async def _decide_with_prompt(
         self, context: ProactiveContext, prompt: str,
     ) -> ProactiveDecision:
         try:
-            raw = await self._resolver.generate(prompt, character=context.character)
+            overrides = self._resolve_sampling_overrides(
+                is_retry=bool(getattr(context, "is_quality_retry", False)),
+            )
+            if overrides is not None and not overrides.is_empty:
+                resolved_model, resolved_model_id = await self._resolver.resolve(
+                    character=context.character,
+                )
+                tuned = bind_sampling_overrides(resolved_model, overrides)
+                gen_kwargs: dict[str, object] = {}
+                if resolved_model_id is not None:
+                    gen_kwargs["model"] = resolved_model_id
+                raw = await tuned.generate(prompt, **gen_kwargs)
+            else:
+                raw = await self._resolver.generate(prompt, character=context.character)
         except Exception as exc:
             _LOGGER.exception("proactive LLM call failed")
             return ProactiveDecision(
@@ -550,22 +598,28 @@ def _build_prompt(context: ProactiveContext) -> str:
         sections.append("\n".join(seed_lines))
 
     if context.story_events:
-        story_lines = [
-            "今天你身上發生的小事（第一人稱，是你真的經歷的情緒片段，可當開口話題）：",
+        used_ids = frozenset(context.used_story_event_ids_today or ())
+        available_events = [
+            event for event in context.story_events
+            if not used_ids or getattr(event, "id", None) not in used_ids
         ]
-        for event in context.story_events:
-            tone = (event.emotional_tone or "").strip()
-            text = event.narrative.strip()
-            if tone:
-                story_lines.append(f"- ({tone}) {text}")
-            else:
-                story_lines.append(f"- {text}")
-        story_lines.append(
-            "注意：以上只是情緒／話題素材，**不是你此刻身處的地點或正在做的活動**。"
-            "若與上面「行程」段落衝突（例：故事說在學校、行程顯示在使用者家），"
-            "一律以行程為準；故事內容只能當作「剛才」「今天稍早」的回憶帶過。"
-        )
-        sections.append("\n".join(story_lines))
+        if available_events:
+            story_lines = [
+                "今天你身上發生的小事（第一人稱，是你真的經歷的情緒片段，可當開口話題）：",
+            ]
+            for event in available_events:
+                tone = (event.emotional_tone or "").strip()
+                text = event.narrative.strip()
+                if tone:
+                    story_lines.append(f"- ({tone}) {text}")
+                else:
+                    story_lines.append(f"- {text}")
+            story_lines.append(
+                "注意：以上只是情緒／話題素材，**不是你此刻身處的地點或正在做的活動**。"
+                "若與上面「行程」段落衝突（例：故事說在學校、行程顯示在使用者家），"
+                "一律以行程為準；故事內容只能當作「剛才」「今天稍早」的回憶帶過。",
+            )
+            sections.append("\n".join(story_lines))
 
     if context.available_tools:
         tool_lines: list[str] = ["可用工具（一般情況選用；若你承諾或聲稱要傳照片，必須使用圖片工具）："]
@@ -587,6 +641,21 @@ def _build_prompt(context: ProactiveContext) -> str:
             "必須把 generate_image 放進 tool_calls。"
         )
         sections.append("\n".join(tool_lines))
+
+    if (context.self_repetition_hint or "").strip():
+        sections.append(
+            "你近期跨通道發言中已被偵測到的重複傾向（本則主動訊息請主動避開）：\n"
+            + context.self_repetition_hint.strip(),
+        )
+
+    if context.opener_rotation_hints:
+        rot_lines = ["本次主動訊息的開場與節奏輪換建議："]
+        for item in context.opener_rotation_hints[:2]:
+            if item.strip():
+                rot_lines.append(f"- {item.strip()}")
+        sections.append("\n".join(rot_lines))
+
+    sections.append("\n".join(PROSE_NATURALNESS_LINES))
 
     sections.append(get_default_loader().render(
         "proactive/decider_instructions",

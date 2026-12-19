@@ -228,6 +228,14 @@ class ProactiveContext:
     drift between chat and proactive surfaces. Defaults to ``zh-TW`` so
     legacy callers that haven't been ported keep their behaviour."""
     local_tz: tzinfo = timezone.utc
+    self_repetition_hint: str = ""
+    """I-45 B1: cross-channel self-repetition hint shared from chat."""
+    opener_rotation_hints: tuple[str, ...] = ()
+    """I-45 B2: deterministic positive-framing shape suggestions."""
+    used_story_event_ids_today: tuple[str, ...] = ()
+    """I-45 B3: story event IDs already referenced by a sent push today."""
+    is_quality_retry: bool = False
+    """I-45 D2: True only during a quality-gate regeneration call."""
     """User timezone for civil-date and visible clock rendering. Instants
     remain UTC; this only affects prompt-facing local times."""
     boundary_signal_hours: float | None = None

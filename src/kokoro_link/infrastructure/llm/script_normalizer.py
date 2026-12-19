@@ -109,6 +109,13 @@ class ScriptNormalizingChatModel:
             )
         return normalized
 
+    def with_sampling_overrides(self, overrides: Any) -> "ScriptNormalizingChatModel":
+        """Preserve script normalization when cloning with sampling overrides."""
+        binder = getattr(self._inner, "with_sampling_overrides", None)
+        if callable(binder):
+            return ScriptNormalizingChatModel(binder(overrides))
+        return self
+
     # ---- everything else stays the inner adapter's ---------------------
 
     def __getattr__(self, name: str) -> Any:

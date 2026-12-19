@@ -18,6 +18,7 @@ module owns only the count clamp and the string-length filter.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Final
 
 from kokoro_link.application.services.model_resolver import ModelResolver
@@ -30,6 +31,69 @@ _LOGGER = logging.getLogger(__name__)
 _MAX_HABITS: Final = 5
 _MAX_HABIT_CHARS: Final = 80
 _MIN_LINES_FOR_EXTRACTION: Final = 6
+
+# Normalize quotation marks so 「啦」 and 『啦』 collapse to the same key.
+_QUOTE_TRANS: Final = str.maketrans({
+    "「": '"',
+    "」": '"',
+    "『": '"',
+    "』": '"',
+    "“": '"',
+    "”": '"',
+    "‘": "'",
+    "’": "'",
+})
+_ADDRESS_HABIT_RE: Final = re.compile(
+    r"(?:常以|常用|總是|經常|習慣以|習慣用|常叫|喜歡叫).{0,16}(?:稱呼對方|叫對方|喊對方|稱呼使用者|叫使用者)"
+    r"|(?:稱呼對方為|稱呼使用者為)",
+)
+_BARE_PARTICLE_CHARS: Final = frozenset("啦呢吧喔哦啊呀嘛欸咧咯唷喲嘿哈哼嗯")
+_QUOTED_TOKEN_RE: Final = re.compile(r'["\']([^"\'\s]{1,12})["\']')
+_PARTICLE_HABIT_HINT_RE: Final = re.compile(r"(?:句尾|結尾|尾音|語助詞|語氣詞)")
+
+
+def canonicalize_phrase_habit(text: str) -> str:
+    """Canonical key for deduplicating observed phrase habits across quote styles."""
+    collapsed = " ".join((text or "").translate(_QUOTE_TRANS).strip().split())
+    return collapsed.rstrip("。；;、，,.")
+
+
+def extract_phrase_habit_tokens(text: str) -> tuple[str, ...]:
+    """Extract quoted cue tokens from a habit description for cooldown checks."""
+    normalized = (text or "").translate(_QUOTE_TRANS)
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for match in _QUOTED_TOKEN_RE.findall(normalized):
+        token = match.strip().strip("~～….")
+        if token and token not in seen:
+            seen.add(token)
+            tokens.append(token)
+    return tuple(tokens)
+
+
+def is_filtered_phrase_habit(text: str) -> bool:
+    """Reject habits that belong elsewhere or reinforce generic filler particles.
+
+    - Pure player-address habits belong to ``address_preference`` (repeating them
+      in ``phrase_habit`` causes the prompt to demand the nickname every turn).
+    - Bare single-character generic sentence-final particles (e.g. 「啦」/「呢」)
+      over-reinforce robotic repetition instead of preserving a distinct voice.
+    """
+    cleaned = canonicalize_phrase_habit(text)
+    if not cleaned:
+        return True
+    if _ADDRESS_HABIT_RE.search(cleaned):
+        return True
+    tokens = extract_phrase_habit_tokens(cleaned)
+    if (
+        tokens
+        and len(tokens) == 1
+        and len(tokens[0]) == 1
+        and tokens[0] in _BARE_PARTICLE_CHARS
+        and _PARTICLE_HABIT_HINT_RE.search(cleaned)
+    ):
+        return True
+    return False
 
 
 class LLMPhraseHabitExtractor(PhraseHabitExtractorPort):
@@ -81,9 +145,12 @@ class LLMPhraseHabitExtractor(PhraseHabitExtractorPort):
             text = entry.strip()
             if not text or len(text) > _MAX_HABIT_CHARS:
                 continue
-            if text in seen:
+            if is_filtered_phrase_habit(text):
                 continue
-            seen.add(text)
+            canonical = canonicalize_phrase_habit(text)
+            if canonical in seen:
+                continue
+            seen.add(canonical)
             out.append(text)
             if len(out) >= _MAX_HABITS:
                 break
@@ -94,20 +161,21 @@ def _build_prompt(*, character_name: str, recent_lines: list[str]) -> str:
     sample = "\n".join(f"- {line.strip()}" for line in recent_lines[-40:])
     return (
         f"以下是角色「{character_name}」最近的回覆片段。\n"
-        "請以觀察者視角，指出該角色在語言上反覆出現的個人習慣，例如：\n"
-        "- 結尾或語助詞（「啦」「欸」「咧」「吧」）\n"
-        "- 慣用招呼或開場（「嗨～」「好啦…」）\n"
-        "- 反覆出現的小動作描寫（「*偏頭*」「*搔頭*」）\n"
-        "- 標誌性的短句或口頭禪。\n"
+        "請以觀察者視角，指出該角色在語言上反覆出現、且具有辨識度的個人習慣，例如：\n"
+        "- 標誌性的短句或複合口頭禪\n"
+        "- 慣用招呼或開場短語\n"
+        "- 反覆出現且具角色特色的動作小癖好。\n"
         "規則：\n"
         "- 只列「至少在兩個不同時點都出現過」的習慣。\n"
         "- 最多 5 條；每條短句（30 字以內）。\n"
         "- 不要列「在某個情境下講過一次」的個案。\n"
-        "- 只保留內容性、可辨識的口頭禪、稱呼、梗、語助詞或慣用句式；不要把情緒溫度、安撫姿態、療癒文風或抽象文體質感列成可回灌習慣。\n"
-        "- 若某個模式只是『常常很溫柔 / 常常安撫 / 常常抒情』，但不是角色特有短句或稱呼，請不要輸出。\n"
+        "- **不要列**純稱呼對方的方式（例如「常以『XX』稱呼對方」——稱呼已由獨立欄位管理，重複回灌會導致每輪硬喊名字）。\n"
+        "- **不要列**單一泛用句尾助詞（例如裸的「啦」「呢」「吧」「喔」「啊」「呀」「嘛」），除非是該角色獨有且穩定的複合口頭禪。\n"
+        "- 只保留內容性、可辨識的複合口頭禪、梗或慣用句式；不要把情緒溫度、安撫姿態、療癒文風或抽象文體質感列成可回灌習慣。\n"
+        "- 若某個模式只是『常常很溫柔 / 常常安撫 / 常常抒情』，但不是角色特有短句，請不要輸出。\n"
         "- 若沒有任何足夠穩固的習慣，輸出空陣列。\n"
         "輸出格式：只回傳一個 JSON 陣列，不要 markdown 或註解。\n"
-        "範例輸出：[\"結尾常加『欸』\", \"開場常用『嗯～』\"]\n\n"
+        "範例輸出：[\"猶豫時會先說『等我想一下』\", \"得意時偶爾補一句『就這樣』\"]\n\n"
         "角色近期回覆樣本：\n"
         f"{sample}"
     )

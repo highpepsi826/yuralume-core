@@ -154,8 +154,8 @@ SECTION_ORDER: Final[tuple[str, ...]] = (
     #    for cache reasons.
     "stage_nudge",
     "latest_user_message",
-    "retry_directive",
     "instructions_footer",
+    "retry_directive",
 )
 
 SECTION_ORDER_STEP: Final[int] = 10

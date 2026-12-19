@@ -458,6 +458,23 @@ class WorldEventFeed:
 
 
 @dataclass(frozen=True, slots=True)
+class LlmSamplingSettings:
+    """Hot-reloadable sampling posture for chat and proactive prose (I-45 Phase D).
+
+    Strictly scoped to player-visible chat and proactive generation — never
+    applied to structured JSON extractors, observers, or judges.
+    """
+
+    enabled: bool = True
+    temperature: float = 0.90
+    presence_penalty: float = 0.35
+    frequency_penalty: float = 0.20
+    retry_temperature_bump: float = 0.10
+    retry_max_temperature: float = 1.15
+    retry_min_presence_penalty: float = 0.45
+
+
+@dataclass(frozen=True, slots=True)
 class WorldEventSettings:
     """World-event pool configuration.
 
@@ -1256,6 +1273,7 @@ class AppSettings:
         default_factory=AutoConsolidationSettings,
     )
     world_events: WorldEventSettings = field(default_factory=WorldEventSettings)
+    llm_sampling: LlmSamplingSettings = field(default_factory=LlmSamplingSettings)
     anthropic: AnthropicProviderConfig = field(default_factory=AnthropicProviderConfig)
     user_timezone: UserTimezoneSettings = field(default_factory=UserTimezoneSettings)
     default_primary_language: str = DEFAULT_PRIMARY_LANGUAGE

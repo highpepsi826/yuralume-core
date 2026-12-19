@@ -257,6 +257,9 @@ async def load_turn_aux_context(
     embedder: EmbedderPort | None,
     script_mix_decorator: ScriptMixDecorator,
     register_recent_messages: Sequence[Message] = (),
+    operator_address: str = "",
+    is_stage: bool = False,
+    is_texting: bool = False,
 ) -> TurnAuxContext:
     """Load one turn's auxiliary prompt context in two parallel waves.
 
@@ -320,6 +323,9 @@ async def load_turn_aux_context(
             recent_messages=diversity_messages,
             self_repetition_hint=self_repetition_hint,
             embedder=embedder,
+            operator_address=operator_address,
+            is_stage=is_stage,
+            is_texting=is_texting,
         ),
     )
 

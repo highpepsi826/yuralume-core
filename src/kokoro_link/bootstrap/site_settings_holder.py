@@ -44,6 +44,7 @@ from kokoro_link.bootstrap.settings import (
     AppSettings,
     CalendarSettings,
     GeoIpSettings,
+    LlmSamplingSettings,
     WeatherSettings,
     WorldEventSettings,
 )
@@ -53,6 +54,7 @@ SITE_SETTINGS_HOT_GROUPS: tuple[str, ...] = (
     "calendar",
     "geoip",
     "world_events",
+    "llm_sampling",
 )
 """``app_runtime_settings`` groups this holder tracks and reloads."""
 
@@ -75,18 +77,20 @@ class SiteSettingsSnapshot:
     calendar: CalendarSettings
     geoip: GeoIpSettings
     world_events: WorldEventSettings
+    llm_sampling: LlmSamplingSettings = LlmSamplingSettings()
     source: OverlaySource = "db"
 
     @classmethod
     def from_app_settings(
         cls, settings: AppSettings, *, source: OverlaySource = "db",
     ) -> "SiteSettingsSnapshot":
-        """Project the four hot groups out of a (possibly overlaid) AppSettings."""
+        """Project the hot groups out of a (possibly overlaid) AppSettings."""
         return cls(
             weather=settings.weather,
             calendar=settings.calendar,
             geoip=settings.geoip,
             world_events=settings.world_events,
+            llm_sampling=settings.llm_sampling,
             source=source,
         )
 
@@ -121,6 +125,9 @@ class SiteSettingsHolder:
 
     def world_events(self) -> WorldEventSettings:
         return self._snapshot.world_events
+
+    def llm_sampling(self) -> LlmSamplingSettings:
+        return self._snapshot.llm_sampling
 
     def calendar_region(self) -> str:
         """The site calendar region code — the deployment's own region.

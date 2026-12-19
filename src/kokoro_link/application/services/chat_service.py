@@ -264,8 +264,18 @@ from kokoro_link.contracts.llm import (
     ChatModelPort,
     ChatModelRegistryPort,
     ImageInputRejectedError,
+    SamplingOverrides,
     accepts_system_prompt,
+    bind_sampling_overrides,
     combine_system_and_user_prompt,
+)
+from kokoro_link.application.services.self_repetition_store import (
+    read_shared_self_repetition_hint,
+    write_shared_self_repetition_hint,
+)
+from kokoro_link.infrastructure.behavior.llm_phrase_habit_extractor import (
+    canonicalize_phrase_habit,
+    is_filtered_phrase_habit,
 )
 from kokoro_link.contracts.nsfw_safe_summary import NsfwSafeSummaryPort
 from kokoro_link.contracts.clock import ClockPort, ensure_utc
@@ -1247,6 +1257,8 @@ class ChatService:
         reply_quality_gate_risk_threshold: float = 0.0,
         reply_quality_similarity_threshold: float = 0.88,
         turn_recorder: TurnRecorderPort | None = None,
+        runtime_settings_repository=None,  # noqa: ANN001 - optional cross-process KV
+        sampling_settings_provider=None,  # noqa: ANN001 - optional callable -> LlmSamplingSettings
         usage_recorder: UsageEventRecorderPort | None = None,
         emotion_event_repository: EmotionEventRepositoryPort | None = None,
         emotion_aggregator: EmotionAggregatorPort | None = None,
@@ -1360,6 +1372,8 @@ class ChatService:
         self._proactive_attempt_repository = proactive_attempt_repository
         self._feed_post_repository = feed_post_repository
         self._journal_repository = journal_repository
+        self._runtime_settings_repository = runtime_settings_repository
+        self._sampling_settings_provider = sampling_settings_provider
         self._journal_keep = max(1, journal_keep_per_conversation)
         self._extract_in_background = extract_in_background
         self._public_base_url = (public_base_url or "").rstrip("/")
@@ -2405,7 +2419,7 @@ class ChatService:
         recent_feed_posts = await self._load_recent_feed_posts(
             payload.character_id,
         )
-        self_repetition_hint = self._read_self_repetition_hint(
+        self_repetition_hint = await self._load_self_repetition_hint(
             character.id,
         )
 
@@ -3055,7 +3069,7 @@ class ChatService:
         recent_feed_posts = await self._load_recent_feed_posts(
             payload.character_id,
         )
-        self_repetition_hint = self._read_self_repetition_hint(
+        self_repetition_hint = await self._load_self_repetition_hint(
             character.id,
         )
 
@@ -3349,6 +3363,15 @@ class ChatService:
             self_repetition_hint=self_repetition_hint,
             embedder=self._embedder,
             script_mix_decorator=_with_script_mix_evidence,
+            operator_address=getattr(operator, "display_name", "") or "",
+            is_stage=(
+                presence_frame is not None
+                and presence_frame.surface is ChatSurface.WEB_STAGE
+            ),
+            is_texting=(
+                presence_frame is not None
+                and presence_frame.surface is not ChatSurface.WEB_STAGE
+            ),
         )
         image_recognition_context = turn_aux.image_recognition_context
         operator_persona = turn_aux.operator_persona
@@ -3393,6 +3416,7 @@ class ChatService:
         )
         async def build_stream_prompt(
             retry_directive: str | None = None,
+            retry_axes: tuple[str, ...] = (),
         ) -> tuple[str, str | None, str, tuple[str, ...]]:
             prompt_parts = _build_chat_prompt_parts(
                 self._prompt_context_builder,
@@ -3457,6 +3481,7 @@ class ChatService:
                 turn_register_profile=register_profile,
                 reply_diversity_evidence=diversity_evidence,
                 retry_directive=retry_directive,
+                retry_axes=retry_axes,
                 stage_nudge=nudge.enabled,
             )
             prompt_pack_hash = _last_prompt_pack_hash(self._prompt_context_builder)
@@ -3474,13 +3499,18 @@ class ChatService:
 
         async def generate_buffered_stream_once(
             retry_directive: str | None = None,
+            retry_axes: tuple[str, ...] = (),
         ) -> tuple[str, ChatGenerationTrace]:
             prompt_context, system_prompt, prompt_pack_hash, image_urls = (
-                await build_stream_prompt(retry_directive)
+                await build_stream_prompt(retry_directive, retry_axes=retry_axes)
+            )
+            tuned_model = bind_sampling_overrides(
+                model,
+                self._resolve_sampling_overrides(is_retry=bool(retry_directive)),
             )
             try:
                 buffered_text, trace = await _generate_capturing(
-                    model,
+                    tuned_model,
                     prompt_context,
                     image_urls=image_urls,
                     model_id=model_id,
@@ -3520,9 +3550,12 @@ class ChatService:
         if should_evaluate_gate:
             async def regenerate_buffered_stream(
                 feedback: str,
+                *,
+                verdict=None,
             ) -> _ChatDraft | None:
+                axes = verdict.fired_axes if verdict is not None else ()
                 return _regenerated_draft(
-                    *await generate_buffered_stream_once(feedback),
+                    *await generate_buffered_stream_once(feedback, retry_axes=axes),
                 )
 
             first_draft = _ChatDraft(*await generate_buffered_stream_once())
@@ -3595,8 +3628,12 @@ class ChatService:
         # ``sent_prompt`` may differ from ``prompt_context`` when the
         # upstream rejected the image parts and the stream degraded to a
         # no-image retry — the trace must record what was actually sent.
-        token_stream, stream_capture, sent_prompt = await _stream_capturing(
+        tuned_stream_model = bind_sampling_overrides(
             model,
+            self._resolve_sampling_overrides(is_retry=False),
+        )
+        token_stream, stream_capture, sent_prompt = await _stream_capturing(
+            tuned_stream_model,
             prompt_context,
             image_urls=image_urls,
             model_id=model_id,
@@ -5023,6 +5060,15 @@ class ChatService:
             self_repetition_hint=self_repetition_hint,
             embedder=self._embedder,
             script_mix_decorator=_with_script_mix_evidence,
+            operator_address=getattr(operator, "display_name", "") or "",
+            is_stage=(
+                presence_frame is not None
+                and presence_frame.surface is ChatSurface.WEB_STAGE
+            ),
+            is_texting=(
+                presence_frame is not None
+                and presence_frame.surface is not ChatSurface.WEB_STAGE
+            ),
         )
         image_recognition_context = turn_aux.image_recognition_context
         operator_persona = turn_aux.operator_persona
@@ -5067,6 +5113,7 @@ class ChatService:
         if not tool_descriptors or self._tool_orchestrator is None:
             async def generate_no_tool_once(
                 retry_directive: str | None = None,
+                retry_axes: tuple[str, ...] = (),
             ) -> tuple[str, ChatGenerationTrace]:
                 prompt_parts = _build_chat_prompt_parts(
                     self._prompt_context_builder,
@@ -5126,6 +5173,7 @@ class ChatService:
                     turn_register_profile=register_profile,
                     reply_diversity_evidence=diversity_evidence,
                     retry_directive=retry_directive,
+                    retry_axes=retry_axes,
                     stage_nudge=stage_nudge,
                 )
                 prompt_pack_hash = _last_prompt_pack_hash(self._prompt_context_builder)
@@ -5139,9 +5187,13 @@ class ChatService:
                     image_context=image_recognition_context,
                 )
                 system_prompt = prompt_parts.stable_prefix or None
+                tuned_model = bind_sampling_overrides(
+                    model,
+                    self._resolve_sampling_overrides(is_retry=bool(retry_directive)),
+                )
                 try:
                     generated_text, trace = await _generate_capturing(
-                        model,
+                        tuned_model,
                         prompt,
                         image_urls=image_urls,
                         model_id=model_id,
@@ -5182,9 +5234,14 @@ class ChatService:
                 register_profile=register_profile,
                 diversity_evidence=diversity_evidence,
             ):
-                async def regenerate_no_tool(feedback: str) -> _ChatDraft | None:
+                async def regenerate_no_tool(
+                    feedback: str,
+                    *,
+                    verdict=None,
+                ) -> _ChatDraft | None:
+                    axes = verdict.fired_axes if verdict is not None else ()
                     return _regenerated_draft(
-                        *await generate_no_tool_once(feedback),
+                        *await generate_no_tool_once(feedback, retry_axes=axes),
                     )
 
                 review = await self._review_chat_draft(
@@ -5415,9 +5472,13 @@ class ChatService:
                 image_context=image_recognition_context,
             )
             system_prompt = prompt_parts.stable_prefix or None
+            tuned_tool_model = bind_sampling_overrides(
+                model,
+                self._resolve_sampling_overrides(is_retry=False),
+            )
             try:
                 text, trace = await _generate_capturing(
-                    model,
+                    tuned_tool_model,
                     prompt_for_model,
                     image_urls=image_urls,
                     model_id=model_id,
@@ -5692,6 +5753,7 @@ class ChatService:
 
         async def generate_tool_retry_once(
             retry_directive: str,
+            retry_axes: tuple[str, ...] = (),
         ) -> tuple[str, ChatGenerationTrace]:
             prompt_parts = _build_chat_prompt_parts(
                 self._prompt_context_builder,
@@ -5754,6 +5816,7 @@ class ChatService:
                 turn_register_profile=register_profile,
                 reply_diversity_evidence=diversity_evidence,
                 retry_directive=retry_directive,
+                retry_axes=retry_axes,
                 stage_nudge=stage_nudge,
             )
             prompt_pack_hash = _last_prompt_pack_hash(self._prompt_context_builder)
@@ -5767,9 +5830,13 @@ class ChatService:
                 image_context=image_recognition_context,
             )
             system_prompt = prompt_parts.stable_prefix or None
+            tuned_model = bind_sampling_overrides(
+                model,
+                self._resolve_sampling_overrides(is_retry=True),
+            )
             try:
                 retry_text, trace = await _generate_capturing(
-                    model,
+                    tuned_model,
                     prompt_for_model,
                     image_urls=image_urls,
                     model_id=model_id,
@@ -5806,8 +5873,15 @@ class ChatService:
             register_profile=register_profile,
             diversity_evidence=diversity_evidence,
         ):
-            async def regenerate_tool_reply(feedback: str) -> _ChatDraft | None:
-                retry_text, retry_trace = await generate_tool_retry_once(feedback)
+            async def regenerate_tool_reply(
+                feedback: str,
+                *,
+                verdict=None,
+            ) -> _ChatDraft | None:
+                axes = verdict.fired_axes if verdict is not None else ()
+                retry_text, retry_trace = await generate_tool_retry_once(
+                    feedback, retry_axes=axes,
+                )
                 # This path bills per hop and folds the hops at the end, so a
                 # regeneration *joins* the trace list rather than replacing
                 # the draft's own trace — the player is charged for the try
@@ -7087,7 +7161,8 @@ class ChatService:
         Schedule-shaped behavioral patterns stay in ScheduleService. Chat
         only receives ``phrase_habit`` rows so the model can preserve
         a character's emerging voice without treating activity patterns
-        as dialogue style.
+        as dialogue style. Applies canonical quote normalization dedup and
+        filters pure address forms / bare generic particles (I-45 A1).
         """
         if self._behavioral_patterns is None:
             return []
@@ -7095,18 +7170,53 @@ class ChatService:
             patterns = await self._behavioral_patterns.list_for_character(
                 character_id,
                 kinds=(KIND_PHRASE_HABIT,),
-                limit=3,
+                limit=8,
             )
         except Exception:
             _LOGGER.exception(
                 "phrase habit lookup failed; rendering without it",
             )
             return []
-        return [
-            pattern.description.strip()
-            for pattern in patterns
-            if pattern.description.strip()
-        ]
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for pattern in patterns:
+            desc = pattern.description.strip()
+            if not desc or is_filtered_phrase_habit(desc):
+                continue
+            key = canonicalize_phrase_habit(desc)
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            cleaned.append(desc)
+            if len(cleaned) >= 3:
+                break
+        return cleaned
+
+    def _resolve_sampling_overrides(
+        self, *, is_retry: bool = False,
+    ) -> SamplingOverrides | None:
+        """Resolve hot-reloadable sampling overrides for main chat prose (I-45 D2)."""
+        provider = self._sampling_settings_provider
+        if provider is None:
+            return None
+        try:
+            cfg = provider()
+        except Exception:
+            return None
+        if cfg is None or not getattr(cfg, "enabled", False):
+            return None
+        base = SamplingOverrides(
+            temperature=getattr(cfg, "temperature", None),
+            presence_penalty=getattr(cfg, "presence_penalty", None),
+            frequency_penalty=getattr(cfg, "frequency_penalty", None),
+        )
+        if not is_retry:
+            return base
+        return base.with_retry_bump(
+            temperature_bump=getattr(cfg, "retry_temperature_bump", 0.10),
+            max_temperature=getattr(cfg, "retry_max_temperature", 1.15),
+            min_presence_penalty=getattr(cfg, "retry_min_presence_penalty", 0.45),
+        )
 
     @property
     def material_digest_precomputer(self) -> MaterialDigestPrecomputer:
@@ -9310,6 +9420,18 @@ class ChatService:
         _, hint = entry
         return hint or None
 
+    async def _load_self_repetition_hint(self, character_id: str) -> str | None:
+        """Read hint from in-process cache, falling back to shared KV store (I-45 C2)."""
+        cached = self._read_self_repetition_hint(character_id)
+        if cached is not None:
+            return cached
+        shared = await read_shared_self_repetition_hint(
+            self._runtime_settings_repository, character_id,
+        )
+        if shared:
+            self._self_repetition_cache[character_id] = (("", 0), shared)
+        return shared
+
     def _maybe_schedule_repetition_check(
         self,
         *,
@@ -9398,6 +9520,11 @@ class ChatService:
         self._self_repetition_cache[character_id] = (
             (conversation_id, turn_index),
             hint or "",
+        )
+        await write_shared_self_repetition_hint(
+            self._runtime_settings_repository,
+            character_id,
+            hint,
         )
 
     async def _track(

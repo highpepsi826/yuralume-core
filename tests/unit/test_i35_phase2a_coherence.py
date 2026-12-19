@@ -126,7 +126,8 @@ def test_i42_layer1_footer_style_and_self_lines_guide_syntax_variance_and_e1() -
         pending_state=char.state,
         latest_user_message="剛醒",
     )
-    assert "不要套用同樣的句子結構、段數節奏或收尾方式" in parts.volatile_turn
+    assert "你最近 5 輪自己的回覆結構指紋" in parts.volatile_turn
+    assert "請主動錯開開場、結尾、段數與節奏" in parts.volatile_turn
     assert "錯開開場方式與收尾形態" in parts.volatile_turn
 
 

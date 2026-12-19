@@ -27,7 +27,11 @@ from collections.abc import AsyncIterator, Sequence
 
 import httpx
 
-from kokoro_link.contracts.llm import ChatModelPort, ReasoningOverrides
+from kokoro_link.contracts.llm import (
+    ChatModelPort,
+    ReasoningOverrides,
+    SamplingOverrides,
+)
 from kokoro_link.contracts.provider_probe import (
     PROBE_CHAT_PROMPT,
     ProbeCheck,
@@ -91,6 +95,7 @@ class AnthropicChatModel(ChatModelPort):
         # this adapter sends neither, so the constraint is only a concern
         # if someone later adds temperature support.
         self._thinking_budget_tokens = thinking_budget_tokens
+        self._sampling_overrides: SamplingOverrides | None = None
         self._models_cache: list[str] | None = None
         self._models_cache_at: float = 0.0
 
@@ -113,6 +118,18 @@ class AnthropicChatModel(ChatModelPort):
             if overrides.disable_reasoning
             else overrides.thinking_budget_tokens
         )
+        return clone
+
+    def with_sampling_overrides(
+        self, overrides: SamplingOverrides | None,
+    ) -> "AnthropicChatModel":
+        """Return a clone bound to sampling overrides (I-45 Phase D).
+
+        Anthropic forbids custom temperature while extended thinking is enabled;
+        ``_build_payload`` automatically omits sampling overrides in that case.
+        """
+        clone = copy.copy(self)
+        clone._sampling_overrides = overrides
         return clone
 
     def with_supports_vision(self, value: bool) -> "AnthropicChatModel":
@@ -233,6 +250,15 @@ class AnthropicChatModel(ChatModelPort):
                 "type": "enabled",
                 "budget_tokens": self._thinking_budget_tokens,
             }
+        elif (
+            self._sampling_overrides is not None
+            and not self._sampling_overrides.is_empty
+            and max_tokens_override is None
+        ):
+            if self._sampling_overrides.temperature is not None:
+                payload["temperature"] = self._sampling_overrides.temperature
+            if self._sampling_overrides.top_p is not None:
+                payload["top_p"] = self._sampling_overrides.top_p
         if stream:
             payload["stream"] = True
         return payload

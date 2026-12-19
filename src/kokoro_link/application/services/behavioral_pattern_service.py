@@ -271,8 +271,39 @@ class BehavioralPatternObserverService:
             )
             return 0
 
+        from kokoro_link.infrastructure.behavior.llm_phrase_habit_extractor import (
+            canonicalize_phrase_habit,
+            is_filtered_phrase_habit,
+        )
+
+        existing_canonical: set[str] = set()
+        try:
+            existing_rows = await self._repository.list_for_character(
+                character_id,
+                kinds=(KIND_PHRASE_HABIT,),
+                limit=50,
+            )
+            existing_canonical = {
+                canonicalize_phrase_habit(row.description)
+                for row in existing_rows
+                if row.description
+            }
+        except Exception:
+            _LOGGER.debug(
+                "behavioral_pattern: existing phrase_habit pre-read failed character=%s",
+                character_id,
+                exc_info=True,
+            )
+
         written = 0
+        seen_canonical: set[str] = set()
         for habit in habits:
+            if is_filtered_phrase_habit(habit):
+                continue
+            canonical = canonicalize_phrase_habit(habit)
+            if not canonical or canonical in seen_canonical or canonical in existing_canonical:
+                continue
+            seen_canonical.add(canonical)
             pattern = BehavioralPattern.new(
                 character_id=character_id,
                 kind=KIND_PHRASE_HABIT,

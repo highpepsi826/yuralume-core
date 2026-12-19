@@ -1854,6 +1854,7 @@ def _build_arc_completion_memory_writer(
 def _build_proactive_decider(
     *,
     active_provider: ActiveLLMProviderPort | None,
+    sampling_settings_provider=None,
 ):
     """Pick the proactive decider.
 
@@ -1863,7 +1864,10 @@ def _build_proactive_decider(
     """
     if active_provider is None:
         return NullProactiveDecider()
-    return LLMProactiveDecider(provider=active_provider)
+    return LLMProactiveDecider(
+        provider=active_provider,
+        sampling_settings_provider=sampling_settings_provider,
+    )
 
 
 def _build_proactive_intention_judge(
@@ -5098,6 +5102,8 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
             app_settings.prompt_quality.reply_quality_similarity_threshold
         ),
         turn_recorder=turn_recorder,
+        runtime_settings_repository=runtime_settings_repository,
+        sampling_settings_provider=site_settings_holder.llm_sampling,
         usage_recorder=usage_recorder,
         subscription_access_guard=subscription_access_guard,
         # Per-conversation player-turn mutex. Reuses the lease backend already
@@ -5305,6 +5311,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
 
     proactive_decider = _build_proactive_decider(
         active_provider=active_llm_provider,
+        sampling_settings_provider=site_settings_holder.llm_sampling,
     )
     proactive_intention_judge = _build_proactive_intention_judge(
         active_provider=active_llm_provider,
@@ -5563,6 +5570,8 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         relationship_seed_repository=relationship_seed_repository,
         relationship_evolution_repository=relationship_evolution_repository,
         quiet_hours_service=quiet_hours_service,
+        runtime_settings_repository=runtime_settings_repository,
+        embedder=embedder,
         persona_curiosity_service=proactive_persona_curiosity_service,
         persona_curiosity_planner=proactive_persona_curiosity_planner,
         open_loop_service=open_loop_service,

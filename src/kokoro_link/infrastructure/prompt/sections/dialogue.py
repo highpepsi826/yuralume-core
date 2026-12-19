@@ -230,15 +230,27 @@ def _render_material_digest_block(
     return lines
 
 
-def _render_retry_directive_block(retry_directive: str | None) -> list[str]:
+def _render_retry_directive_block(
+    retry_directive: str | None,
+    *,
+    retry_axes: tuple[str, ...] = (),
+) -> list[str]:
     feedback = (retry_directive or "").strip()
     if not feedback:
         return []
-    return [
-        "上一輪嘗試的問題：",
+    lines = [
+        "上一輪嘗試的問題（本段修正指示優先於上方一般格式慣例）：",
         _clip(feedback, 320),
-        "本輪務必帶出至少一件具體的新事、細節、想法或反應；避開上述問題，不要只是把近況素材換句話重講。",
     ]
+    if "lacks_novelty" in retry_axes:
+        lines.append(
+            "本輪務必帶出至少一件具體的新事、細節、想法或反應；避開上述問題，不要只是把近況素材換句話重講。",
+        )
+    else:
+        lines.append(
+            "請直接依上述修正指示重寫；若與上方分段或動作慣例衝突以本段為準，不要硬塞近況報備或動作套路。",
+        )
+    return lines
 
 
 _STAGE_PRESENCE_GUIDANCE = (
@@ -421,9 +433,10 @@ def _render_response_format_instruction(frame: PresenceFrame) -> str:
         return (
             "回覆格式慣例：這一輪是手機文字訊息。只輸出對方會在訊息裡看到的文字；"
             "不要寫動作、表情、場景旁白或任何 `*...*` 內容。"
-            "如果想帶到你正在做的事，改成口語自然說明，例如「我剛剛在整理相簿」；"
-            "不要寫成 `*把手機相簿往下滑*` 這類動作敘事。"
-            "自然適合時可用空白行拆成幾則短訊息；不要用 markdown、列表或標題。"
+            "如果想帶到你正在做的事，用口語自然帶過，不要寫成 `*...*` 動作敘事。"
+            "長度與則數應隨當下情緒自然浮動：有時只需短短一句單則（約 10–25 字），"
+            "有時自然拆 2 則，偶爾才 3 則；不要每輪都剛好拆成兩段，"
+            "也不必每輪都報備自己剛剛在做什麼；不要用 markdown、列表或標題。"
         )
     return (
         "回覆格式慣例：口語台詞直接寫，不要加引號；動作、表情、或當下狀態的描寫請用"
@@ -434,9 +447,10 @@ def _render_response_format_instruction(frame: PresenceFrame) -> str:
         "指定的主要語言。不要因為前述格式範例是中文就把動作描寫寫成中文。"
         "若主要語言是 en-US，動作描寫也應自然寫成英文（例如 `*sets the phone down*`），"
         "而不是 `*放下手機*`。不要改用括號、方括號、破折號或其他符號——全場統一用 "
-        "`*...*`。依場面需要，可以寫出數個連續的具體動作、空間距離、聲音、光線、氣味、"
-        "觸感與停頓，讓角色的反應有清楚的過程，不要只用一個動詞帶過。台詞與動作可以交錯；"
-        "每個 `*...*` 段落請保持單一行，分成數個適中的段落，不要把整篇回覆包在同一組星號裡。"
+        "`*...*`。依場面與當下節奏自由切換：可以是「純口語短回」、"
+        "「單一動作＋一句話」、或「較完整場景描寫」；不必每輪都寫 `*動作*`，"
+        "也不要連續多輪排成固定「動作／台詞／動作」三明治。每個 `*...*` 段落請保持單一行，"
+        "不要把整篇回覆包在同一組星號裡。"
         "星號 `*...*` 裡的動作、表情與感官描寫一律使用第一人稱「我」（例如 `*我倒了杯茶*`、`*我靠在門邊看你*`），"
         "或省略主語的自然第一人稱視角；絕不要用角色本名或「他／她」等第三人稱自稱。"
         "描寫只使用角色當下已知、能感知的細節；不要為了增加描寫新增不必要的長期事實、"
@@ -510,37 +524,49 @@ def _render_recent_proactive_block(
     return lines
 
 
-_SELF_LINES_BUDGET = 3
-"""How many recent assistant turns to re-surface as an explicit anti-
-repetition rail. Three is enough to catch immediate echo without
-crowding the prompt."""
+_SELF_LINES_BUDGET = 5
+"""How many recent assistant turns to summarize as compact structural
+fingerprints (I-45 A3, Q3=A) so the model avoids echoing structure without
+re-reading verbatim prose twice."""
 
 
-_SELF_LINE_SNIPPET = 180
-"""Per-line excerpt budget. Long assistant replies get truncated to a
-recognisable tail so the framing stays compact; the full text is still
-present in the regular history block below."""
+_SELF_LINE_FINGERPRINT_EDGE = 10
+"""Leading/trailing chars retained in each turn's structural fingerprint."""
+
+
+def _fingerprint_self_line(text: str) -> str:
+    """Compact structural fingerprint for one prior assistant turn (Q3=A)."""
+    import re as _re
+
+    cleaned = text.strip()
+    para_count = len([p for p in _re.split(r"\n\s*\n", cleaned) if p.strip()]) or 1
+    flat = " ".join(cleaned.split())
+    if len(flat) <= _SELF_LINE_FINGERPRINT_EDGE * 2 + 2:
+        snippet = f"「{flat}」"
+    else:
+        head = flat[:_SELF_LINE_FINGERPRINT_EDGE]
+        tail = flat[-_SELF_LINE_FINGERPRINT_EDGE:]
+        snippet = f"開頭「{head}」…結尾「{tail}」"
+    tags: list[str] = []
+    if _re.search(r"\*[^*\n]{2,}\*", cleaned):
+        tags.append("含*動作*")
+    if _re.search(r"[？?][*」』\"'）)….\s]*$", cleaned.rstrip()):
+        tags.append("問句尾")
+    if _re.search(r"……|\.{3,}", cleaned):
+        tags.append("含省略號")
+    tag_text = "／".join(tags) if tags else "純陳述"
+    return f"{snippet}｜{para_count}段｜{tag_text}"
 
 
 def _render_recent_self_lines_block(
     *,
     recent_messages: list[Message],
 ) -> list[str]:
-    """Re-surface the character's own recent in-conversation replies
-    with explicit anti-repetition framing.
+    """Summarize the character's last 5 turns as structural fingerprints (I-45 A3).
 
-    The assistant lines are already in the regular history block, but
-    folded in with user turns the model treats them as ambient context
-    rather than its own commitments. Repeated phrasing / questions /
-    openings within a single conversation are the most common quality
-    drop reported by operators — pulling the last few assistant turns
-    out into a dedicated rail with "don't reuse these phrasings"
-    framing is a cheap, semantic anti-repetition lever (no extra LLM
-    call). Same pattern as ``_render_recent_proactive_block`` does for
-    cross-surface pushes.
-
-    Returns ``[]`` when there isn't at least one assistant turn yet —
-    the rail would just be noise on the very first turn.
+    Avoids duplicating verbatim prose that already appears in ``recent_dialogue``
+    while keeping recent opening/closing/paragraph/action rhythms visible so
+    the model actively varies its shape.
     """
     assistant_turns = [
         m for m in recent_messages
@@ -552,41 +578,31 @@ def _render_recent_self_lines_block(
         return []
     selected = assistant_turns[-_SELF_LINES_BUDGET:]
     lines: list[str] = [
-        "你本對話最近自己說過的話（新→舊；**這些是你自己已經講過的**，"
-        "本輪不要再用同樣的措辭、同樣的開場、同樣的提問或同樣的比喻，"
-        "也不要套用同樣的句子結構、段數節奏或收尾方式——例如上一輪以問句或微動作收尾，這輪就主動換掉；"
-        "若話題沒有變化，可以換切入點、只短短接一句或先聽對方說）：",
+        "你最近 5 輪自己的回覆結構指紋（新→舊；請主動錯開開場、結尾、段數與節奏，不要套用相同形狀）：",
     ]
-    # newest first so the first bullet is the line the model most
-    # likely to mechanically echo if not warned.
     for msg in reversed(selected):
-        text = msg.content.strip()
-        if len(text) > _SELF_LINE_SNIPPET:
-            text = text[:_SELF_LINE_SNIPPET] + "…"
-        lines.append(f"- {text}")
+        lines.append(f"- {_fingerprint_self_line(msg.content)}")
     return lines
 
 
 def _render_self_repetition_hint_block(
     *,
     hint: str | None,
+    cooled_habits: tuple[str, ...] = (),
 ) -> list[str]:
-    """Surface the periodic self-repetition extractor's verdict.
-
-    Complements ``_render_recent_self_lines_block`` — the lines block
-    is a *literal* "you just said these, don't echo them" rail, this
-    block is a *semantic* "the pattern across the last 10 turns is X"
-    rail. They're cheap together: the lines rail catches immediate
-    echo, the hint rail catches slower-forming habits the model
-    wouldn't notice from the literal text alone. Empty hint → no
-    rail emitted.
+    """Surface the periodic self-repetition extractor's verdict and any
+    volatile-zone phrase-habit cooldown overrides (I-45 Q1=A).
     """
-    if not hint or not hint.strip():
-        return []
-    return [
-        "你近期回覆中已被偵測到的重複傾向（**本輪請主動避開這些模式**）：",
-        hint.strip(),
-    ]
+    lines: list[str] = []
+    if hint and hint.strip():
+        lines.append("你近期回覆中已被偵測到的重複傾向（**本輪請主動避開這些模式**）：")
+        lines.append(hint.strip())
+    if cooled_habits:
+        joined = "、".join(cooled_habits[:3])
+        lines.append(
+            f"口吻冷卻覆寫（優先於上方「角色口吻習慣」）：下列口吻近期出現過頻，本輪暫時不要使用：{joined}",
+        )
+    return lines
 
 
 _render_diversity_evidence_block = render_diversity_evidence_block
@@ -687,12 +703,18 @@ def _recent_self_lines(ctx: PromptSectionContext) -> list[str]:
 def _self_repetition(ctx: PromptSectionContext) -> list[str]:
     return _render_self_repetition_hint_block(
         hint=ctx.dialogue.self_repetition_hint,
+        cooled_habits=ctx.dialogue.cooled_phrase_habits,
     )
 
 
 def _diversity_evidence(ctx: PromptSectionContext) -> list[str]:
+    has_separate_hint = bool(
+        ctx.dialogue.self_repetition_hint
+        and ctx.dialogue.self_repetition_hint.strip(),
+    )
     return _render_diversity_evidence_block(
         ctx.dialogue.reply_diversity_evidence,
+        include_hint_text=not has_separate_hint,
     )
 
 
@@ -761,7 +783,10 @@ def _latest_user_message(ctx: PromptSectionContext) -> list[str]:
 
 
 def _retry_directive(ctx: PromptSectionContext) -> list[str]:
-    return _render_retry_directive_block(ctx.dialogue.retry_directive)
+    return _render_retry_directive_block(
+        ctx.dialogue.retry_directive,
+        retry_axes=ctx.dialogue.retry_axes,
+    )
 
 
 def _instructions_footer(ctx: PromptSectionContext) -> list[str]:

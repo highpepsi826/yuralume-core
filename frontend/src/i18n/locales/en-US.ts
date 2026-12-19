@@ -5440,6 +5440,18 @@ export const messages: MessageSchema = {
         richMinCount: 'Rich floor: memory count',
         richMinChars: 'Rich floor: total chars',
       },
+      llmSampling: {
+        title: 'Dialogue Sampling & Retry Diversity',
+        hint: 'Applies strictly to player-visible chat and proactive prose (never JSON extractors or quality judges). Hot-reloads across all services on save; unsupported penalty params are automatically dropped per model.',
+        enabled: 'Enable custom sampling parameters',
+        temperature: 'Base temperature',
+        presencePenalty: 'Presence penalty',
+        frequencyPenalty: 'Frequency penalty',
+        retryTemperatureBump: 'Retry temperature bump',
+        retryMaxTemperature: 'Retry max temperature',
+        retryMinPresencePenalty: 'Retry min presence penalty',
+        resetDefaults: 'Reset defaults',
+      },
     },
     worldFeeds: {
       title: 'World-event RSS feeds',

@@ -5510,6 +5510,18 @@ export const messages: MessageSchema = {
         richMinCount: '豊富の下限：記憶件数',
         richMinChars: '豊富の下限：総文字数',
       },
+      llmSampling: {
+        title: '会話の多様性サンプリングと再試行調整',
+        hint: 'チャットと能動メッセージの本文生成にのみ適用されます（JSON 抽出や品質判定には影響しません）。保存後すぐ全サービスへ反映され、非対応の penalty パラメータは自動で除外されます。',
+        enabled: 'カスタムサンプリングを有効にする',
+        temperature: '基本 temperature',
+        presencePenalty: 'presence_penalty',
+        frequencyPenalty: 'frequency_penalty',
+        retryTemperatureBump: '再試行時の temperature 加算',
+        retryMaxTemperature: '再試行時の temperature 上限',
+        retryMinPresencePenalty: '再試行時の presence_penalty 下限',
+        resetDefaults: '推奨デフォルトに戻す',
+      },
     },
     worldFeeds: {
       title: 'ワールドイベント RSS フィード',

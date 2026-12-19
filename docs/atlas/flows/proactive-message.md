@@ -11,21 +11,35 @@ sources:
   - src/kokoro_link/infrastructure/proactive/heuristic_gate.py
   - src/kokoro_link/data/prompts/proactive/intention_judge.txt
   - src/kokoro_link/data/prompts/proactive/decider_instructions.txt
+  - src/kokoro_link/data/prompts/proactive/decider_instructions_style.txt
+  - src/kokoro_link/infrastructure/diversity/reply_evidence.py
   - src/kokoro_link/contracts/proactive.py
   - src/kokoro_link/infrastructure/prompt/current_intent.py
   - src/kokoro_link/application/services/current_intent_reconciler.py
+  - src/kokoro_link/application/services/chat_service.py
+  - src/kokoro_link/application/services/proactive_delivery/local_adapter.py
 symbols:
   - src/kokoro_link/application/services/proactive_dispatcher.py::ProactiveDispatcher
+  - src/kokoro_link/application/services/proactive_dispatcher.py::evaluate
+  - src/kokoro_link/application/services/proactive_dispatcher.py::_compute_idle_minutes
+  - src/kokoro_link/application/services/proactive_dispatcher.py::_deliver_web
   - src/kokoro_link/application/services/proactive_dispatcher.py::_summarize_recent_dialogue
   - src/kokoro_link/application/services/proactive_dispatcher.py::_boundary_signal
   - src/kokoro_link/application/services/proactive_dispatcher.py::_record_carry_over
   - src/kokoro_link/application/services/proactive_contact_debt.py::evaluate_contact_debt
   - src/kokoro_link/application/services/proactive_contact_debt.py::resolve_pursuit_strength
   - src/kokoro_link/infrastructure/proactive/heuristic_gate.py::HeuristicProactiveGate
+  - src/kokoro_link/infrastructure/proactive/heuristic_gate.py::policy_for
   - src/kokoro_link/infrastructure/proactive/llm_intention_judge.py::_optional_current_intent_block
   - src/kokoro_link/infrastructure/proactive/llm_intention_judge.py::_optional_deferred_intents_block
   - src/kokoro_link/infrastructure/prompt/current_intent.py::render_current_intent_fact_lines
   - src/kokoro_link/application/services/current_intent_reconciler.py::CurrentIntentReconciler
+  - src/kokoro_link/application/services/chat_service.py::_send_message_turn
+  - src/kokoro_link/application/services/proactive_delivery/local_adapter.py::LocalMessagingProactiveDeliveryAdapter
+  - src/kokoro_link/application/services/proactive_delivery/local_adapter.py::_deliver
+  - src/kokoro_link/infrastructure/proactive/llm_decider.py::_build_prompt
+  - src/kokoro_link/application/services/proactive_dispatcher.py::_proactive_gate_context
+  - src/kokoro_link/infrastructure/diversity/reply_evidence.py::build_proactive_opener_rotation_hints
 ---
 
 # 流程：主動訊息
@@ -149,6 +163,23 @@ hosted overlay 不需要新增同步的佔位。
   語域 turns 之前，把「內容完全相同、時間相差 ≤10 分鐘的 assistant 行」收成
   最早那一筆。只收 assistant：玩家自己重複同一句話是行為，不是分流。
 - 這是資料形狀的修正，不是政策分支；判斷層仍自行決定要不要開口。
+
+## 與進行中聊天回合的競態窗口（查證於 7ab408e，2026-12-13）
+
+1. **開頭閒置閘門看不到尚未回覆的玩家訊息**：`chat_service.py::_send_message_turn`（及外部通道的 `external_turn.persist_user_turn`）在呼叫 LLM 前即落庫玩家訊息，但 `CharacterState.last_active_at`（`final_state.with_active_now(now)`）直到回合生成完成才寫回 `character_repository`。`proactive_dispatcher.py::_compute_idle_minutes` 只讀 `character.state.last_active_at`，不查最新 `messages` 也不檢 chat turn lease，故 `HeuristicProactiveGate` 的 10 分鐘閒置門檻在回合進行中仍讀到舊值而放行；隨後的 `_summarize_recent_dialogue` 卻會讀到跨來源 `recent_messages_for_character` 裡剛落庫的玩家訊息，使主動管線把該則未回覆訊息當成主動話題素材。
+2. **送出前沒有二次新鮮度檢查**：`ProactiveDispatcher.evaluate` 通過 gate 後依序執行摘要、`persona_curiosity`、`proactive_intention`、`proactive_message`、`register_profile`、`novelty_gate`、`outcome_claim_judge`，全程耗時可達數分鐘；進入 `_deliver_web`／`_deliver_external` 前不再重讀 `character.state.last_active_at` 或最新 `messages`，即使期間正常聊天回合已完成回覆，主動訊息仍照常派送。
+3. **Web 與外部通道落庫時間戳不一致**：`ProactiveDispatcher._deliver_web` 以 tick 開始時的 `when` 寫入 web `Message`，而 `LocalMessagingProactiveDeliveryAdapter._deliver` 建構 `Message(role=MessageRole.ASSISTANT, content=text)` 未傳 `created_at`（落庫為實際送達牆鐘時間）；兩者時間差等於整次主動評估耗時。
+
+## 同場通道抑制與承諾型去重現況（查證於 7f4a64f，2026-12-19，by Antigravity）
+
+- **Phase 2 已修（`PF-26`，2026-12-19，by Antigravity）：** `HeuristicProactiveGate` 維持 10 分鐘冷卻不變；`ProactiveDispatcher` 已補入 `_effective_idle_minutes`（併查最新落庫訊息）、`_recent_stage_activity`（60 分鐘內於 `_summarize_recent_dialogue` 注入 `【同場互動狀態】`）、送出前 `_pre_delivery_freshness_block_reason` 二次新鮮度檢查（中止競態推播並記 `GATE_BLOCKED`）及 `has_recent_sent_attempt_in_window`。
+- `PendingFollowUpDispatcher._should_skip_duplicate_morning_promise` 於清晨 05:00–11:59 檢查同窗已發過早安主動訊息且無媒體義務時，直接取消重複的 `SCHEDULED_PROMISE`。
+
+## 主動訊息反重複、輪換與語感實況（`I-45`／`F-34` 已實作，2026-12-19，by Antigravity）
+
+- `infrastructure/proactive/llm_decider.py::_build_prompt` 現已共用 `PROSE_NATURALNESS_LINES`、接收 `self_repetition_hint` 與 `reply_evidence.py::build_proactive_opener_rotation_hints` 正向輪換建議，並過濾 `used_story_event_ids_today`；`data/prompts/proactive/decider_instructions_style.txt` 與 `decider_instructions.txt` 已鬆綁 40–80 字窄幅與二選一問句傾向。
+- `application/services/proactive_dispatcher.py::_proactive_gate_context` 現已傳入共享 `self_repetition_hint`（不再硬編空字串），`_proactive_diversity_evidence_async` 計算 cadence 與 embedding 自相似（embedder 可用時），並於 `SENT` attempt metadata 記錄 `used_story_event_ids`（搭配 bigram fallback 識別舊列）。
+- `LLMProactiveDecider` 透過 `site_settings_holder.llm_sampling` 套用聊天／主動共用採樣參數，品質重試（`is_quality_retry=True`）自動昇溫。
 
 ## 相關
 

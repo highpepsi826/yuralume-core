@@ -109,7 +109,7 @@ def test_retry_directive_renders_immediately_before_footer() -> None:
 
     assert "上一輪嘗試的問題" in prompt
     assert "不要重講咖啡" in prompt
-    assert prompt.index("上一輪嘗試的問題") < prompt.index("指示：以角色身份直接回覆使用者")
+    assert prompt.index("指示：以角色身份直接回覆使用者") < prompt.index("上一輪嘗試的問題")
 
 
 def test_retry_directive_omitted_when_absent() -> None:
@@ -177,7 +177,7 @@ def test_recent_feed_block_stays_before_self_repetition_rails() -> None:
         self_repetition_hint="最近常把咖啡香寫成水光。",
     )
 
-    assert prompt.index("你最近在動態牆") < prompt.index("你本對話最近自己說過的話")
+    assert prompt.index("你最近在動態牆") < prompt.index("你最近 5 輪自己的回覆結構指紋")
     assert prompt.index("你最近在動態牆") < prompt.index("你近期回覆中已被偵測到的重複傾向")
 
 

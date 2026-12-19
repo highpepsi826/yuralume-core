@@ -3,7 +3,7 @@
 This file collects brainstormed ideas and development notes for this local
 fork. It is shared by Claude Code, Codex, and Antigravity.
 
-- **Next ID: I-45** (never reuse any active, archived, or retired ID).
+- **Next ID: I-46** (never reuse any active, archived, or retired ID).
 - Completed, merged, and parked items (plus older Change Log entries) are
   archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md` (read-only history).
 
@@ -75,6 +75,7 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-38 | Tune local ComfyUI Workflow (`F-20`) image generation quality (cluttered/noisy outputs; inspect CFG/temperature and prompt adaptation; deferred while GPT image covers SFW) | Media / Local | idea | 14 | `COMFYUI_WORKFLOW_PROVIDER_IMPLEMENTATION_REFERENCE.md` | 2026-12-12 |
 | I-41 | Optional player personal schedule (need not be filled out); characters can autonomously decide whether to coordinate/adjust around player's entries | Schedule / Player / Prompt | idea | 7 | - | 2026-12-12 |
 | I-43 | Image generation resilience & retry/fallback for LumeGram (and image providers): transient 5xx/504 timeouts drop feed post images to text-only with no retry | Media / Feed / Providers | idea | - | - | 2026-12-13 |
+| I-45 | Speech diversity, anti-template rhythm rotation, sampling/retry bump, and natural Chinese prose (AI-prose detox) across chat & proactive | Chat / Proactive / Prompt / LLM | designed | 2 | `SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md` | 2026-12-19 |
 
 ## Priority Rationale
 
@@ -421,11 +422,19 @@ Group notes:
   - 評估 LumeGram 貼文「已保留 `image_prompt` 但 `image_url=None`」是否提供延後補圖或手動補生圖能力。
 - 相關：`I-07`、`PENDING_FIXES.md`（`PF-18` 同類 LLM 無重試問題）、`docs/atlas/change-map.md` §8。
 
+### I-45 角色說話多樣性與自然語感修正（去模板＋去 AI 腔）
+
+- 痛點（2026-12-19 7 天 353 則去重發言審查＋owner 補充）：主動訊息鎖死「稱呼＋剛…＋……＋二選一」填空公式；Telegram 聊天 75.9% 鎖死兩段報備體；同場 69% 為多段動作交錯三明治；且 `phrase_habit` 自我強化重複語助詞／稱呼、反物理英譯動詞、緊張保護罐頭詞、對偶數值公式句、與八類 AI 腔病症影響自然語感。
+- 方向：Phase A（`phrase_habit` 去重淨化冷卻、`retry_directive` 排在 footer 後且動態組尾句、格式指引鬆綁、去雙重貼上＋結構指紋摘要）＋ Phase B（主動訊息反重複鏈路、開場形狀正向輪換、同日 `story_event` 防重發）＋ Phase C（擴充 cadence 觀測與正向替代 extractor）＋ Phase D（`SamplingOverrides`、重試昇溫與模型 A/B 對照）＋ Phase E（自然中文語感與去 AI 腔三層寫作紀律）。零 migration。
+- 設計文件（`Status: Draft`）：[SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md](SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md)（待與 owner 討論拍板 §10 `Q1`–`Q5`；owner 已預先授權於 Phase A 部署時清理線上 Jc 重複／泛用 `phrase_habit` 列）。
+- 相關：`docs/atlas/flows/chat-turn.md`、`docs/atlas/flows/proactive-message.md`。 (by Antigravity)
+
 ## Change Log
 
 Earlier Change Log entries (2026-10-21 through 2026-12-13 `I-40 → done`) are
 archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 
+- 2026-12-19 Added I-45 (designed) and drafted `SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md` (Phases A–E: phrase_habit loop fix, retry/footer order, proactive diversity, cadence/positive framing, sampling/retry bump, and natural Chinese prose / AI-prose detox) plus synced verified structural findings to Atlas; bumped `Next ID: I-46`. (by Antigravity)
 - 2026-12-19 Owner verified I-44 live («立即重新推演» succeeded); marked I-44 done and archived to `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`. (by Antigravity)
 
 - 2026-12-19 Deployed & verified I-44 (`F-32`, commit `7b79b10`, digest `sha256:173ef37bcb3a...`, PG backup verified, single-shot Alembic `c4p0s7ag10065` → `r3l4ev0l10066`, Coolify 6/6 healthy, HTTPS/media/heartbeats/Telegram verified); pending owner UI playtest before marking `done`. (by Antigravity)

@@ -110,6 +110,23 @@ class FusionMaterialRuntimeConfig(BaseModel):
     rich_min_chars: int = Field(default=1000, ge=0)
 
 
+class LlmSamplingRuntimeConfig(BaseModel):
+    """Player-visible prose sampling knobs (I-45 Phase D, hot-reloaded).
+
+    Applies only to chat and proactive drafting (never structured JSON
+    extractors/judges). Stored in ``app_runtime_settings`` under
+    ``site.llm_sampling``.
+    """
+
+    enabled: bool = True
+    temperature: float = Field(default=0.90, ge=0.0, le=2.0)
+    presence_penalty: float = Field(default=0.35, ge=-2.0, le=2.0)
+    frequency_penalty: float = Field(default=0.20, ge=-2.0, le=2.0)
+    retry_temperature_bump: float = Field(default=0.10, ge=0.0, le=0.5)
+    retry_max_temperature: float = Field(default=1.15, ge=0.5, le=2.0)
+    retry_min_presence_penalty: float = Field(default=0.45, ge=0.0, le=2.0)
+
+
 class CharacterFreezeRuntimeConfig(BaseModel):
     """Auto-freeze policy for dormant characters (CHARACTER_FREEZE_PLAN).
 
@@ -138,6 +155,7 @@ APP_SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "world_events": WorldEventRuntimeConfig,
     "character_freeze": CharacterFreezeRuntimeConfig,
     "fusion_material": FusionMaterialRuntimeConfig,
+    "llm_sampling": LlmSamplingRuntimeConfig,
 }
 
 # The KV key each group persists under. Prefixed to avoid colliding with
@@ -156,6 +174,7 @@ __all__ = [
     "CharacterFreezeRuntimeConfig",
     "FusionMaterialRuntimeConfig",
     "GeoIpRuntimeConfig",
+    "LlmSamplingRuntimeConfig",
     "NsfwRuntimeConfig",
     "WeatherRuntimeConfig",
     "WorldEventRuntimeConfig",

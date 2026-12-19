@@ -28,6 +28,7 @@ from kokoro_link.bootstrap.settings import (
     AppSettings,
     CalendarSettings,
     GeoIpSettings,
+    LlmSamplingSettings,
     NsfwModeSettings,
     WeatherSettings,
     WorldEventSettings,
@@ -37,6 +38,7 @@ from kokoro_link.infrastructure.app_runtime_settings.schemas import (
     CharacterFreezeRuntimeConfig,
     FusionMaterialRuntimeConfig,
     GeoIpRuntimeConfig,
+    LlmSamplingRuntimeConfig,
     NsfwRuntimeConfig,
     WeatherRuntimeConfig,
     WorldEventRuntimeConfig,
@@ -123,6 +125,19 @@ def _fusion_material_default(settings: AppSettings) -> FusionMaterialRuntimeConf
     return FusionMaterialRuntimeConfig()
 
 
+def _llm_sampling_default(settings: AppSettings) -> LlmSamplingRuntimeConfig:
+    s = settings.llm_sampling
+    return LlmSamplingRuntimeConfig(
+        enabled=s.enabled,
+        temperature=s.temperature,
+        presence_penalty=s.presence_penalty,
+        frequency_penalty=s.frequency_penalty,
+        retry_temperature_bump=s.retry_temperature_bump,
+        retry_max_temperature=s.retry_max_temperature,
+        retry_min_presence_penalty=s.retry_min_presence_penalty,
+    )
+
+
 _GROUP_DEFAULT_BUILDERS = {
     "weather": _weather_default,
     "calendar": _calendar_default,
@@ -131,6 +146,7 @@ _GROUP_DEFAULT_BUILDERS = {
     "world_events": _world_events_default,
     "character_freeze": _character_freeze_default,
     "fusion_material": _fusion_material_default,
+    "llm_sampling": _llm_sampling_default,
 }
 
 
@@ -208,6 +224,17 @@ def apply_site_settings_overrides(
             settings.world_events,
             retention_days=world_events.retention_days,
             scheduler_interval_seconds=world_events.scheduler_interval_seconds,
+        )
+    llm_sampling = groups.get("llm_sampling")
+    if isinstance(llm_sampling, LlmSamplingRuntimeConfig):
+        changes["llm_sampling"] = LlmSamplingSettings(
+            enabled=llm_sampling.enabled,
+            temperature=llm_sampling.temperature,
+            presence_penalty=llm_sampling.presence_penalty,
+            frequency_penalty=llm_sampling.frequency_penalty,
+            retry_temperature_bump=llm_sampling.retry_temperature_bump,
+            retry_max_temperature=llm_sampling.retry_max_temperature,
+            retry_min_presence_penalty=llm_sampling.retry_min_presence_penalty,
         )
     if not changes:
         return settings

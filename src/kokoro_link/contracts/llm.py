@@ -75,6 +75,66 @@ class ReasoningOverrides:
     thinking_budget_tokens: int | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class SamplingOverrides:
+    """Per-call sampling posture for player-visible prose generation (I-45 Phase D).
+
+    Strictly reserved for chat and proactive message drafting — never apply to
+    structured JSON observers, judges or extractors. Every field is optional;
+    ``None`` leaves the provider's own default untouched.
+    """
+
+    temperature: float | None = None
+    top_p: float | None = None
+    presence_penalty: float | None = None
+    frequency_penalty: float | None = None
+
+    @property
+    def is_empty(self) -> bool:
+        return (
+            self.temperature is None
+            and self.top_p is None
+            and self.presence_penalty is None
+            and self.frequency_penalty is None
+        )
+
+    def with_retry_bump(
+        self,
+        *,
+        temperature_bump: float = 0.10,
+        max_temperature: float = 1.15,
+        min_presence_penalty: float = 0.45,
+    ) -> "SamplingOverrides":
+        """Return a slightly higher-entropy copy for a single quality retry."""
+        base_temp = self.temperature if self.temperature is not None else 0.90
+        new_temp = round(min(base_temp + max(0.0, temperature_bump), max_temperature), 4)
+        base_presence = self.presence_penalty if self.presence_penalty is not None else 0.0
+        bumped_presence = base_presence + 0.10 if self.presence_penalty is not None else min_presence_penalty
+        new_presence = round(min(max(bumped_presence, min_presence_penalty), 0.70 if min_presence_penalty <= 0.70 else min_presence_penalty), 4)
+        return SamplingOverrides(
+            temperature=new_temp,
+            top_p=self.top_p,
+            presence_penalty=new_presence,
+            frequency_penalty=self.frequency_penalty,
+        )
+
+
+def bind_sampling_overrides(
+    model: "ChatModelPort",
+    overrides: SamplingOverrides | None,
+) -> "ChatModelPort":
+    """Return a clone of ``model`` carrying ``overrides`` when supported.
+
+    Adapters/stubs without ``with_sampling_overrides`` pass through untouched.
+    """
+    if overrides is None or overrides.is_empty:
+        return model
+    binder = getattr(model, "with_sampling_overrides", None)
+    if callable(binder):
+        return binder(overrides)
+    return model
+
+
 class ChatModelPort(Protocol):
     provider_id: str
     supports_vision: bool

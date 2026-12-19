@@ -14,6 +14,7 @@ from kokoro_link.contracts.llm import (
     ChatModelPort,
     ImageInputRejectedError,
     ReasoningOverrides,
+    SamplingOverrides,
 )
 from kokoro_link.contracts.provider_probe import (
     PROBE_CHAT_PROMPT,
@@ -234,6 +235,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         self._thinking_budget_tokens = thinking_budget_tokens
         self._reasoning_dialect = reasoning_dialect
         self._extra_request_params = extra_request_params
+        self._sampling_overrides: SamplingOverrides | None = None
         self._strip_think_tags = strip_think_tags
         self._models_cache: list[str] | None = None
         self._models_cache_at: float = 0.0
@@ -248,6 +250,18 @@ class OpenAICompatibleChatModel(ChatModelPort):
         # rationale as _quirks_by_model): per-call reasoning-override
         # clones would otherwise each re-log, i.e. once per chat call.
         self._warned_once: set[str] = set()
+
+    def with_sampling_overrides(
+        self, overrides: SamplingOverrides | None,
+    ) -> "OpenAICompatibleChatModel":
+        """Return a clone bound to per-call sampling overrides (I-45 Phase D).
+
+        Shares ``_quirks_by_model`` and ``_warned_once`` with the base adapter
+        so learned ``dropped_params`` immediately protect subsequent calls.
+        """
+        clone = copy.copy(self)
+        clone._sampling_overrides = overrides
+        return clone
 
     def with_reasoning_overrides(
         self, overrides: ReasoningOverrides,
@@ -475,6 +489,16 @@ class OpenAICompatibleChatModel(ChatModelPort):
                 # but never silently (the operator would otherwise
                 # believe the cap is live).
                 self._warn_dropped_thinking_budget()
+        if self._sampling_overrides is not None and not self._sampling_overrides.is_empty:
+            s = self._sampling_overrides
+            if s.temperature is not None:
+                payload["temperature"] = s.temperature
+            if s.top_p is not None:
+                payload["top_p"] = s.top_p
+            if s.presence_penalty is not None:
+                payload["presence_penalty"] = s.presence_penalty
+            if s.frequency_penalty is not None:
+                payload["frequency_penalty"] = s.frequency_penalty
         if self._extra_request_params:
             payload.update(self._extra_request_params)
         if stream:
@@ -572,6 +596,16 @@ class OpenAICompatibleChatModel(ChatModelPort):
         # Responses representation of the existing opt-in setting.
         if self._reasoning_effort:
             payload["reasoning"] = {"effort": self._reasoning_effort}
+        if self._sampling_overrides is not None and not self._sampling_overrides.is_empty:
+            s = self._sampling_overrides
+            if s.temperature is not None:
+                payload["temperature"] = s.temperature
+            if s.top_p is not None:
+                payload["top_p"] = s.top_p
+            if s.presence_penalty is not None:
+                payload["presence_penalty"] = s.presence_penalty
+            if s.frequency_penalty is not None:
+                payload["frequency_penalty"] = s.frequency_penalty
         if self._extra_request_params:
             payload.update(self._extra_request_params)
         if stream:

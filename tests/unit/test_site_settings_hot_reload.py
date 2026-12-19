@@ -101,7 +101,13 @@ def test_holder_replace_is_all_or_nothing() -> None:
 
 
 def test_hot_groups_and_keys_agree() -> None:
-    assert SITE_SETTINGS_HOT_GROUPS == ("weather", "calendar", "geoip", "world_events")
+    assert SITE_SETTINGS_HOT_GROUPS == (
+        "weather",
+        "calendar",
+        "geoip",
+        "world_events",
+        "llm_sampling",
+    )
     assert SITE_SETTINGS_HOT_KEYS == tuple(
         key_for_group(g) for g in SITE_SETTINGS_HOT_GROUPS
     )

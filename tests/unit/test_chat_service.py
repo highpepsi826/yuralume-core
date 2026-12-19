@@ -795,9 +795,16 @@ async def test_send_message_passes_phrase_habits_to_prompt_builder() -> None:
     await behavioral_repository.upsert(BehavioralPattern.new(
         character_id=created.id,
         kind=KIND_PHRASE_HABIT,
-        description="句尾偶爾帶一個「欸」",
+        description="猶豫時常說「等我想一下」",
         observed_count=4,
         salience=0.8,
+    ))
+    await behavioral_repository.upsert(BehavioralPattern.new(
+        character_id=created.id,
+        kind=KIND_PHRASE_HABIT,
+        description="句尾偶爾帶一個「欸」",
+        observed_count=5,
+        salience=0.9,
     ))
     await behavioral_repository.upsert(BehavioralPattern.new(
         character_id=created.id,
@@ -811,8 +818,9 @@ async def test_send_message_passes_phrase_habits_to_prompt_builder() -> None:
         SendChatMessageRequest(character_id=created.id, message="今天想聊聊"),
     )
 
+    # Bare single-char generic particle is filtered (I-45 A1); distinct catchphrase passes.
     assert prompt_builder.last_kwargs["phrase_habit_lines"] == [
-        "句尾偶爾帶一個「欸」",
+        "猶豫時常說「等我想一下」",
     ]
 
 

@@ -38,6 +38,7 @@ than folding into ``pass``.
 
 from __future__ import annotations
 
+import inspect
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -282,7 +283,9 @@ class OutputQualityOrchestrator:
                 character=character,
             )
 
-        retry = await self._regenerate(regenerate, feedback, surface, character)
+        retry = await self._regenerate(
+            regenerate, feedback, surface, character, verdict=first,
+        )
         if _is_background(policy):
             review = await self._dispose_background(
                 candidate=candidate,
@@ -423,12 +426,21 @@ class OutputQualityOrchestrator:
 
     async def _regenerate(
         self,
-        regenerate: Callable[[str], Awaitable[T | None]],
+        regenerate: Callable[..., Awaitable[T | None]],
         feedback: str,
         surface: str,
         character: Character | None,
+        *,
+        verdict: NoveltyVerdict | None = None,
     ) -> T | None:
         try:
+            sig = inspect.signature(regenerate)
+            accepts_verdict = "verdict" in sig.parameters or any(
+                p.kind is inspect.Parameter.VAR_KEYWORD
+                for p in sig.parameters.values()
+            )
+            if accepts_verdict:
+                return await regenerate(feedback, verdict=verdict)
             return await regenerate(feedback)
         except Exception:  # noqa: BLE001 - a failed retry is a disposal, not a crash
             _LOGGER.exception(

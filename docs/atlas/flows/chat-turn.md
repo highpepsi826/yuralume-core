@@ -73,6 +73,13 @@ sources:
   - src/kokoro_link/infrastructure/schedule/llm_planner.py
   - src/kokoro_link/infrastructure/memory/ranker.py
   - src/kokoro_link/application/services/feed_candidates.py
+  - src/kokoro_link/application/services/behavioral_pattern_service.py
+  - src/kokoro_link/infrastructure/behavior/llm_phrase_habit_extractor.py
+  - src/kokoro_link/application/services/output_quality/orchestrator.py
+  - src/kokoro_link/infrastructure/prompt/sections/order.py
+  - src/kokoro_link/infrastructure/prompt/prose_naturalness.py
+  - src/kokoro_link/application/services/self_repetition_store.py
+  - src/kokoro_link/contracts/llm.py
 symbols:
   - src/kokoro_link/application/services/character_service.py::_stamp_manual_current_intent
   - src/kokoro_link/application/services/chat_service.py::_register_recent_turns
@@ -188,6 +195,18 @@ symbols:
   - src/kokoro_link/infrastructure/schedule/llm_planner.py::LLMSchedulePlanner
   - src/kokoro_link/infrastructure/memory/ranker.py::rank_hybrid
   - src/kokoro_link/application/services/feed_candidates.py::FeedCandidateCollector
+  - src/kokoro_link/application/services/behavioral_pattern_service.py::_observe_phrase_habits
+  - src/kokoro_link/infrastructure/behavior/llm_phrase_habit_extractor.py::LLMPhraseHabitExtractor
+  - src/kokoro_link/infrastructure/prompt/sections/identity.py::_render_phrase_habit_block
+  - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_render_retry_directive_block
+  - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_render_recent_self_lines_block
+  - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_render_self_repetition_hint_block
+  - src/kokoro_link/application/services/output_quality/orchestrator.py::OutputQualityOrchestrator
+  - src/kokoro_link/infrastructure/llm/openai_compatible.py::_build_payload
+  - src/kokoro_link/infrastructure/prompt/prose_naturalness.py::PROSE_NATURALNESS_LINES
+  - src/kokoro_link/application/services/self_repetition_store.py::read_shared_self_repetition_hint
+  - src/kokoro_link/contracts/llm.py::SamplingOverrides
+  - src/kokoro_link/infrastructure/diversity/reply_evidence.py::detect_overused_phrase_habits
 ---
 
 # 流程：聊天回合
@@ -304,6 +323,13 @@ I-18 原始問題陳述是「角色好像不知道今天星期幾、明天是不
 - **天氣漂移矯正與節慶／天氣語氣原則（`B3`、`C2`、`D2`）**：
   - `application/services/schedule_weather_drift_service.py::ScheduleWeatherDriftService`（`vet()`）開頭已對齊 `character.world_awareness_enabled` 閘門（關閉時立即返回 `None`），針對當前與未來 2 段（4 小時 `_WINDOW_HORIZON`，排除 `OPERATOR_INVOLVEMENT_ROLES` 與 `encounter_partner`）改寫受天氣影響的行程；`data/prompts/schedule/weather_drift.txt` 要求因天氣突變移至室內或改法時於 `description` 保留簡短轉折原因。
   - `sections/schedule.py::_render_calendar_block` 與 `weather_freshness.py::render_weather_fact_lines` 維持事實層純淨，僅於提示外框補上節慶前中後語氣（`C2`）與顯著天氣原則（`D2`）。
+
+#### 反重複、語感與採樣層實況（`I-45`／`F-34` 已實作，2026-12-19，by Antigravity）
+
+- **`phrase_habit` 淨化與 volatile 冷卻（`Q1=A`）**：`llm_phrase_habit_extractor.py::LLMPhraseHabitExtractor`、`behavioral_pattern_service.py::_observe_phrase_habits` 與 `chat_service.py::_load_phrase_habit_lines` 以引號正規化去重並排除純稱呼與裸單字語尾助詞；`phrase_habit` 保留於快取前綴，由 `reply_evidence.py::detect_overused_phrase_habits` 於 volatile 區 `_self_repetition` 輸出高頻冷卻覆寫。
+- **`retry_directive` 排序與動態尾句**：`sections/order.py::SECTION_ORDER` 已將 `retry_directive` 移至 `instructions_footer` 之後；`OutputQualityOrchestrator` 會將 `verdict` 傳入支援該參數的 `regenerate` 回呼；`sections/dialogue.py::_render_retry_directive_block` 僅於 `lacks_novelty` 命中時要求補新細節。
+- **指紋摘要、去重複貼上與擴充觀測（`Q3=A`）**：`sections/dialogue.py::_render_recent_self_lines_block` 改輸出近 5 輪結構指紋；`register_blocks.py::render_diversity_evidence_block` 於已有獨立 `self_repetition` 區段時傳 `include_hint_text=False`；`reply_evidence.py::_cadence_evidence_lines` 新增連續 2 段、同場 ≥2 組 `*...*`、高頻助詞／省略號、連續稱呼起手與文字聊天 8 則 0 問句觀測；`self_repetition_store.py::read_shared_self_repetition_hint` 透過 `app_runtime_settings`（`self_rep_hint:` 前綴）跨進程共享。
+- **採樣參數與去 AI 腔（`Q2`、`Q4=A`）**：`contracts/llm.py::SamplingOverrides` 經熱更新 `site.llm_sampling`（`SiteSettingsHolder.llm_sampling()`）僅套用於聊天（含 tool / stream / no-tool）與主動本文生成，重試時自動昇溫；`prose_naturalness.py::PROSE_NATURALNESS_LINES` 注入快取前綴 `core_principles` 並共用至主動訊息，同步串聯 `self_repetition/extractor.txt` 與 `novelty_gate/gate.txt`。
 
 #### 長時間空白在聊天中如何呈現（查證於 bb2a588，2026-11-22）
 

@@ -148,6 +148,8 @@ class DialogueContext:
     presence_frame: PresenceFrame
     stage_nudge: bool
     due_open_loops: tuple[OpenLoop, ...] = ()
+    retry_axes: tuple[str, ...] = ()
+    cooled_phrase_habits: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
