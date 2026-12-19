@@ -32,6 +32,8 @@ sources:
   - src/kokoro_link/application/services/persona_dream_service.py
   - src/kokoro_link/application/services/relationship_coherence_service.py
   - src/kokoro_link/infrastructure/prompt/initial_relationship.py
+  - src/kokoro_link/application/services/relationship_evolution_service.py
+  - src/kokoro_link/api/routes/relationship_state.py
 symbols:
   - src/kokoro_link/application/services/feature_keys.py::FEATURE_GROUP_MEMBERS
   - src/kokoro_link/application/services/active_llm_provider.py::PreferenceBackedActiveLLMProvider
@@ -64,6 +66,10 @@ symbols:
   - src/kokoro_link/application/services/persona_dream_service.py::_run_consolidation_inner
   - src/kokoro_link/application/services/relationship_coherence_service.py::RelationshipCoherenceService
   - src/kokoro_link/infrastructure/prompt/initial_relationship.py::render_initial_relationship_seed_lines
+  - src/kokoro_link/infrastructure/prompt/initial_relationship.py::render_relationship_context_lines
+  - src/kokoro_link/application/services/relationship_evolution_service.py::RelationshipEvolutionService
+  - src/kokoro_link/infrastructure/persistence/models.py::CharacterOperatorRelationshipStateRow
+  - src/kokoro_link/api/routes/relationship_state.py::get_relationship_state
 ---
 
 # 改動地圖
@@ -526,6 +532,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 **互動熱度截斷、里程碑迴圈與記憶近因權重（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-25`（`InteractionStrengthCalculator` 改查 `MessageRow`、`RelationshipMilestoneService._latest_band` 掃描含 `band:` tag 之列）已於 Phase 1 修正；`PF-27`（`_MEMORY_PROMPT_TOP_K` 擴至 `10`＝原 8 格語意贏家＋`rank_hybrid` `reserved_recent_slots=2` 近 24h 高顯著度保底）已於 Phase 3 修正（見 [flows/chat-turn.md](flows/chat-turn.md)）。
 
 **起始關係種子寫入邊界與 Dream 管線（查證於 a3f98f8，2026-12-19，by Antigravity）：** `character_operator_relationship_seeds` 目前僅於創角（`CharacterService._save_initial_relationship_seed`）、UI 手動編輯（`initial_relationship.py::update_initial_relationship`）與稱呼改名（`RelationshipNamesService`／`TurnUndo` `address_preference`，僅改稱呼欄）寫入；`PersonaDreamService._run_consolidation_inner` 末尾各階段（Milestone → SelfReflection → DispositionDrift → BehavioralPattern → AddressPreference → `RelationshipCoherenceService`）均不回寫該表，且 `RelationshipCoherenceService` 嚴守不改動 `confirmed_by_user` 種子。`render_initial_relationship_seed_lines` 輸出的 `initial_relationship` 區段位於 `sections/order.py` volatile 區（`memory` 與 `relationship_anchor` 之間），不影響前綴快取。
+
+**分離演進中目前關係現況（查證於 I-44，2026-12-19，by Antigravity）：** 新增獨立資料表 `character_operator_relationship_states`（`CharacterOperatorRelationshipStateRow`，migration `r3l4ev0l10066`）專責存放自動演進或手動維護的目前關係現況，而 `character_operator_relationship_seeds` 永久保留不可變相遇起點與玩家授權邊界（`schedule_involvement_policy`、`proactive_permission`、`proactive_cadence_hint`）。`RelationshipEvolutionService` 掛載為 `PersonaDreamService._run_consolidation_inner` 尾段（`RelationshipCoherenceService` 之後，fail-soft；預設 48h 冷卻＋≥15 則新訊息＋成熟舊角首次 bootstrap，`manual_lock=true` 跳過）；UI／API 透過 `api/routes/relationship_state.py` 提供查詢、手動編輯／鎖定／重設與立即重新推演；6 個消費端改經 `render_relationship_context_lines`／`render_arc_planner_relationship_lines` 在既有 volatile `initial_relationship` 區段分層渲染（「目前關係現況」→「最初相遇起點」→「玩家設定的互動邊界」），`current_state` 為空時輸出與舊函式位元組完全相同。
 
 **不可違反：**
 - `content_mode` 不可由內容掃描回填（見 `invariants.md` §A）。

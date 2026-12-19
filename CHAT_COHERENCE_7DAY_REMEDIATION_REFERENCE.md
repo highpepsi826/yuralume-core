@@ -1,6 +1,6 @@
 # CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE — 7 天聊天上下文連貫性深度分析與分期修正方案
 
-- **Status:** Phase 1（`Fix 1A` / `1B` / `1C`）已部署驗證上線（`a3f98f8`，零 migration）；待 owner 試玩或核准續接 Phase 2、Phase 3（2026-12-19，by Antigravity）
+- **Status:** Phase 1–3（`Fix 1A`–`3C`，零 migration）**全部已部署驗證上線**（`a3f98f8` → `0017d34` → `71e1a0a`；2026-12-19，by Antigravity）；長期 `O1` 由 `I-44` 接續
 - **依據審查：** 本機私有唯讀審查報告 `C:\Entertainment\yuralume\reviews\2026-12-19-coherence\REVIEW_REPORT.md` 與 `incidents.json`（涵蓋 `2026-12-12 13:33` – `2026-12-19 13:33 Asia/Hong_Kong`，生產 `alembic_version = c4p0s7ag10065`，基準 commit `7f4a64f`）
 - **隱私聲明：** 本文件只記錄程式碼結構事實、統計數據與非敏感設計，不含任何對話原文、資料庫列內容、記憶文字或憑證。
 
@@ -227,7 +227,9 @@ flowchart TD
 - **Phase 2（`0017d34`，零 migration）：** **已部署驗證上線**（2026-12-19，by Antigravity）。
   - GHCR 不可變 digest：`ghcr.io/highpepsi826/yuralume-core/app@sha256:9578247011291442cc7ad0f2f0f57b7ec022f6ee842272730f7ff17c7e3436e3`。
   - Coolify compose 備份：`C:\Entertainment\yuralume\backups\coolify-compose-pre-0017d34.yml`（`8,285` bytes）；6/6 容器 `(healthy)`、`alembic_version=c4p0s7ag10065`、`/health` 3× 200 `ok`、`/api/v1/system/version` `0017d34cbb7e20cfe83b0a69452c31b10f23e88b`、代表性媒體 `1,886,388` bytes、4 個 runtime heartbeats 皆 `healthy`、雙 Telegram 帳號正常無誤。
-- **Phase 3：** 本地已實作並通過 `260 passed`、checker 全綠，準備提交並部署驗證。
+- **Phase 3（`71e1a0a`，零 migration）：** **已部署驗證上線**（2026-12-19，by Antigravity）。
+  - GHCR 不可變 digest：`ghcr.io/highpepsi826/yuralume-core/app@sha256:b15c6354b9c8193d74fa42012f379c2830fdf8e53dd92175c799b15e9c2a7f20`。
+  - Coolify compose 備份：`C:\Entertainment\yuralume\backups\coolify-compose-pre-71e1a0a.yml`（`8,285` bytes）；6/6 容器 `(healthy)`、`alembic_version=c4p0s7ag10065`、`/health` 3× 200 `ok`、`/api/v1/system/version` `71e1a0a24d3b5dadb470b06588c63ee9cac3a7de`、代表性媒體 `1,886,388` bytes、4 個 runtime heartbeats 皆 `healthy`、雙 Telegram 帳號單一 lock owner 正常無誤。
 
 ---
 
@@ -244,7 +246,7 @@ flowchart TD
 - [x] Phase 3 — `Fix 3A`（`PF-27` stage 第一人稱「我」＋golden 更新）
 - [x] Phase 3 — `Fix 3B`（`PF-27` `novelty_gate` 校準保護直接問句與親密延續）
 - [x] Phase 3 — `Fix 3C`（`PF-27` `rank_hybrid` 24h 高顯著度保底／短時效加權）
-- [ ] Phase 3 — 測試、checker、提交與部署驗證
+- [x] Phase 3 — 測試、checker、提交與部署驗證（`260 passed`，`71e1a0a` 部署驗證完成，2026-12-19，by Antigravity）
 
 ---
 

@@ -209,6 +209,7 @@ CHARACTER_ERASURE_REPOSITORY_SLOTS: tuple[str, ...] = (
     "story_arc",
     "operator_persona",
     "relationship_seed",
+    "relationship_evolution_state",
     "emotion_event",
     "behavioral_pattern",
     "self_reflection",

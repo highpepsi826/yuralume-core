@@ -62,6 +62,7 @@ class DramaToArcDraftService:
         relationship_seed_repository: (
             CharacterOperatorRelationshipSeedRepositoryPort | None
         ) = None,
+        relationship_evolution_repository=None,  # noqa: ANN001 - optional I-44 repo
         operator_profile_service=None,  # noqa: ANN001 - resolves operator id
     ) -> None:
         self._drama_service = drama_service
@@ -71,6 +72,7 @@ class DramaToArcDraftService:
         # fusion path: the two modes that put the player in the arc write
         # better beats when they know how this cast already addresses them.
         self._relationship_seed_repository = relationship_seed_repository
+        self._relationship_evolution_repository = relationship_evolution_repository
         self._operator_profile_service = operator_profile_service
 
     async def adapt(
@@ -239,7 +241,18 @@ class DramaToArcDraftService:
                     "character=%s; adapting without it", character.id,
                 )
                 continue
-            rendered = render_arc_planner_relationship_lines(seed)
+            current_state = None
+            if self._relationship_evolution_repository is not None:
+                try:
+                    current_state = await self._relationship_evolution_repository.get(
+                        character.id, operator_id,
+                    )
+                except Exception:
+                    _LOGGER.exception(
+                        "drama-to-arc relationship state unavailable character=%s",
+                        character.id,
+                    )
+            rendered = render_arc_planner_relationship_lines(seed, current_state)
             if not rendered:
                 continue
             # Grouped per character for the same reason as the fusion

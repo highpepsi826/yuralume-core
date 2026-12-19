@@ -192,6 +192,7 @@ class StoryArcService:
         relationship_seed_repository: (
             CharacterOperatorRelationshipSeedRepositoryPort | None
         ) = None,
+        relationship_evolution_repository=None,  # noqa: ANN001 - optional I-44 repo
         execution_lease: StudioExecutionLease | None = None,
         lease_heartbeat_interval_seconds: float | None = None,
     ) -> None:
@@ -233,6 +234,7 @@ class StoryArcService:
         # with no confirmed seed — render exactly the pre-OP1-A prompt:
         # the planner then judges from the character material alone.
         self._relationship_seed_repository = relationship_seed_repository
+        self._relationship_evolution_repository = relationship_evolution_repository
         # Per (template_id + lang) cache of the *translated template* so a
         # given template only pays the LLM cost once per target language;
         # bind is low-frequency but a cache keeps repeat binds free and
@@ -1084,18 +1086,29 @@ the everyday gacha never draws
         one arc, never the arc itself.
         """
         repository = self._relationship_seed_repository
+        evo_repo = self._relationship_evolution_repository
         operator_id = getattr(operator, "id", None) if operator else None
-        if repository is None or not operator_id:
+        if (repository is None and evo_repo is None) or not operator_id:
             return ()
-        try:
-            seed = await repository.get(character_id, operator_id)
-        except Exception:
-            _LOGGER.exception(
-                "arc planner relationship material unavailable character=%s; "
-                "planning without it", character_id,
-            )
-            return ()
-        return tuple(render_arc_planner_relationship_lines(seed))
+        seed = None
+        if repository is not None:
+            try:
+                seed = await repository.get(character_id, operator_id)
+            except Exception:
+                _LOGGER.exception(
+                    "arc planner relationship material unavailable character=%s; "
+                    "planning without it", character_id,
+                )
+        current_state = None
+        if evo_repo is not None:
+            try:
+                current_state = await evo_repo.get(character_id, operator_id)
+            except Exception:
+                _LOGGER.exception(
+                    "arc planner relationship evolution state unavailable character=%s",
+                    character_id,
+                )
+        return tuple(render_arc_planner_relationship_lines(seed, current_state))
 
     async def abandon_arc(self, arc_id: str) -> StoryArc | None:
         arc = await self._repository.get(arc_id)

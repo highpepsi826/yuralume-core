@@ -45,6 +45,8 @@ export interface PersonaInteractionStrength {
   computed_at: string
 }
 
+import type { RelationshipStateResponse } from './relationshipState'
+
 export interface PersonaInitialRelationship {
   relationship_label: string
   summary_lines: string[]
@@ -59,6 +61,7 @@ export interface PersonaSnapshot {
   layer5_trust: PersonaField[]
   interaction_strength: PersonaInteractionStrength | null
   initial_relationship: PersonaInitialRelationship | null
+  relationship_state?: RelationshipStateResponse | null
   pending_candidates: PersonaCandidate[]
   prompt_preview_lines: string[]
 }

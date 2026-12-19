@@ -412,6 +412,7 @@ from kokoro_link.infrastructure.repositories.in_memory_prompt_material_digests i
 )
 from kokoro_link.infrastructure.prompt.initial_relationship import (
     render_initial_relationship_seed_lines,
+    render_relationship_context_lines,
 )
 from kokoro_link.infrastructure.prompt.address_change import (
     render_address_change_lines,
@@ -1216,6 +1217,7 @@ class ChatService:
         relationship_seed_repository: (
             CharacterOperatorRelationshipSeedRepositoryPort | None
         ) = None,
+        relationship_evolution_repository=None,  # noqa: ANN001 - optional I-44 repo
         persona_curiosity_service: "PersonaCuriosityService | None" = None,
         persona_curiosity_planner: "PersonaCuriosityPlannerPort | None" = None,
         open_loop_service: "OpenLoopService | None" = None,
@@ -1399,6 +1401,7 @@ class ChatService:
         self._operator_persona_service = operator_persona_service
         self._character_social_knowledge_service = character_social_knowledge_service
         self._relationship_seed_repository = relationship_seed_repository
+        self._relationship_evolution_repository = relationship_evolution_repository
         self._persona_curiosity_service = persona_curiosity_service
         self._persona_curiosity_planner = persona_curiosity_planner
         self._open_loop_service = open_loop_service
@@ -6925,13 +6928,30 @@ class ChatService:
         character_id: str,
         operator: "OperatorProfile | None",
     ) -> list[str]:
-        if self._relationship_seed_repository is None or operator is None:
+        if operator is None:
             return []
+        seed = None
+        if self._relationship_seed_repository is not None:
+            try:
+                seed = await self._relationship_seed_repository.get(
+                    character_id, operator.id,
+                )
+            except Exception:
+                _LOGGER.exception(
+                    "initial relationship seed load failed; rendering without it",
+                )
+        current_state = None
+        if self._relationship_evolution_repository is not None:
+            try:
+                current_state = await self._relationship_evolution_repository.get(
+                    character_id, operator.id,
+                )
+            except Exception:
+                _LOGGER.exception(
+                    "relationship evolution state load failed; rendering seed only",
+                )
         try:
-            seed = await self._relationship_seed_repository.get(
-                character_id, operator.id,
-            )
-            return render_initial_relationship_seed_lines(seed)
+            return render_relationship_context_lines(seed, current_state)
         except Exception:
             _LOGGER.exception(
                 "initial relationship seed render failed; rendering without it",

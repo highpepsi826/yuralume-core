@@ -67,6 +67,7 @@ from kokoro_link.domain.value_objects.content_flow import (
 from kokoro_link.domain.value_objects.memory_kind import MemoryKind
 from kokoro_link.infrastructure.prompt.initial_relationship import (
     render_initial_relationship_seed_lines,
+    render_relationship_context_lines,
 )
 
 
@@ -148,6 +149,7 @@ class SideStorySceneMaterialProvider(StorySceneMaterialProviderPort):
         relationship_seed_repository: (
             CharacterOperatorRelationshipSeedRepositoryPort | None
         ) = None,
+        relationship_evolution_repository=None,  # noqa: ANN001 - optional I-44 repo
         conversation_repository: ConversationRepositoryPort | None = None,
         dialogue_summarizer: DialogueSummarizerPort | None = None,
         gacha_service: StoryGachaService | None = None,
@@ -155,6 +157,7 @@ class SideStorySceneMaterialProvider(StorySceneMaterialProviderPort):
     ) -> None:
         self._memories = memory_repository
         self._relationship_seeds = relationship_seed_repository
+        self._relationship_evolution_repository = relationship_evolution_repository
         self._conversations = conversation_repository
         self._dialogue_summarizer = dialogue_summarizer
         self._gacha = gacha_service
@@ -208,19 +211,28 @@ class SideStorySceneMaterialProvider(StorySceneMaterialProviderPort):
         whom what), and getting that backwards is a bug this codebase has
         already shipped once.
         """
-        if self._relationship_seeds is None:
-            return ""
-        try:
-            seed = await self._relationship_seeds.get(
-                character.id, _operator_id(character),
-            )
-        except Exception:
-            _LOGGER.exception(
-                "side story: relationship seed load failed character=%s",
-                character.id,
-            )
-            return ""
-        lines = render_initial_relationship_seed_lines(seed)
+        operator_id = _operator_id(character)
+        seed = None
+        if self._relationship_seeds is not None:
+            try:
+                seed = await self._relationship_seeds.get(character.id, operator_id)
+            except Exception:
+                _LOGGER.exception(
+                    "side story: relationship seed load failed character=%s",
+                    character.id,
+                )
+        current_state = None
+        if self._relationship_evolution_repository is not None:
+            try:
+                current_state = await self._relationship_evolution_repository.get(
+                    character.id, operator_id,
+                )
+            except Exception:
+                _LOGGER.exception(
+                    "side story: relationship evolution state load failed character=%s",
+                    character.id,
+                )
+        lines = render_relationship_context_lines(seed, current_state)
         return "\n".join(lines)
 
     async def _memory_block(self, character: Character) -> str:

@@ -55,8 +55,12 @@ from kokoro_link.domain.value_objects.profile_field import (
     EvidenceRef,
     ProfileField,
 )
+from kokoro_link.api.routes.relationship_state import (
+    RelationshipStateResponse,
+)
 from kokoro_link.infrastructure.prompt.initial_relationship import (
     render_initial_relationship_seed_lines,
+    render_relationship_context_lines,
 )
 
 logger = logging.getLogger(__name__)
@@ -193,6 +197,7 @@ class PersonaSnapshotResponse(BaseModel):
     layer5_trust: list[ProfileFieldResponse]
     interaction_strength: InteractionStrengthResponse | None
     initial_relationship: InitialRelationshipResponse | None = None
+    relationship_state: RelationshipStateResponse | None = None
     pending_candidates: list[CandidateFieldResponse]
     prompt_preview_lines: list[str] = Field(
         default_factory=list,
@@ -210,6 +215,7 @@ class PersonaSnapshotResponse(BaseModel):
         *,
         prompt_preview_lines: list[str],
         initial_relationship: InitialRelationshipResponse | None = None,
+        relationship_state: RelationshipStateResponse | None = None,
     ) -> "PersonaSnapshotResponse":
         return cls(
             character_id=persona.character_id,
@@ -224,6 +230,7 @@ class PersonaSnapshotResponse(BaseModel):
                 else None
             ),
             initial_relationship=initial_relationship,
+            relationship_state=relationship_state,
             pending_candidates=[
                 CandidateFieldResponse.from_domain(c)
                 for c in persona.pending_candidates
@@ -325,10 +332,16 @@ async def get_operator_persona(
         character_id=character_id,
         operator_id=current_user_id,
     )
+    relationship_state = await _load_relationship_state_response(
+        container,
+        character_id=character_id,
+        operator_id=current_user_id,
+    )
     return PersonaSnapshotResponse.from_domain(
         persona,
         prompt_preview_lines=preview,
         initial_relationship=initial_relationship,
+        relationship_state=relationship_state,
     )
 
 
@@ -352,6 +365,28 @@ async def _load_initial_relationship_response(
     if seed is None:
         return None
     return InitialRelationshipResponse.from_domain(seed)
+
+
+async def _load_relationship_state_response(
+    container: ServiceContainer,
+    *,
+    character_id: str,
+    operator_id: str,
+) -> RelationshipStateResponse | None:
+    repository = getattr(container, "relationship_evolution_repository", None)
+    if repository is None:
+        return None
+    try:
+        state = await repository.get(character_id, operator_id)
+    except Exception:
+        logger.exception(
+            "operator persona relationship state lookup failed",
+            extra={"character_id": character_id, "operator_id": operator_id},
+        )
+        return None
+    if state is None:
+        return None
+    return RelationshipStateResponse.from_domain(state)
 
 
 @router.get(

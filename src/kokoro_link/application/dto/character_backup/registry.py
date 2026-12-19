@@ -73,6 +73,7 @@ from kokoro_link.application.dto.character_backup.memory import (
 )
 from kokoro_link.application.dto.character_backup.persona import (
     CharacterOperatorRelationshipSeedBackupRecord,
+    CharacterOperatorRelationshipStateBackupRecord,
     OperatorAddressChangeLogBackupRecord,
     OperatorAddressPreferenceBackupRecord,
     OperatorProfileFieldBackupRecord,
@@ -338,6 +339,12 @@ CHARACTER_BACKUP_TABLE_RULES: tuple[BackupTableRule, ...] = (
         classification=BackupClassification.CARRY,
         reason="初始關係設定（玩家與角色的關係底稿）。",
         dto=CharacterOperatorRelationshipSeedBackupRecord,
+    ),
+    BackupTableRule(
+        table="character_operator_relationship_states",
+        classification=BackupClassification.CARRY,
+        reason="角色與玩家的自動演進關係現況（與不可變相遇起點分離，還原後延續目前關係階段）。",
+        dto=CharacterOperatorRelationshipStateBackupRecord,
     ),
     BackupTableRule(
         table="persona_curiosity_attempts",

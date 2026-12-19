@@ -635,6 +635,9 @@ class HumanizationSettings:
     diagnosing self-heal behaviour."""
 
     relationship_coherence_transcript_window: int = 24
+    relationship_evolution_enabled: bool = True
+    relationship_evolution_cooldown_hours: int = 48
+    relationship_evolution_min_messages: int = 15
     """How many recent raw dialogue turns feed the coherence detector as
     first-hand evidence. Bounds LLM cost; 0 disables transcript context
     (the detector then relies on seed / rename-log authority only)."""
@@ -690,6 +693,27 @@ class HumanizationSettings:
                         "TRANSCRIPT_WINDOW",
                     ),
                     default=24,
+                ),
+            ),
+            relationship_evolution_enabled=_parse_bool(
+                os.getenv("KOKORO_HUMANIZATION_RELATIONSHIP_EVOLUTION_ENABLED"),
+                default=True,
+            ),
+            relationship_evolution_cooldown_hours=max(
+                1,
+                min(
+                    168,
+                    _parse_int(
+                        os.getenv("KOKORO_HUMANIZATION_RELATIONSHIP_EVOLUTION_COOLDOWN_HOURS"),
+                        default=48,
+                    ),
+                ),
+            ),
+            relationship_evolution_min_messages=max(
+                1,
+                _parse_int(
+                    os.getenv("KOKORO_HUMANIZATION_RELATIONSHIP_EVOLUTION_MIN_MESSAGES"),
+                    default=15,
                 ),
             ),
         )

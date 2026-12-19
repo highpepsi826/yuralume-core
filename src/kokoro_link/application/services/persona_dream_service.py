@@ -132,6 +132,7 @@ class PersonaDreamService:
         # Runs after the address preference refresh so it sees the freshest
         # observed salutation. Best-effort, never blocks the dream pass.
         self._relationship_coherence_service = None
+        self._relationship_evolution_service = None
         # Optional priority gate (HUMANIZATION_ROADMAP §4.5) — when set,
         # the dream pass acquires a DREAM-priority slot before the LLM
         # call so chat / proactive paths can preempt during quiet hours
@@ -206,6 +207,9 @@ class PersonaDreamService:
         accumulates without an extra per-turn LLM call.
         """
         self._address_preference_service = service
+
+    def set_relationship_evolution_service(self, service) -> None:  # noqa: ANN001
+        self._relationship_evolution_service = service
 
     def set_relationship_coherence_service(self, service) -> None:  # noqa: ANN001
         """Late-bind the relationship-coherence self-heal service.
@@ -558,6 +562,19 @@ class PersonaDreamService:
             except Exception:
                 _LOGGER.exception(
                     "address_preference tail stage failed (char=%s op=%s)",
+                    character_id,
+                    operator_id,
+                )
+
+        # I-44 — evolving current relationship state (origin seed stays immutable).
+        if self._relationship_evolution_service is not None:
+            try:
+                await self._relationship_evolution_service.evaluate_for_pair(
+                    character_id, operator_id, now=ref,
+                )
+            except Exception:
+                _LOGGER.exception(
+                    "relationship_evolution tail stage failed (char=%s op=%s)",
                     character_id,
                     operator_id,
                 )

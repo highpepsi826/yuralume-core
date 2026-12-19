@@ -84,6 +84,7 @@ from kokoro_link.domain.value_objects.content_flow import (
 from kokoro_link.domain.value_objects.timezone import timezone_for_id
 from kokoro_link.infrastructure.prompt.initial_relationship import (
     render_initial_relationship_seed_lines,
+    render_relationship_context_lines,
 )
 
 if TYPE_CHECKING:
@@ -206,6 +207,7 @@ class ScheduleService:
         relationship_seed_repository: (
             CharacterOperatorRelationshipSeedRepositoryPort | None
         ) = None,
+        relationship_evolution_repository=None,  # noqa: ANN001 - optional I-44 repo
         operator_persona_service=None,  # noqa: ANN001 — optional app service
         operator_profile_service=None,  # noqa: ANN001 — optional, resolves primary_language
         staggering_enabled: bool = False,
@@ -242,6 +244,7 @@ class ScheduleService:
         # any hardcoded if-rain branches.
         self._weather_context_port = weather_context_port
         self._relationship_seed_repository = relationship_seed_repository
+        self._relationship_evolution_repository = relationship_evolution_repository
         self._operator_persona_service = operator_persona_service
         # Optional arc service. When wired, every plan_day call enriches
         # the planner prompt with today's scheduled beat (location, NPCs,
@@ -484,6 +487,7 @@ class ScheduleService:
             character.id, target=target,
         )
         relationship_seed = await self._load_relationship_seed(character)
+        relationship_state = await self._load_relationship_state(character)
         operator_persona_lines = await self._load_operator_persona_lines(
             character,
         )
@@ -498,8 +502,8 @@ class ScheduleService:
                 calendar_context=calendar_context,
                 weather_context=weather_context,
                 operator_relationship_context=(
-                    "\n".join(render_initial_relationship_seed_lines(
-                        relationship_seed,
+                    "\n".join(render_relationship_context_lines(
+                        relationship_seed, relationship_state,
                     ))
                 ),
                 operator_persona_lines=tuple(operator_persona_lines),
@@ -805,6 +809,7 @@ class ScheduleService:
             character.id, target=target,
         )
         relationship_seed = await self._load_relationship_seed(character)
+        relationship_state = await self._load_relationship_state(character)
         operator_persona_lines = await self._load_operator_persona_lines(
             character,
         )
@@ -818,7 +823,9 @@ class ScheduleService:
             calendar_context=calendar_context,
             weather_context=weather_context,
             operator_relationship_context="\n".join(
-                render_initial_relationship_seed_lines(relationship_seed),
+                render_relationship_context_lines(
+                    relationship_seed, relationship_state,
+                ),
             ),
             operator_persona_lines=tuple(operator_persona_lines),
             schedule_involvement_policy=(
@@ -1366,6 +1373,21 @@ class ScheduleService:
         except Exception:
             _LOGGER.exception(
                 "schedule relationship seed lookup failed character=%s",
+                character.id,
+            )
+            return None
+
+    async def _load_relationship_state(self, character: Character):
+        if self._relationship_evolution_repository is None:
+            return None
+        operator_id = getattr(character, "user_id", None) or DEFAULT_OPERATOR_ID
+        try:
+            return await self._relationship_evolution_repository.get(
+                character.id, operator_id,
+            )
+        except Exception:
+            _LOGGER.exception(
+                "schedule: relationship evolution state load failed character=%s",
                 character.id,
             )
             return None

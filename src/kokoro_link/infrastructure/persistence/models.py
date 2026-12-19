@@ -457,6 +457,64 @@ class CharacterOperatorRelationshipSeedRow(Base):
     )
 
 
+class CharacterOperatorRelationshipStateRow(Base):
+    """Evolving current relationship state per (character, operator) pair (I-44).
+
+    Separated from ``CharacterOperatorRelationshipSeedRow`` so the creation-time
+    origin stays immutable while everyday relationship status evolves via the
+    dream pass or manual player edits.
+    """
+
+    __tablename__ = "character_operator_relationship_states"
+
+    character_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("characters.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    operator_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("operator_profiles.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    current_relationship_label: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default="",
+    )
+    current_tone_distance: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default="",
+    )
+    current_familiarity_boundary: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default="",
+    )
+    current_living_arrangement: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default="",
+    )
+    evolution_summary: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default="",
+    )
+    evidence_note: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default="",
+    )
+    source: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="auto_dream", server_default="auto_dream",
+    )
+    manual_lock: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false",
+    )
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1",
+    )
+    last_evaluated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    last_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+
+
 class OperatorAddressChangeLogRow(Base):
     """Audited per-pair address change (rename log). Per-(character,
     operator, direction); a global profile rename uses the alias bridge

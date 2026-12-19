@@ -83,6 +83,23 @@ class CharacterOperatorRelationshipSeedBackupRecord(BackupRecord):
     updated_at: datetime
 
 
+class CharacterOperatorRelationshipStateBackupRecord(BackupRecord):
+    character_id: str
+    operator_id: str
+    current_relationship_label: str = ""
+    current_tone_distance: str = ""
+    current_familiarity_boundary: str = ""
+    current_living_arrangement: str = ""
+    evolution_summary: str = ""
+    evidence_note: str = ""
+    source: str = "auto_dream"
+    manual_lock: bool = False
+    version: int = 1
+    last_evaluated_at: datetime | None = None
+    last_updated_at: datetime | None = None
+    created_at: datetime
+
+
 class PersonaCuriosityAttemptBackupRecord(BackupRecord):
     id: str
     character_id: str

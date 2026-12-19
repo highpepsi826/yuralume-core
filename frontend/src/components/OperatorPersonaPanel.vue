@@ -100,8 +100,17 @@ const strengthLabel = computed(() => {
 })
 
 const initialRelationshipLabel = computed(() => {
+  const evolved = snapshot.value?.relationship_state?.current_relationship_label?.trim()
+  if (evolved) return evolved
   const label = snapshot.value?.initial_relationship?.relationship_label?.trim()
   return label || ''
+})
+
+const originRelationshipHint = computed(() => {
+  const evolved = snapshot.value?.relationship_state?.current_relationship_label?.trim()
+  const origin = snapshot.value?.initial_relationship?.relationship_label?.trim()
+  if (evolved && origin && evolved !== origin) return origin
+  return ''
 })
 
 const hasAnyConfirmed = computed(() => {
@@ -275,6 +284,9 @@ onBeforeUnmount(() => {
       <div v-if="initialRelationshipLabel" class="relationship-card">
         <span class="relationship-kicker">{{ t('operatorPersona.initialRelationship.title') }}</span>
         <span class="relationship-label">{{ initialRelationshipLabel }}</span>
+        <span v-if="originRelationshipHint" class="relationship-kicker">
+          {{ t('characterEdit.relationshipState.originBadge') }}：{{ originRelationshipHint }}
+        </span>
       </div>
 
       <!-- Layer 4: interaction strength -->

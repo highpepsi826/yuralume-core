@@ -148,6 +148,7 @@ from kokoro_link.application.services.feature_keys import (
     FEATURE_PROMPT_REWRITE,
     FEATURE_REGISTER_PROFILE,
     FEATURE_RELATIONSHIP_COHERENCE,
+    FEATURE_RELATIONSHIP_EVOLUTION,
     FEATURE_SCHEDULE_PLAN,
     FEATURE_SCHEDULE_WEATHER_DRIFT,
     FEATURE_STORY_EXPAND,
@@ -1153,6 +1154,8 @@ class ServiceContainer:
     :attr:`image_profile_registry` — tests skip video config entirely
     and the API surface degrades to 'no profile configured'."""
     operator_profile_repository: OperatorProfileRepositoryPort | None = None
+    relationship_evolution_repository: object | None = None
+    relationship_evolution_service: object | None = None
     relationship_seed_repository: (
         CharacterOperatorRelationshipSeedRepositoryPort | None
     ) = None
@@ -2810,6 +2813,12 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         relationship_seed_repository = (
             SACharacterOperatorRelationshipSeedRepository(db_session_factory)
         )
+        from kokoro_link.infrastructure.persistence.sa_relationship_evolution_repository import (
+            SARelationshipEvolutionStateRepository,
+        )
+        relationship_evolution_repository = (
+            SARelationshipEvolutionStateRepository(db_session_factory)
+        )
         from kokoro_link.infrastructure.persistence.sa_notifications import (
             SaNotificationPreferencesRepository,
             SaWebPushSubscriptionRepository,
@@ -2849,6 +2858,12 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         cloud_subscription_repository = InMemoryCloudSubscriptionRepository()
         relationship_seed_repository = (
             InMemoryCharacterOperatorRelationshipSeedRepository()
+        )
+        from kokoro_link.infrastructure.repositories.in_memory_relationship_evolution import (
+            InMemoryRelationshipEvolutionStateRepository,
+        )
+        relationship_evolution_repository = (
+            InMemoryRelationshipEvolutionStateRepository()
         )
         web_push_subscription_repository = (
             InMemoryWebPushSubscriptionRepository()
@@ -3705,6 +3720,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         event_repository=story_event_repository,
     )
     story_arc_service = StoryArcService(
+        relationship_evolution_repository=relationship_evolution_repository,
         repository=story_arc_repository,
         planner=story_arc_planner,
         local_tz=local_tz,
@@ -3741,6 +3757,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         default_primary_language=app_settings.default_primary_language,
     )
     schedule_service = ScheduleService(
+        relationship_evolution_repository=relationship_evolution_repository,
         repository=schedule_repository,
         planner=schedule_planner,
         local_tz=local_tz,
@@ -4304,6 +4321,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
                 story_arc_service=story_arc_service,
             ),
             SideStorySceneMaterialProvider(
+                relationship_evolution_repository=relationship_evolution_repository,
                 memory_repository=memory_repository,
                 relationship_seed_repository=relationship_seed_repository,
                 conversation_repository=conversation_repository,
@@ -4870,6 +4888,36 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
             relationship_coherence_service,
         )
 
+    from kokoro_link.application.services.relationship_evolution_service import (
+        RelationshipEvolutionService,
+    )
+    from kokoro_link.infrastructure.persona.llm_relationship_evolution_judge import (
+        LLMRelationshipEvolutionJudge,
+        NullRelationshipEvolutionJudge,
+    )
+    if app_settings.humanization.relationship_evolution_enabled:
+        _evolution_judge = LLMRelationshipEvolutionJudge(
+            provider=active_llm_provider,
+            feature_key=FEATURE_RELATIONSHIP_EVOLUTION,
+        )
+    else:
+        _evolution_judge = NullRelationshipEvolutionJudge()
+    relationship_evolution_service = RelationshipEvolutionService(
+        repository=relationship_evolution_repository,
+        judge=_evolution_judge,
+        seed_repository=relationship_seed_repository,
+        persona_service=operator_persona_service,
+        memory_repository=memory_repository,
+        self_reflection_repository=self_reflection_repository,
+        character_repository=character_repository,
+        operator_profile_service=operator_profile_service,
+        settings=app_settings.humanization,
+    )
+    if persona_dream_service is not None:
+        persona_dream_service.set_relationship_evolution_service(
+            relationship_evolution_service,
+        )
+
     # HUMANIZATION_ROADMAP §4.5 — LLM serialisation gate. Wired here so
     # any caller (dream service, embedding sync, proactive dispatcher)
     # can pull it through container DI without re-instantiating.
@@ -5028,6 +5076,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         operator_persona_service=operator_persona_service,
         character_social_knowledge_service=character_social_knowledge_service,
         relationship_seed_repository=relationship_seed_repository,
+        relationship_evolution_repository=relationship_evolution_repository,
         persona_curiosity_service=chat_persona_curiosity_service,
         persona_curiosity_planner=chat_persona_curiosity_planner,
         open_loop_service=open_loop_service,
@@ -5512,6 +5561,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         schedule_service=schedule_service,
         operator_persona_service=operator_persona_service,
         relationship_seed_repository=relationship_seed_repository,
+        relationship_evolution_repository=relationship_evolution_repository,
         quiet_hours_service=quiet_hours_service,
         persona_curiosity_service=proactive_persona_curiosity_service,
         persona_curiosity_planner=proactive_persona_curiosity_planner,
@@ -6376,6 +6426,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
             "story_arc": story_arc_repository,
             "operator_persona": persona_repository,
             "relationship_seed": relationship_seed_repository,
+            "relationship_evolution_state": relationship_evolution_repository,
             "emotion_event": emotion_event_repository,
             "behavioral_pattern": behavioral_pattern_repository,
             "self_reflection": self_reflection_repository,
@@ -6890,6 +6941,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
     # (converting a finished work has one price), and the same fail-soft
     # relationship material for the two modes that put the player in it.
     drama_to_arc_draft_service = DramaToArcDraftService(
+        relationship_evolution_repository=relationship_evolution_repository,
         drama_service=branching_drama_service,
         character_service=character_service,
         adapter=LLMDramaToArcAdapter(
@@ -7105,6 +7157,8 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         operator_persona_service=operator_persona_service,
         operator_persona_projection_service=operator_persona_projection_service,
         relationship_seed_repository=relationship_seed_repository,
+        relationship_evolution_repository=relationship_evolution_repository,
+        relationship_evolution_service=relationship_evolution_service,
         address_change_log_repository=address_change_log_repository,
         relationship_names_service=relationship_names_service,
         player_persona_note_repository=player_persona_note_repository,

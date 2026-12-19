@@ -126,6 +126,9 @@ from kokoro_link.api.routes.relationship_names import (
 from kokoro_link.api.routes.initial_relationship import (
     router as initial_relationship_router,
 )
+from kokoro_link.api.routes.relationship_state import (
+    router as relationship_state_router,
+)
 from kokoro_link.api.routes.proactive import router as proactive_router
 from kokoro_link.api.routes.push import router as push_router
 from kokoro_link.api.routes.public_objects import router as public_objects_router
@@ -847,6 +850,9 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
     app.include_router(relationship_names_router, prefix="/api/v1", dependencies=_auth_dep)
     app.include_router(
         initial_relationship_router, prefix="/api/v1", dependencies=_auth_dep,
+    )
+    app.include_router(
+        relationship_state_router, prefix="/api/v1", dependencies=_auth_dep,
     )
     app.include_router(
         player_persona_note_router, prefix="/api/v1", dependencies=_auth_dep,

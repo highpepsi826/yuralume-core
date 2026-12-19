@@ -1,6 +1,6 @@
 # RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE — 分離不可變相遇起點與自動演進關係現況（I-44）
 
-- **Status:** Approved — 已鎖定 `Q1`–`Q4` 決策（排程順序：**Phase 2 → Phase 3 → `I-44`**；2026-12-19，by Antigravity）
+- **Status:** Implemented & Tested — Awaiting Production Backup & Migration (`r3l4ev0l10066`) Approval（2026-12-19，by Antigravity）
 - **Backlog 對應：** `IDEAS_BACKLOG.md` **`I-44`**（Priority `1`）
 - **關聯方案：** [CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md](CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md)（`O1` 長期解）
 - **基準 commit：** `a3f98f8`（Phase 1 聊天連貫性修正已部署驗證上線）
@@ -202,17 +202,17 @@
 - **API & Frontend：** 擁有權檢查（403/404）、手動編輯切換 `source=user_manual`、`vue-tsc -b && vite build` 通過。
 
 ### 7.4 部署狀態
-- **目前狀態：** `Draft`（純設計文件，尚未修改任何 `src/`、`frontend/`、`alembic/`，尚未 commit／push／部署）。
+- **目前狀態：** 程式實作、後端單元測試（212 passed，含 24 份 `prompt_golden/` 零變更與 SQLite SA round-trip）、Alembic 單一 head（`r3l4ev0l10066`）與前端建置（`npm run build` exit 0）皆已完成；**尚未執行正式機 PG 備份、`alembic upgrade head` 或 Coolify 部署**（依 `AGENTS.md` 等待 owner 明確確認 migration 邊界）。
 
-### 7.5 有序實作檢核表（待 owner 確認後啟動）
+### 7.5 有序實作檢核表（已完成至正式機 migration 前）
 - [x] Owner 確認 §8 `Q1`–`Q4` 決策並將 `Status` 改為 `Approved`（2026-12-19，by Antigravity）
-- [ ] 新增 Domain entity、Port、ORM、Alembic migration 與 SA / InMemory repositories
-- [ ] 註冊 CB0 備份 `CARRY` 與 `CharacterDataErasure`
-- [ ] 擴充 `initial_relationship.py` renderer 並接線 6 大消費端
-- [ ] 實作 `LLMRelationshipEvolutionJudge`、`relationship_evolution.txt` 與 `RelationshipEvolutionService` 並掛入 `PersonaDreamService`
-- [ ] 新增 `relationship_state` API routes 與擴充 `operator_persona` 快照回傳
-- [ ] 更新前端 `InitialRelationshipSettingsPanel.vue`、`OperatorPersonaPanel.vue` 與 3 語系 i18n
-- [ ] 補齊單元測試、回歸 24 份 `prompt_golden/`、`npm run build`、`atlas_check.py` 與 `fork_delta_check.py`
+- [x] 新增 Domain entity、Port、ORM、Alembic migration（`r3l4ev0l10066_relationship_evolution_states.py`）與 SA / InMemory repositories
+- [x] 註冊 CB0 備份 `CARRY` 與 `CharacterDataErasure`
+- [x] 擴充 `initial_relationship.py` renderer 並接線 6 大消費端
+- [x] 實作 `LLMRelationshipEvolutionJudge`、`relationship_evolution.txt` 與 `RelationshipEvolutionService` 並掛入 `PersonaDreamService`
+- [x] 新增 `relationship_state` API routes 與擴充 `operator_persona` 快照回傳
+- [x] 更新前端 `InitialRelationshipSettingsPanel.vue`、`OperatorPersonaPanel.vue` 與 3 語系 i18n
+- [x] 補齊單元測試、回歸 24 份 `prompt_golden/`、`npm run build`、`atlas_check.py` 與 `fork_delta_check.py`
 - [ ] Scoped commit/push → GHCR image → **正式機 PG 備份 + 單次受控 migration** → Coolify 部署與驗證
 
 ---

@@ -231,6 +231,7 @@ from kokoro_link.domain.value_objects.timezone import timezone_for_id
 from kokoro_link.infrastructure.localization import localized_fallback_text
 from kokoro_link.infrastructure.prompt.initial_relationship import (
     render_initial_relationship_seed_lines,
+    render_relationship_context_lines,
 )
 from kokoro_link.infrastructure.prompt.memory_lines import format_memory_line
 from kokoro_link.infrastructure.dialogue.llm_summarizer import (
@@ -519,6 +520,7 @@ class ProactiveDispatcher:
         relationship_seed_repository: (
             CharacterOperatorRelationshipSeedRepositoryPort | None
         ) = None,
+        relationship_evolution_repository=None,  # noqa: ANN001 - optional I-44 repo
         persona_curiosity_service: "PersonaCuriosityService | None" = None,
         persona_curiosity_planner: "PersonaCuriosityPlannerPort | None" = None,
         open_loop_service: "OpenLoopService | None" = None,
@@ -609,6 +611,7 @@ class ProactiveDispatcher:
         self._player_persona_note_repository = player_persona_note_repository
         self._prompt_customization_service = prompt_customization_service
         self._relationship_seed_repository = relationship_seed_repository
+        self._relationship_evolution_repository = relationship_evolution_repository
         self._persona_curiosity_service = persona_curiosity_service
         self._persona_curiosity_planner = persona_curiosity_planner
         self._open_loop_service = open_loop_service
@@ -902,8 +905,10 @@ class ProactiveDispatcher:
         operator = await self._load_operator_profile(character)
         operator_tz = _timezone_for_operator(operator, self._local_tz)
         local_now = when.astimezone(operator_tz)
-        initial_relationship_lines = render_initial_relationship_seed_lines(
+        relationship_state = await self._load_relationship_state(character)
+        initial_relationship_lines = render_relationship_context_lines(
             relationship_seed,
+            relationship_state,
             include_proactive_permission=not has_user_started_interaction,
         )
         sent_today = await self._attempts.count_sent_today(
@@ -2889,6 +2894,21 @@ class ProactiveDispatcher:
         except Exception:
             _LOGGER.exception(
                 "proactive: relationship seed lookup failed character=%s",
+                character.id,
+            )
+            return None
+
+    async def _load_relationship_state(self, character: Character):
+        if self._relationship_evolution_repository is None:
+            return None
+        operator_id = getattr(character, "user_id", None) or DEFAULT_OPERATOR_ID
+        try:
+            return await self._relationship_evolution_repository.get(
+                character.id, operator_id,
+            )
+        except Exception:
+            _LOGGER.exception(
+                "proactive: relationship evolution state load failed character=%s",
                 character.id,
             )
             return None

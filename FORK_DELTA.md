@@ -749,3 +749,24 @@ warm／neutral 增量；其餘模式行為不變。
 | tests | `tests/unit/test_phase3_coherence_fixes.py`、`tests/unit/prompt_golden/snapshots/` |
 
 **相關 reference：** `CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md`
+
+---
+
+### F-32 — 起始關係與演進中目前關係分離（I-44）
+
+**類型：** feature / schema / prompt / frontend
+**狀態：** KEEP
+
+將不可變的創角相遇起點（`character_operator_relationship_seeds`）與隨互動自動演進的目前關係現況（`character_operator_relationship_states`）拆離：（1）新增 `RelationshipEvolutionState` domain entity、`src/kokoro_link/contracts/relationship_evolution.py` ports、`CharacterOperatorRelationshipStateRow` ORM 與 Alembic migration `alembic/versions/r3l4ev0l10066_relationship_evolution_states.py`（`down_revision = "c4p0s7ag10065"`），並註冊 `CB0` `CARRY` 備份 DTO 與 `CharacterDataErasure`；（2）擴充 `src/kokoro_link/infrastructure/prompt/initial_relationship.py`（`render_relationship_context_lines`、`render_arc_planner_relationship_lines`）並在 `current_state` 為空時維持與舊函式位元組完全相同（24 份 `prompt_golden/` 零變更），同步接線 `ChatService`、`ProactiveDispatcher`、`ScheduleService`、`StoryArcService`、`DramaToArcDraftService` 與 `SideStorySceneMaterialProvider`；`current_living_arrangement` 可隨互動演進，而 `schedule_involvement_policy`、`proactive_permission`、`proactive_cadence_hint` 嚴格保留由玩家透過不可變種子控制；（3）新增 `RelationshipEvolutionService`、`LLMRelationshipEvolutionJudge` 與 `relationship_evolution.txt`，掛載為 `PersonaDreamService` 末尾 fail-soft 階段（預設 48h 冷卻＋≥15 則新訊息＋成熟舊角首次 bootstrap，`manual_lock=true` 跳過，記憶輸入經 NSFW `content_mode`／`tags` 過濾）；（4）新增 `GET`/`PATCH`/`POST evaluate` 路由（`src/kokoro_link/api/routes/relationship_state.py`，`manual_lock` 時 `POST evaluate` 回 409）並擴充 `operator_persona` 快照回傳，更新 `InitialRelationshipSettingsPanel.vue`、`OperatorPersonaPanel.vue` 與三語 i18n。
+
+| 層 | 檔案 |
+|---|---|
+| domain / contracts | `src/kokoro_link/domain/entities/relationship_evolution_state.py`、`src/kokoro_link/contracts/relationship_evolution.py` |
+| alembic / persistence / backup / erasure | `alembic/versions/r3l4ev0l10066_relationship_evolution_states.py`、`src/kokoro_link/infrastructure/persistence/models.py`、`src/kokoro_link/infrastructure/persistence/sa_relationship_evolution_repository.py`、`src/kokoro_link/infrastructure/repositories/in_memory_relationship_evolution.py`、`src/kokoro_link/application/dto/character_backup/persona.py`、`src/kokoro_link/application/dto/character_backup/registry.py`、`src/kokoro_link/application/services/character_data_erasure.py` |
+| application / bootstrap | `src/kokoro_link/application/services/relationship_evolution_service.py`、`src/kokoro_link/application/services/persona_dream_service.py`、`src/kokoro_link/application/services/feature_keys.py`、`src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/application/services/proactive_dispatcher.py`、`src/kokoro_link/application/services/schedule_service.py`、`src/kokoro_link/application/services/story_arc_service.py`、`src/kokoro_link/application/services/drama_to_arc_draft_service.py`、`src/kokoro_link/application/services/story_scene_side_story.py`、`src/kokoro_link/bootstrap/settings.py`、`src/kokoro_link/bootstrap/container.py` |
+| infrastructure / prompts | `src/kokoro_link/infrastructure/prompt/initial_relationship.py`、`src/kokoro_link/infrastructure/persona/llm_relationship_evolution_judge.py`、`src/kokoro_link/data/prompts/persona/relationship_evolution.txt` |
+| api | `src/kokoro_link/api/routes/relationship_state.py`、`src/kokoro_link/api/routes/operator_persona.py`、`src/kokoro_link/api/app.py` |
+| frontend / i18n | `frontend/src/utils/api/relationshipState.ts`、`frontend/src/utils/api/operatorPersona.ts`、`frontend/src/components/InitialRelationshipSettingsPanel.vue`、`frontend/src/components/OperatorPersonaPanel.vue`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts` |
+| tests | `tests/unit/test_relationship_evolution.py` |
+
+**相關 reference：** `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md`

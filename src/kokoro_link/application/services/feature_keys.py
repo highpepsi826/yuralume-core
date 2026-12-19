@@ -564,6 +564,7 @@ short, observation-heavy, and may be pinned to a cheaper model."""
 
 
 FEATURE_RELATIONSHIP_COHERENCE = "relationship_coherence"
+FEATURE_RELATIONSHIP_EVOLUTION = "relationship_evolution"
 """Dream-time relationship-coherence self-heal detector.
 
 Runs from the dream-pass tail. Given authoritative address/identity facts
@@ -690,6 +691,7 @@ GLOBAL_FEATURE_KEYS: tuple[str, ...] = (
     FEATURE_PERSONA_CURIOSITY,
     FEATURE_ADDRESS_PREFERENCE_OBSERVER,
     FEATURE_RELATIONSHIP_COHERENCE,
+    FEATURE_RELATIONSHIP_EVOLUTION,
     FEATURE_EXPERIMENT_ANALYSIS,
     FEATURE_CHARACTER_ENCOUNTER_PLAN,
     FEATURE_CHARACTER_ENCOUNTER_BEATS,
@@ -800,6 +802,7 @@ FEATURE_LABELS: dict[str, str] = {
     FEATURE_PERSONA_CURIOSITY: "使用者畫像：自然探索規劃",
     FEATURE_ADDRESS_PREFERENCE_OBSERVER: "語用觀察：稱呼 / 語體偏好",
     FEATURE_RELATIONSHIP_COHERENCE: "關係稱呼一致性自癒",
+    FEATURE_RELATIONSHIP_EVOLUTION: "關係現況自動演進",
     FEATURE_EXPERIMENT_ANALYSIS: "A/B 實驗：手動分析報告",
     FEATURE_CHARACTER_ENCOUNTER_PLAN: "角色互動：自然碰面規劃",
     FEATURE_CHARACTER_ENCOUNTER_BEATS: "角色互動：話題節拍規劃",
@@ -942,6 +945,7 @@ FEATURE_GROUP_MEMBERS: dict[str, tuple[str, ...]] = {
         FEATURE_CHARACTER_CREATION_INTAKE,
         FEATURE_PERSONA_DREAM,
         FEATURE_RELATIONSHIP_COHERENCE,
+        FEATURE_RELATIONSHIP_EVOLUTION,
         FEATURE_CHARACTER_ENCOUNTER_PLAN,
         FEATURE_CHARACTER_ENCOUNTER_BEATS,
         FEATURE_EXPERIMENT_ANALYSIS,
