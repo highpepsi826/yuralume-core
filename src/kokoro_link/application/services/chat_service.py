@@ -595,6 +595,58 @@ class ChatCharacterRestoringError(RuntimeError):
     either finishes (unfreezing the character) or fails (deleting it)."""
 
 
+_IDLE_DRIFT_SLEEP_CATEGORIES: frozenset[str] = frozenset({
+    "sleep", "asleep", "nap", "napping", "rest",
+    "睡眠", "安眠", "就寢",
+})
+
+
+def _is_non_solitary_idle_activity(activity: ScheduleActivity) -> bool:
+    """Return True for sleep/rest blocks or confirmed shared activities."""
+    if (activity.category or "").strip().lower() in _IDLE_DRIFT_SLEEP_CATEGORIES:
+        return True
+    return any(
+        ref.actor_kind == "operator" and ref.role == "operator_confirmed_shared"
+        for ref in activity.participant_refs
+    )
+
+
+def _effective_idle_minutes_excluding_sleep_and_shared(
+    *,
+    last_active_at: datetime,
+    now: datetime,
+    activities: Sequence[ScheduleActivity],
+) -> float:
+    """Subtract overlapping sleep/rest and confirmed-shared spans from idle gap."""
+    last_utc = ensure_utc(last_active_at)
+    now_utc = ensure_utc(now)
+    raw_minutes = max(0.0, (now_utc - last_utc).total_seconds() / 60.0)
+    if raw_minutes <= 0.0 or not activities:
+        return raw_minutes
+    spans: list[tuple[datetime, datetime]] = []
+    for activity in activities:
+        if not _is_non_solitary_idle_activity(activity):
+            continue
+        start = max(ensure_utc(activity.start_at), last_utc)
+        end = min(ensure_utc(activity.end_at), now_utc)
+        if start < end:
+            spans.append((start, end))
+    if not spans:
+        return raw_minutes
+    spans.sort(key=lambda pair: pair[0])
+    merged_start, merged_end = spans[0]
+    excluded_seconds = 0.0
+    for start, end in spans[1:]:
+        if start <= merged_end:
+            if end > merged_end:
+                merged_end = end
+        else:
+            excluded_seconds += (merged_end - merged_start).total_seconds()
+            merged_start, merged_end = start, end
+    excluded_seconds += (merged_end - merged_start).total_seconds()
+    return max(0.0, raw_minutes - (excluded_seconds / 60.0))
+
+
 def _compute_idle_minutes(state: CharacterState, now: datetime) -> float | None:
     """Minutes since the user last sent a message, or ``None`` if unknown.
 
@@ -2390,6 +2442,7 @@ class ChatService:
             pending_state=pending_state,
             idle_minutes=idle_minutes,
             operator=operator,
+            now_utc=now_utc,
         )
         # Derived-view overlay (Phase 3.6 lite) — same as the streaming
         # path. Latest turn event's emotion_label overrides the column.
@@ -3032,6 +3085,7 @@ class ChatService:
             pending_state=pending_state,
             idle_minutes=idle_minutes,
             operator=operator,
+            now_utc=now_utc,
         )
 
         journal = await self._build_pre_turn_journal(
@@ -3889,6 +3943,49 @@ class ChatService:
                 character_id,
             )
 
+    async def _adjust_idle_minutes_for_schedule(
+        self,
+        *,
+        character: Character,
+        raw_idle_minutes: float,
+        now_utc: datetime,
+        operator: "OperatorProfile | None",
+    ) -> float:
+        """Deduct sleep/rest and confirmed-shared schedule blocks from idle gap."""
+        last_active_at = character.state.last_active_at
+        if self._schedule_service is None or last_active_at is None:
+            return raw_idle_minutes
+        if raw_idle_minutes > 48 * 60:
+            return raw_idle_minutes
+        local_tz = self._operator_timezone(operator)
+        start_date = ensure_utc(last_active_at).astimezone(local_tz).date()
+        end_date = ensure_utc(now_utc).astimezone(local_tz).date()
+        activities: list[ScheduleActivity] = []
+        current_date = start_date
+        days_checked = 0
+        while current_date <= end_date and days_checked < 3:
+            try:
+                schedule = await self._schedule_service.get_schedule(
+                    character.id, date_=current_date,
+                )
+            except Exception:
+                _LOGGER.exception(
+                    "idle_drift schedule lookup failed character=%s date=%s",
+                    character.id, current_date,
+                )
+                schedule = None
+            if schedule is not None:
+                activities.extend(schedule.activities)
+            current_date += timedelta(days=1)
+            days_checked += 1
+        if not activities:
+            return raw_idle_minutes
+        return _effective_idle_minutes_excluding_sleep_and_shared(
+            last_active_at=last_active_at,
+            now=now_utc,
+            activities=activities,
+        )
+
     async def _maybe_apply_idle_drift(
         self,
         *,
@@ -3896,6 +3993,7 @@ class ChatService:
         pending_state: CharacterState,
         idle_minutes: float | None,
         operator: "OperatorProfile | None" = None,
+        now_utc: datetime | None = None,
     ) -> CharacterState:
         """Ask the LLM how the absence affected the character, fold the
         result into ``pending_state`` so the upcoming prompt reflects
@@ -3910,19 +4008,27 @@ class ChatService:
             return pending_state
         if idle_minutes is None or idle_minutes < self._idle_drift_threshold_minutes:
             return pending_state
+        effective_idle = await self._adjust_idle_minutes_for_schedule(
+            character=character,
+            raw_idle_minutes=idle_minutes,
+            now_utc=now_utc or self._resolve_now(),
+            operator=operator,
+        )
+        if effective_idle < self._idle_drift_threshold_minutes:
+            return pending_state
         operator_language = (
             getattr(operator, "primary_language", "") or ""
         ).strip() or DEFAULT_PRIMARY_LANGUAGE
         try:
             drift = await self._call_idle_drift_judge(
                 character=character,
-                idle_minutes=idle_minutes,
+                idle_minutes=effective_idle,
                 operator_primary_language=operator_language,
             )
         except Exception:
             _LOGGER.exception(
                 "Idle-drift judge crashed character=%s idle_min=%.1f",
-                character.id, idle_minutes,
+                character.id, effective_idle,
             )
             return pending_state
         if drift.is_empty:
@@ -3947,7 +4053,7 @@ class ChatService:
             await self._track(
                 character.id, SOURCE_LLM_REFINEMENT,
                 pending_state, drifted,
-                trigger=f"idle_drift {idle_minutes:.0f}min",
+                trigger=f"idle_drift {effective_idle:.0f}min",
             )
         except Exception:  # pragma: no cover - defensive
             _LOGGER.exception("Failed to track idle-drift state change")
@@ -3956,7 +4062,7 @@ class ChatService:
             operator_id=getattr(character, "user_id", DEFAULT_OPERATOR_ID),
             before=pending_state,
             after=drifted,
-            idle_minutes=idle_minutes,
+            idle_minutes=effective_idle,
             label=drift.emotion or "",
         )
         return drifted

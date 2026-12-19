@@ -95,14 +95,19 @@ async def _prepare_harness_with_enabled_character():
 
 
 async def _seed_web_conversation(harness, character_id: str) -> None:
+    base = datetime.now(timezone.utc) - timedelta(hours=2)
     convo = Conversation.start(character_id=character_id)
-    convo = convo.append(Message(role=MessageRole.USER, content="今天有點悶"))
+    convo = convo.append(Message(
+        role=MessageRole.USER, content="今天有點悶", created_at=base,
+    ))
     convo = convo.append(Message(
         role=MessageRole.ASSISTANT, content="我陪你聊聊，先深呼吸一下",
+        created_at=base + timedelta(minutes=1),
     ))
     convo = convo.append(Message(
         role=MessageRole.ASSISTANT, content="",
         kind=MessageKind.TOOL_ONLY,
+        created_at=base + timedelta(minutes=2),
     ))
     await harness.conversation_repository.save(convo)
 
@@ -205,7 +210,7 @@ async def test_decider_sees_raw_recent_turns_with_their_timestamps() -> None:
     assert "最近幾則對話原文" in material
     # Raw text, not a paraphrase, and carrying its own anchor.
     assert "使用者：今天有點悶" in material
-    assert "剛剛]" in material
+    assert "約 2 小時前]" in material
     # Seeded seconds ago — nothing in this block may read as another day.
     for word in ("昨天", "前天", "上禮拜"):
         assert word not in material

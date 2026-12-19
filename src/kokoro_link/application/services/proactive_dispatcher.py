@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date as date_type, datetime, timedelta, timezone, tzinfo
 from typing import TYPE_CHECKING
@@ -194,6 +194,7 @@ from kokoro_link.domain.entities.channel_binding import ChannelBinding
 from kokoro_link.domain.entities.conversation import (
     Message,
     MessageAttachment,
+    MessageKind,
     MessageRole,
     SOURCE_WEB,
 )
@@ -908,7 +909,8 @@ class ProactiveDispatcher:
         sent_today = await self._attempts.count_sent_today(
             character_id, now=local_now,
         )
-        idle_minutes = _compute_idle_minutes(character, when)
+        initial_last_active_at = character.state.last_active_at
+        idle_minutes = await self._effective_idle_minutes(character, when)
         current_activity, upcoming, schedule, just_finished_activity = (
             await self._resolve_schedule(character, when)
         )
@@ -1501,6 +1503,30 @@ class ProactiveDispatcher:
             )
         decision = reviewed.decision
         attachments = reviewed.run.attachments
+
+        stale_reason = await self._pre_delivery_freshness_block_reason(
+            character_id=character_id,
+            trigger=trigger,
+            evaluation_started_at=when,
+            initial_last_active_at=initial_last_active_at,
+        )
+        if stale_reason:
+            _LOGGER.info(
+                "proactive pre-delivery aborted character=%s trigger=%s reason=%s",
+                character_id, trigger.value, stale_reason,
+            )
+            return await self._log(
+                character_id=character_id,
+                trigger=trigger,
+                outcome=ProactiveOutcome.GATE_BLOCKED,
+                reason=stale_reason,
+                metadata={
+                    "persona_curiosity": persona_curiosity_metadata,
+                    **quality_metadata,
+                    **honesty_metadata,
+                },
+                now=when,
+            )
 
         # Fan out: web (if opted in) + messaging binding (if any).
         # A failure on one target must not block the other — e.g. a
@@ -3112,9 +3138,19 @@ class ProactiveDispatcher:
         boundary_hours, spoke_since_boundary = _boundary_signal(
             messages, now=now,
         )
+        stage_hit = await self._recent_stage_activity(character.id, now=now)
+        stage_line = (
+            f"【同場互動狀態】約 {int(round(stage_hit[0]))} 分鐘前你們剛在同場頻道"
+            "（面對面共處）互動過；若此刻要主動開口，務必承接剛才面對面共處的狀態與場景，"
+            "不可突然跳題或假裝兩人整天未見。"
+            if stage_hit is not None
+            else ""
+        )
         return _RecentDialogue(
             summary="\n\n".join(
-                part for part in ((summary or "").strip(), fresh_tail) if part
+                part
+                for part in ((summary or "").strip(), fresh_tail, stage_line)
+                if part
             ),
             last_player_text=(
                 (last_player.content or "").strip() if last_player else ""
@@ -3995,6 +4031,156 @@ The invitation this dispatcher
             ),
         )
 
+    async def has_recent_sent_attempt_in_window(
+        self,
+        character_id: str,
+        *,
+        since: datetime,
+        until: datetime,
+        exclude_triggers: Sequence[ProactiveTrigger] = (),
+    ) -> bool:
+        """Return True if a SENT proactive attempt occurred in ``[since, until]``."""
+        if self._attempts is None:
+            return False
+        since_utc = ensure_utc(since)
+        until_utc = ensure_utc(until)
+        excluded = set(exclude_triggers)
+        try:
+            recent = await self._attempts.list_recent_sent(
+                character_id, limit=10,
+            )
+        except Exception:
+            _LOGGER.exception(
+                "proactive recent-sent window probe failed character=%s",
+                character_id,
+            )
+            return False
+        for attempt in recent:
+            if attempt.trigger in excluded:
+                continue
+            decided_utc = ensure_utc(attempt.decided_at)
+            if since_utc <= decided_utc <= until_utc:
+                return True
+        return False
+
+    async def _effective_idle_minutes(
+        self, character: Character, now: datetime,
+    ) -> float | None:
+        """Compute idle minutes using both ``last_active_at`` and latest message."""
+        idle = _compute_idle_minutes(character, now)
+        if self._conversations is None:
+            return idle
+        try:
+            recent = await self._conversations.recent_messages_for_character(
+                character.id, limit=1, exclude_tool_only=True,
+            )
+        except Exception:
+            _LOGGER.exception(
+                "proactive effective idle lookup failed character=%s",
+                character.id,
+            )
+            return idle
+        if not recent:
+            return idle
+        msg_ts = getattr(recent[-1], "created_at", None)
+        if msg_ts is None:
+            return idle
+        msg_idle = max(
+            0.0, (ensure_utc(now) - ensure_utc(msg_ts)).total_seconds() / 60.0,
+        )
+        return msg_idle if idle is None else min(idle, msg_idle)
+
+    async def _recent_stage_activity(
+        self,
+        character_id: str,
+        *,
+        now: datetime,
+        window: timedelta = timedelta(minutes=60),
+    ) -> tuple[float, str] | None:
+        """Return ``(minutes_ago, source)`` for the newest recent stage chat turn."""
+        if self._conversations is None:
+            return None
+        now_utc = ensure_utc(now)
+        best: tuple[float, str] | None = None
+        for src in _STAGE_CONVERSATION_SOURCES:
+            try:
+                conv = await self._conversations.latest_for_character(
+                    character_id, source=src,
+                )
+            except Exception:
+                _LOGGER.exception(
+                    "proactive stage activity probe failed character=%s source=%s",
+                    character_id, src,
+                )
+                continue
+            if conv is None or not conv.messages:
+                continue
+            for msg in reversed(conv.messages):
+                if msg.kind is not MessageKind.CHAT:
+                    continue
+                msg_ts = getattr(msg, "created_at", None)
+                if msg_ts is None:
+                    break
+                elapsed = now_utc - ensure_utc(msg_ts)
+                if timedelta(0) <= elapsed <= window:
+                    minutes = elapsed.total_seconds() / 60.0
+                    if best is None or minutes < best[0]:
+                        best = (minutes, src)
+                break
+        return best
+
+    async def _pre_delivery_freshness_block_reason(
+        self,
+        *,
+        character_id: str,
+        trigger: ProactiveTrigger,
+        evaluation_started_at: datetime,
+        initial_last_active_at: datetime | None,
+    ) -> str | None:
+        """Abort unsolicited proactive delivery if chat progressed during eval."""
+        if trigger in (
+            ProactiveTrigger.PENDING_FOLLOW_UP,
+            ProactiveTrigger.SCHEDULED_PROMISE,
+            ProactiveTrigger.ADMIN_REACTIVATION,
+        ):
+            return None
+        eval_start_utc = ensure_utc(evaluation_started_at)
+        initial_last_utc = (
+            ensure_utc(initial_last_active_at)
+            if initial_last_active_at is not None
+            else None
+        )
+        try:
+            fresh = await self._characters.get(character_id)
+        except Exception:
+            _LOGGER.exception(
+                "proactive pre-delivery character reload failed character=%s",
+                character_id,
+            )
+            fresh = None
+        if fresh is not None and fresh.state.last_active_at is not None:
+            fresh_last_utc = ensure_utc(fresh.state.last_active_at)
+            if fresh_last_utc > eval_start_utc or (
+                initial_last_utc is not None and fresh_last_utc > initial_last_utc
+            ):
+                return "conversation updated during proactive evaluation"
+        if self._conversations is not None:
+            try:
+                recent = await self._conversations.recent_messages_for_character(
+                    character_id, limit=1, exclude_tool_only=True,
+                )
+            except Exception:
+                _LOGGER.exception(
+                    "proactive pre-delivery message probe failed character=%s",
+                    character_id,
+                )
+                recent = []
+            if recent:
+                msg_ts = getattr(recent[-1], "created_at", None)
+                if msg_ts is not None and ensure_utc(msg_ts) > eval_start_utc:
+                    return "new message arrived during proactive evaluation"
+        return None
+
 
 def _beat_awaiting_the_player(
     arc: StoryArc, *, today: date_type,
@@ -4029,6 +4215,15 @@ def _beat_awaiting_the_player(
         return None
     due.sort(key=lambda beat: (beat.scheduled_date, beat.sequence))
     return due[0]
+
+
+_STAGE_CONVERSATION_SOURCES: tuple[str, ...] = (
+    "telegram_stage",
+    "web_stage",
+    "whatsapp_stage",
+    "discord_stage",
+    "line_stage",
+)
 
 
 def _compute_idle_minutes(

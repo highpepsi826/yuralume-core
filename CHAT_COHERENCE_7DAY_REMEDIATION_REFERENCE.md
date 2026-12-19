@@ -1,6 +1,6 @@
 # CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE — 7 天聊天上下文連貫性深度分析與分期修正方案
 
-- **Status:** Approved — Phase 1（`Fix 1A` / `1B` / `1C`）核准實作並部署驗證；完成後再接 Phase 2、Phase 3（2026-12-19，by Antigravity）
+- **Status:** Phase 1（`Fix 1A` / `1B` / `1C`）已部署驗證上線（`a3f98f8`，零 migration）；待 owner 試玩或核准續接 Phase 2、Phase 3（2026-12-19，by Antigravity）
 - **依據審查：** 本機私有唯讀審查報告 `C:\Entertainment\yuralume\reviews\2026-12-19-coherence\REVIEW_REPORT.md` 與 `incidents.json`（涵蓋 `2026-12-12 13:33` – `2026-12-19 13:33 Asia/Hong_Kong`，生產 `alembic_version = c4p0s7ag10065`，基準 commit `7f4a64f`）
 - **隱私聲明：** 本文件只記錄程式碼結構事實、統計數據與非敏感設計，不含任何對話原文、資料庫列內容、記憶文字或憑證。
 
@@ -221,8 +221,10 @@ flowchart TD
 
 ## 8. 部署狀態
 
-- **目前狀態：** 尚未動工、尚未修改任何 `src/` 檔案、尚未 commit／push／部署。
-- **核准後流程：** 每期獨立實作 → 跑對應測試與 checker → commit/push `local/customizations` → 等 GHCR image → 部署 Coolify 四個 app 角色 → 驗證健康與實測體感後更新 `UPDATE_PROGRESS_LOG.md`。
+- **Phase 1（`a3f98f8`，零 migration）：** **已部署驗證上線**（2026-12-19，by Antigravity）。
+  - GHCR 不可變 digest：`ghcr.io/highpepsi826/yuralume-core/app@sha256:57bf4f2be631525528a655245a54ac872cde91b0efe00b6cb4fd1583b3c0784a`（因 `gh` Actions API 403 rate limit，直接於主機透過 `docker buildx imagetools inspect` 查證 `:sha-a3f98f8` 與 `:local` 皆為此 digest）。
+  - Coolify compose 備份：`C:\Entertainment\yuralume\backups\coolify-compose-pre-a3f98f8.yml`（`8,288` bytes）；6/6 容器 `(healthy)`、`alembic_version=c4p0s7ag10065`、`/health` 3× 200 `ok`、`/api/v1/system/version` `a3f98f8c9ab69fc9121b8f5b75a4483506664183`、代表性媒體 `1,886,388` bytes、4 個 runtime heartbeats 皆 `healthy`、雙 Telegram 帳號單一 lock owner 正常無誤。
+- **Phase 2 / Phase 3：** 尚未動工，待 owner 確認後啟動。
 
 ---
 
@@ -232,9 +234,9 @@ flowchart TD
 - [x] Phase 1 — `Fix 1A`（`PF-22` 區間互動證據＋`operator_confirmed_shared` 無反證判 `VERIFIED`＋Feed `ONLY_AFTER`）
 - [x] Phase 1 — `Fix 1B`（`PF-24` `prompt_material_digest` 本地時區＋移除未來節拍）
 - [x] Phase 1 — `Fix 1C`（`PF-25` `InteractionStrengthCalculator` 改讀 `MessageRow`＋`_latest_band` 篩 `band:*` tag）
-- [ ] Phase 1 — 測試、checker、提交與部署驗證（unit tests `235 passed`，待部署驗證）
-- [ ] Phase 2 — `Fix 2A`（`PF-23` `idle_drift` 扣除睡眠同睡＋跨日排程繼承）
-- [ ] Phase 2 — `Fix 2B`（`PF-26` proactive 二次新鮮度／stage 抑制／早安去重＋Feed 矛盾抑制）
+- [x] Phase 1 — 測試、checker、提交與部署驗證（unit tests `235 passed`，`a3f98f8` 部署驗證完成，2026-12-19，by Antigravity）
+- [x] Phase 2 — `Fix 2A`（`PF-23` `idle_drift` 扣除睡眠同睡＋跨日排程繼承）
+- [x] Phase 2 — `Fix 2B`（`PF-26` proactive 二次新鮮度／stage 抑制／早安去重＋Feed 矛盾抑制）
 - [ ] Phase 2 — 測試、checker、提交與部署驗證
 - [ ] Phase 3 — `Fix 3A`（`PF-27` stage 第一人稱「我」＋golden 更新）
 - [ ] Phase 3 — `Fix 3B`（`PF-27` `novelty_gate` 校準保護直接問句與親密延續）

@@ -63,7 +63,11 @@ async def test_silence_candidate_fires_when_only_telegram_history_exists() -> No
     tg_conv = Conversation.start(
         character_id=character.id, source="telegram",
     ).append(
-        Message(role=MessageRole.USER, content="hi from tg"),
+        Message(
+            role=MessageRole.USER,
+            content="hi from tg",
+            created_at=datetime.now(timezone.utc) - timedelta(hours=12),
+        ),
     )
     await convos.save(tg_conv)
 

@@ -402,6 +402,12 @@ def _build_prompt(
             "（例：「家（與使用者同住）」或起始關係描述的住所名稱），不要另造一間"
             f"「{character.name}的家」。外出、工作、上課、採買等時段仍照角色自己的生活安排。",
         )
+    if "前一晚過夜延續事實" in recent_dialogue_summary:
+        location_rule_lines.append(
+            "- 若上方「前一晚過夜延續事實」指出前一晚與使用者同場過夜或在外留宿，"
+            "今日凌晨 00:00 的睡眠與隔早起床活動必須承接該實際過夜地點，"
+            "且睡眠／同醒活動標註與使用者共同參與，不要擅自切回單人或不同住處。",
+        )
     body = get_default_loader().render(
         "schedule/planner",
         date_iso=date_.isoformat(),

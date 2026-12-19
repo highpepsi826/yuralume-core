@@ -47,6 +47,7 @@ Rationale" below. This is a working suggestion, not an approval.
 
 | ID | Idea | Area | Status | Priority | Ref | Updated |
 |---|---|---|---|---|---|---|
+| I-44 | Separate immutable relationship origin (e.g. started as online friends) from evolving current relationship state (auto-updated by dream/milestones with manual override) | Relationship / Character | approved | 1 | `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md` | 2026-12-19 |
 | I-07 | Primary/secondary API rotation: fail over to another API on error, optional per feature | Providers | idea | 2 | - | 2026-10-21 |
 | I-02 | TTS integration | Voice | idea | 3 | - | 2026-10-21 |
 | I-03 | Voice messages in Telegram and web chat | Voice / Telegram / Web | idea | 4 | - | 2026-10-21 |
@@ -75,10 +76,10 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-38 | Tune local ComfyUI Workflow (`F-20`) image generation quality (cluttered/noisy outputs; inspect CFG/temperature and prompt adaptation; deferred while GPT image covers SFW) | Media / Local | idea | 14 | `COMFYUI_WORKFLOW_PROVIDER_IMPLEMENTATION_REFERENCE.md` | 2026-12-12 |
 | I-41 | Optional player personal schedule (need not be filled out); characters can autonomously decide whether to coordinate/adjust around player's entries | Schedule / Player / Prompt | idea | 7 | - | 2026-12-12 |
 | I-43 | Image generation resilience & retry/fallback for LumeGram (and image providers): transient 5xx/504 timeouts drop feed post images to text-only with no retry | Media / Feed / Providers | idea | - | - | 2026-12-13 |
-| I-44 | Separate immutable relationship origin (e.g. started as online friends) from evolving current relationship state (auto-updated by dream/milestones with manual override) | Relationship / Character | idea | - | `CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md` | 2026-12-19 |
 
 ## Priority Rationale
 
+- **1 I-44 relationship origin vs current state**: raised to #1 (2026-12-19, by Antigravity) alongside the 7-day chat coherence remediation so old creation seeds stop clashing with current relationship stage; design drafted in `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md`.
 - **1 I-09 memory**: `done (core)` — archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 - **2 I-07 API rotation**: provider outages affect every feature; needed as a
   foundation before I-10 (local model with cloud fallback).
@@ -426,6 +427,7 @@ Group notes:
 
 - 痛點（2026-12-19 7 天審查）：目前 `character_operator_relationship_seeds` 只有一組欄位，同時扮演「當初怎麼認識」與「現在是什麼關係」，導致角色常駐帶著過時的起始設定（如仍以為尚未面基或分開住），但 owner 又希望角色談及往事時仍記得彼此從網友開始。
 - 方向：拆分「起點背景（Immutable Origin，永久保留）」與「目前關係現況（Current Relationship State，由夜間 dream／高顯著度關係里程碑提煉更新，並保留手動覆寫權限）」。
+- 設計文件（`Status: Draft`）：[RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md](RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md)（待 owner 確認 `Q1`–`Q4` 與 Phase 2／3 實作順序選項 A/B/C）。
 - 相關：`CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md`、`PENDING_FIXES.md`（`PF-25`）。
 
 ## Change Log
@@ -433,6 +435,8 @@ Group notes:
 Earlier Change Log entries (2026-10-21 through 2026-12-13 `I-40 → done`) are
 archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 
+- 2026-12-19 Owner approved I-44 (Q1–Q4 locked, sequence Phase 2 → Phase 3 → I-44). (by Antigravity)
+- 2026-12-19 Raised I-44 priority to 1, marked designed, and drafted `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md` (awaiting owner approval on Q1–Q4 and Phase 2/3 sequencing). (by Antigravity)
 - 2026-12-19 Updated I-07 (added owner requirement for bounded per-request / first-token timeout before failover) and added I-44 (separate immutable relationship origin from evolving current relationship state); bumped `Next ID: I-45`. (by Antigravity)
 - 2026-12-13 Added I-43 (image generation resilience & LumeGram text-only fallback optimization after production feed post hit transient upstream 504 with no retry; baseline recorded in docs/atlas/change-map.md §8, relates to I-07 and PF-18). (by Antigravity)
 - 2026-12-13 Archived 13 completed/merged/parked items (I-09, I-15, I-18, I-26, I-30, I-31, I-34, I-35, I-36, I-37, I-39, I-40, I-42) and historical Change Log entries (2026-10-21 to 2026-12-13) into `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`; set `Next ID: I-44`. (by Antigravity)

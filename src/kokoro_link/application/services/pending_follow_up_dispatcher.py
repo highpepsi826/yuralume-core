@@ -92,6 +92,7 @@ from kokoro_link.application.services.ongoing_interaction import (
     minutes_since_active_conversation,
 )
 from kokoro_link.application.services.schedule_service import ScheduleService
+from kokoro_link.contracts.clock import ensure_utc
 from kokoro_link.contracts.dialogue_summarizer import DialogueSummarizerPort
 from kokoro_link.contracts.messaging import OutboundAttachment
 from kokoro_link.contracts.observability import (
@@ -159,6 +160,11 @@ _MEDIA_DELIVERY_FAILURE_RE = re.compile(
     re.IGNORECASE,
 )
 
+
+_MORNING_GREETING_PROMISE_RE = re.compile(
+    r"早安|起床|叫我起|叫醒|醒來|早上好|good\s+morning|wake\s+me",
+    re.IGNORECASE,
+)
 
 _UNIFIED_TIMELINE_LIMIT = 80
 """Rows read for the I-19 "are they talking" check and the unified summary."""
@@ -611,6 +617,16 @@ class PendingFollowUpDispatcher:
                     "active (last exchange %d min ago)", row.id, held_minutes,
                 )
                 return False
+        local_tz = await self._resolve_operator_timezone(character)
+        if await self._should_skip_duplicate_morning_promise(
+            character=character, row=row, local_tz=local_tz, now=now,
+        ):
+            _LOGGER.info(
+                "scheduled-promise tick: skipping duplicate morning greeting "
+                "id=%s (proactive already sent this morning)", row.id,
+            )
+            await self._repository.save(row.cancelled(now=now))
+            return False
         _LOGGER.info(
             "scheduled-promise tick: releasing id=%s intent=%r",
             row.id, row.promise_intent[:80],
@@ -655,7 +671,6 @@ class PendingFollowUpDispatcher:
             if resolving.messages else ""
         )
         operator_language = await self._resolve_operator_language(character)
-        local_tz = await self._resolve_operator_timezone(character)
         # Same single resolution as the busy-defer path above.
         sink, player_persona_note = await self._resolve_release_target(character)
         compose_input = ScheduledPromiseComposeInput(
@@ -732,6 +747,57 @@ class PendingFollowUpDispatcher:
             sink=sink,
             now=now,
         )
+
+    async def _should_skip_duplicate_morning_promise(
+        self,
+        *,
+        character: Character,
+        row: PendingFollowUp,
+        local_tz: tzinfo,
+        now: datetime,
+    ) -> bool:
+        """Skip a plain morning greeting promise when proactive already sent one."""
+        if len(row.scheduled_promise_obligations) > 1:
+            return False
+        promise_text = row.messages[0].content if row.messages else ""
+        if promise_intent_has_media_obligation(
+            f"{row.promise_intent} {promise_text}"
+        ):
+            return False
+        now_utc = ensure_utc(now)
+        local_now = now_utc.astimezone(local_tz)
+        if not (5 <= local_now.hour <= 11):
+            return False
+        if not _MORNING_GREETING_PROMISE_RE.search(
+            f"{row.promise_intent} {promise_text}"
+        ):
+            return False
+        has_recent_sent = getattr(
+            self._proactive_dispatcher,
+            "has_recent_sent_attempt_in_window",
+            None,
+        )
+        if not callable(has_recent_sent):
+            return False
+        morning_start_local = local_now.replace(
+            hour=5, minute=0, second=0, microsecond=0,
+        )
+        window_start = max(
+            morning_start_local.astimezone(timezone.utc),
+            ensure_utc(row.queued_at),
+        )
+        try:
+            return bool(await has_recent_sent(
+                character.id,
+                since=window_start,
+                until=now_utc,
+                exclude_triggers=(ProactiveTrigger.SCHEDULED_PROMISE,),
+            ))
+        except Exception:
+            _LOGGER.exception(
+                "scheduled-promise morning dedup probe failed id=%s", row.id,
+            )
+            return False
 
     async def _compose(
         self,

@@ -826,7 +826,13 @@ async def test_legacy_user_message_unblocks_when_last_active_missing() -> None:
     )
     conversation = Conversation.start(character_id=character.id)
     await harness.conversation_repository.save(
-        conversation.append(Message(role=MessageRole.USER, content="你好")),
+        conversation.append(
+            Message(
+                role=MessageRole.USER,
+                content="你好",
+                created_at=datetime.now(timezone.utc) - timedelta(hours=2),
+            )
+        ),
     )
     decider = _FixedDecider(ProactiveDecision(True, "ok", "hi"))
     dispatcher, _ = _make_dispatcher(harness, decider=decider)

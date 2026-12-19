@@ -714,3 +714,20 @@ warm／neutral 增量；其餘模式行為不變。
 | tests | `tests/unit/test_phase1_coherence_fixes.py`、`tests/unit/test_shared_activity_evidence.py` |
 
 **相關 reference：** `CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md`
+
+---
+
+### F-30 — 7 天連貫性修復 Phase 2（`idle_drift` 扣睡眠／同睡、跨日過夜延續、主動二次新鮮度與早安去重、Feed 同場矛盾抑制）
+
+**類型：** bugfix / behavior / quality
+**狀態：** KEEP
+
+修復 7 天唯讀審查定位的兩項零 migration P1 缺陷：（1）`PF-23`：`src/kokoro_link/application/services/chat_service.py` 新增 `_effective_idle_minutes_excluding_sleep_and_shared`（`_adjust_idle_minutes_for_schedule`）於計算 `idle_drift` 前扣除睡眠／休息與 `operator_confirmed_shared` 區間（合併重疊區間，48h 以上長離線維持原值）；`src/kokoro_link/application/services/schedule_service.py` 新增 `_build_overnight_carryover_note` 讀取前晚 `>= 21:00` 或跨日的共同／睡眠地點活動與深夜 `stage` 同場對話，並於 `src/kokoro_link/infrastructure/schedule/llm_planner.py::_build_prompt` 附加隔日 00:00 睡眠／同醒地點承接規則；（2）`PF-26`：維持 `HeuristicProactiveGate` 10 分鐘冷卻不變，`src/kokoro_link/application/services/proactive_dispatcher.py` 新增 `_effective_idle_minutes`（併查最新落庫訊息）、`_recent_stage_activity`（60 分鐘內於 `_summarize_recent_dialogue` 注入 `【同場互動狀態】`）、送出前 `_pre_delivery_freshness_block_reason` 二次新鮮度檢查與 `has_recent_sent_attempt_in_window`；`src/kokoro_link/application/services/pending_follow_up_dispatcher.py` 新增 `_should_skip_duplicate_morning_promise` 於同晨已發過早安且無媒體義務時略過重複 `SCHEDULED_PROMISE`；`src/kokoro_link/application/services/feed_candidates.py` 新增 `_has_recent_stage_activity` 於活躍 `stage` 期間抑制 `_collect_silence` 與未驗證單人睡眠／日常貼文候選。
+
+| 層 | 檔案 |
+|---|---|
+| application | `src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/application/services/schedule_service.py`、`src/kokoro_link/application/services/proactive_dispatcher.py`、`src/kokoro_link/application/services/pending_follow_up_dispatcher.py`、`src/kokoro_link/application/services/feed_candidates.py` |
+| infrastructure | `src/kokoro_link/infrastructure/schedule/llm_planner.py` |
+| tests | `tests/unit/test_phase2_coherence_fixes.py`、`tests/unit/test_proactive_dispatcher.py`、`tests/unit/test_proactive_dispatcher_dialogue_summary.py`、`tests/unit/test_feed_candidate_silence_source.py` |
+
+**相關 reference：** `CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md`

@@ -53,6 +53,7 @@ from kokoro_link.domain.entities.behavioral_pattern import (
     BehavioralPattern,
 )
 from kokoro_link.domain.entities.character import Character
+from kokoro_link.domain.entities.conversation import MessageKind
 from kokoro_link.domain.entities.character_operator_relationship_seed import (
     CharacterOperatorRelationshipSeed,
 )
@@ -92,6 +93,17 @@ if TYPE_CHECKING:
     from kokoro_link.application.services.story_arc_service import StoryArcService
 
 _LOGGER = logging.getLogger(__name__)
+
+_STAGE_CONVERSATION_SOURCES: tuple[str, ...] = (
+    "telegram_stage",
+    "web_stage",
+    "whatsapp_stage",
+    "discord_stage",
+    "line_stage",
+)
+_OVERNIGHT_SLEEP_CATEGORIES: frozenset[str] = frozenset({
+    "sleep", "asleep", "睡眠", "安眠", "就寢",
+})
 
 _DEFAULT_UPCOMING_LIMIT = 3
 # How far back we still consider an activity "just finished" — the point
@@ -448,6 +460,12 @@ class ScheduleService:
         summary = await self._summarize_recent_dialogue(
             character, local_tz=local_tz,
         )
+        overnight_note = await self._build_overnight_carryover_note(
+            character, target=target, local_tz=local_tz,
+        )
+        combined_summary = "\n\n".join(
+            part for part in (summary.strip(), overnight_note.strip()) if part
+        )
         today_beat, upcoming = await self._collect_arc_beats(
             character=character, target=target,
         )
@@ -474,7 +492,7 @@ class ScheduleService:
                 character=character,
                 date_=target,
                 local_tz=local_tz,
-                recent_dialogue_summary=summary,
+                recent_dialogue_summary=combined_summary,
                 today_beat=today_beat,
                 upcoming_beats=upcoming,
                 calendar_context=calendar_context,
@@ -754,6 +772,12 @@ class ScheduleService:
         summary = await self._summarize_recent_dialogue(
             character, local_tz=local_tz,
         )
+        overnight_note = await self._build_overnight_carryover_note(
+            character, target=target, local_tz=local_tz,
+        )
+        combined_summary = "\n\n".join(
+            part for part in (summary.strip(), overnight_note.strip()) if part
+        )
         today_beat, upcoming = await self._collect_arc_beats(
             character=character, target=target,
         )
@@ -788,7 +812,7 @@ class ScheduleService:
             character=character,
             date_=target,
             local_tz=local_tz,
-            recent_dialogue_summary=summary,
+            recent_dialogue_summary=combined_summary,
             today_beat=today_beat,
             upcoming_beats=upcoming,
             calendar_context=calendar_context,
@@ -811,6 +835,95 @@ class ScheduleService:
         )
         await self._repository.save(schedule)
         return schedule
+
+    # -- overnight carryover input (PF-23) -------------------------------- #
+
+    async def _build_overnight_carryover_note(
+        self,
+        character: Character,
+        *,
+        target: date,
+        local_tz: tzinfo,
+    ) -> str:
+        """Surface previous-night shared stay / sleep location and late stage facts."""
+        facts: list[str] = []
+        prev_date = target - timedelta(days=1)
+        try:
+            prev_schedule = await self._repository.get(character.id, prev_date)
+        except Exception:
+            _LOGGER.exception(
+                "overnight carryover: previous schedule load failed character=%s date=%s",
+                character.id, prev_date,
+            )
+            prev_schedule = None
+        if prev_schedule is not None:
+            for activity in prev_schedule.activities:
+                end_local = activity.end_at.astimezone(local_tz)
+                ends_late = (
+                    (end_local.date() == prev_date and end_local.hour >= 21)
+                    or end_local.date() >= target
+                )
+                if not ends_late:
+                    continue
+                is_confirmed_shared = any(
+                    ref.actor_kind == "operator"
+                    and ref.role == "operator_confirmed_shared"
+                    for ref in activity.participant_refs
+                )
+                is_sleep = (
+                    (activity.category or "").strip().lower()
+                    in _OVERNIGHT_SLEEP_CATEGORIES
+                )
+                loc = (activity.location or "").strip()
+                desc = (activity.description or "").strip()
+                if is_confirmed_shared or (is_sleep and loc):
+                    shared_tag = "與使用者共同參與" if is_confirmed_shared else "睡眠地點"
+                    loc_clause = f"｜地點：{loc}" if loc else ""
+                    facts.append(f"- {desc or '晚間活動'}（{shared_tag}{loc_clause}）")
+
+        if self._conversation_repository is not None:
+            latest_stage_local: datetime | None = None
+            for src in _STAGE_CONVERSATION_SOURCES:
+                try:
+                    conv = await self._conversation_repository.latest_for_character(
+                        character.id, source=src,
+                    )
+                except Exception:
+                    _LOGGER.exception(
+                        "overnight carryover: stage conv load failed character=%s source=%s",
+                        character.id, src,
+                    )
+                    continue
+                if conv is None or not conv.messages:
+                    continue
+                for msg in reversed(conv.messages):
+                    if msg.kind is not MessageKind.CHAT:
+                        continue
+                    msg_ts = msg.created_at
+                    if msg_ts.tzinfo is None:
+                        msg_ts = msg_ts.replace(tzinfo=timezone.utc)
+                    msg_local = msg_ts.astimezone(local_tz)
+                    in_late_window = (
+                        (msg_local.date() == prev_date and msg_local.hour >= 21)
+                        or (msg_local.date() == target and msg_local.hour < 4)
+                    )
+                    if in_late_window and (
+                        latest_stage_local is None or msg_local > latest_stage_local
+                    ):
+                        latest_stage_local = msg_local
+                    break
+            if latest_stage_local is not None:
+                facts.append(
+                    f"- 深夜同場互動：{latest_stage_local.strftime('%m-%d %H:%M')} "
+                    "仍有面對面共處對話紀錄（若當晚為留宿／同睡情境，請延續共處與該地點）。"
+                )
+        if not facts:
+            return ""
+        return (
+            "前一晚過夜延續事實（規劃 00:00 睡眠與隔早起床時必須承接，"
+            "不可擅自改回單人或不同住處）：\n"
+            + "\n".join(facts)
+        )
 
     # -- recent-day activity input (CF5) ---------------------------------- #
 

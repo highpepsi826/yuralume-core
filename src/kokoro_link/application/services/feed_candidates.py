@@ -39,7 +39,7 @@ from kokoro_link.contracts.repositories import ConversationRepositoryPort
 from kokoro_link.contracts.schedule_repository import ScheduleRepositoryPort
 from kokoro_link.contracts.story_arc import StoryArcRepositoryPort
 from kokoro_link.domain.entities.character import Character
-from kokoro_link.domain.entities.conversation import MessageRole
+from kokoro_link.domain.entities.conversation import MessageKind, MessageRole
 from kokoro_link.domain.services.shared_activity_evidence import (
     OperatorPresenceEvidence,
     SharedActivityEvidence,
@@ -147,6 +147,19 @@ _SHARED_CLAIM_HINT_CLAUSES: dict[SharedClaimPolicy, str] = {
 }
 """Only the two restrictive policies add a clause — ``VERIFIED`` and
 ``NOT_APPLICABLE`` leave the hint exactly as it was."""
+
+
+_STAGE_CONVERSATION_SOURCES: tuple[str, ...] = (
+    "telegram_stage",
+    "web_stage",
+    "whatsapp_stage",
+    "discord_stage",
+    "line_stage",
+)
+_SOLO_STAGE_SUPPRESS_CATEGORIES: frozenset[str] = frozenset({
+    "sleep", "asleep", "nap", "napping", "rest", "routine", "morning",
+    "睡眠", "安眠", "就寢", "日常",
+})
 
 
 def _shared_activity_snippets(
@@ -271,6 +284,10 @@ class FeedCandidateCollector:
             and (now - activity.end_at) <= self._schedule_window
             and (activity.description or "").strip()
         ]
+        stage_active = (
+            await self._has_recent_stage_activity(character.id, now)
+            if eligible_activities else False
+        )
         recent_messages: list | None = None
         if self._conversations is not None and any(
             any(ref.actor_kind == "operator" for ref in activity.participant_refs)
@@ -314,6 +331,16 @@ class FeedCandidateCollector:
                 has_user_message_in_window=has_in_window,
                 assume_confirmed_shared_occurred=self._assume_confirmed_shared_occurred,
             )
+            if (
+                stage_active
+                and (
+                    not evidence.involves_operator
+                    or evidence.policy is not SharedClaimPolicy.VERIFIED
+                )
+                and (activity.category or "").strip().lower()
+                in _SOLO_STAGE_SUPPRESS_CATEGORIES
+            ):
+                continue
             hint = (
                 f"角色剛結束「{description}」這項活動（{location_clause}），"
                 "用第一人稱發一篇短動態，分享當下的感受、累或滿足、"
@@ -470,11 +497,20 @@ class FeedCandidateCollector:
         )
         if not recent:
             return ()
-        # Use the character's ``last_active_at`` as the silence anchor:
-        # it's the single cross-source "last interaction" instant the
-        # turn pipeline maintains, so we don't have to merge per-message
-        # ``created_at`` across web / telegram / line threads here.
+        if await self._has_recent_stage_activity(character.id, now):
+            return ()
+        # Use the newest of ``last_active_at`` and latest persisted message
+        # timestamp so active chat/stage turns never trigger a false silence post.
         last_active = character.state.last_active_at
+        newest_msg_at = getattr(recent[-1], "created_at", None)
+        if newest_msg_at is not None:
+            newest_utc = to_timezone(newest_msg_at, timezone.utc)
+            if last_active is None:
+                last_active = newest_utc
+            else:
+                last_active = max(
+                    to_timezone(last_active, timezone.utc), newest_utc,
+                )
         if last_active is None:
             return ()
         if (now - last_active) < self._silence:
@@ -494,6 +530,42 @@ class FeedCandidateCollector:
                 f"沉默時間：{int((now - last_active).total_seconds() // 3600)} 小時",
             ),
         ),)
+
+    async def _has_recent_stage_activity(
+        self,
+        character_id: str,
+        now: datetime,
+        *,
+        window: timedelta = timedelta(minutes=60),
+    ) -> bool:
+        """Return True if any stage co-presence thread has a recent chat turn."""
+        if self._conversations is None:
+            return False
+        now_utc = to_timezone(now, timezone.utc)
+        for src in _STAGE_CONVERSATION_SOURCES:
+            try:
+                conv = await self._conversations.latest_for_character(
+                    character_id, source=src,
+                )
+            except Exception:
+                _LOGGER.exception(
+                    "feed stage activity probe failed character=%s source=%s",
+                    character_id, src,
+                )
+                continue
+            if conv is None or not conv.messages:
+                continue
+            for msg in reversed(conv.messages):
+                if msg.kind is not MessageKind.CHAT:
+                    continue
+                msg_ts = getattr(msg, "created_at", None)
+                if msg_ts is None:
+                    break
+                elapsed = now_utc - to_timezone(msg_ts, timezone.utc)
+                if timedelta(0) <= elapsed <= window:
+                    return True
+                break
+        return False
 
     async def _collect_birthday(
         self, character: Character, now: datetime, local_tz: tzinfo,

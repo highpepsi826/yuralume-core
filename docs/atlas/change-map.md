@@ -26,6 +26,12 @@ sources:
   - src/kokoro_link/application/services/feed_candidates.py
   - src/kokoro_link/application/services/feed_composer_service.py
   - src/kokoro_link/infrastructure/image/openai_provider.py
+  - src/kokoro_link/application/services/character_service.py
+  - src/kokoro_link/api/routes/initial_relationship.py
+  - src/kokoro_link/application/services/relationship_names_service.py
+  - src/kokoro_link/application/services/persona_dream_service.py
+  - src/kokoro_link/application/services/relationship_coherence_service.py
+  - src/kokoro_link/infrastructure/prompt/initial_relationship.py
 symbols:
   - src/kokoro_link/application/services/feature_keys.py::FEATURE_GROUP_MEMBERS
   - src/kokoro_link/application/services/active_llm_provider.py::PreferenceBackedActiveLLMProvider
@@ -52,6 +58,12 @@ symbols:
   - src/kokoro_link/application/services/feed_candidates.py::FeedCandidateCollector
   - src/kokoro_link/application/services/feed_composer_service.py::FeedComposerService
   - src/kokoro_link/infrastructure/image/openai_provider.py::OpenAIImageProvider
+  - src/kokoro_link/application/services/character_service.py::_save_initial_relationship_seed
+  - src/kokoro_link/api/routes/initial_relationship.py::update_initial_relationship
+  - src/kokoro_link/application/services/relationship_names_service.py::RelationshipNamesService
+  - src/kokoro_link/application/services/persona_dream_service.py::_run_consolidation_inner
+  - src/kokoro_link/application/services/relationship_coherence_service.py::RelationshipCoherenceService
+  - src/kokoro_link/infrastructure/prompt/initial_relationship.py::render_initial_relationship_seed_lines
 ---
 
 # 改動地圖
@@ -236,7 +248,7 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 `conflict_response_style`（`register_blocks.py` 的「關係衝突時的行為」）；
 見 `flows/proactive-message.md` 的 PF-16 段。）
 
-（查證於 7f4a64f，2026-12-19，by Antigravity：`HeuristicProactiveGate` 與 `ProactiveDispatcher` 目前無活躍 `stage` 同場抑制，且 `SCHEDULED_PROMISE` 繞過常規檢查無同晨早安去重，見 [flows/proactive-message.md](flows/proactive-message.md) 與 `PENDING_FIXES.md` `PF-26`。）
+（查證於 7f4a64f，2026-12-19，by Antigravity：`PF-26` 已於 Phase 2 修正——`HeuristicProactiveGate` 維持 10 分鐘冷卻，`ProactiveDispatcher` 補入 `_effective_idle_minutes`、`_recent_stage_activity`（60 分鐘內注入 `【同場互動狀態】`）、送出前 `_pre_delivery_freshness_block_reason` 二次新鮮度檢查與 `has_recent_sent_attempt_in_window`；`PendingFollowUpDispatcher._should_skip_duplicate_morning_promise` 略過同晨重複早安，詳見 [flows/proactive-message.md](flows/proactive-message.md)。）
 
 **檔案：**
 - `application/services/proactive_dispatcher.py`（90 天內 8 次）
@@ -291,7 +303,7 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 （I-19 Part 2）；`modify` 仍只限今日。細節見 #6「I-19 之後的約定流程」。
 （查證於 I-19 的 source 改動，2026-11-22）
 
-**過夜／共同活動證據盲區與跨日排程缺口（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-22`（`derive_shared_activity_evidence` 區間訊息證據＋`operator_confirmed_shared` 無反證判 `VERIFIED`）已於 Phase 1 修正；`PF-23`（`LLMSchedulePlanner.plan_day` 跨日繼承留宿狀態與 `idle_drift` 扣睡眠）仍待 Phase 2（見 [flows/chat-turn.md](flows/chat-turn.md)）。
+**過夜／共同活動證據盲區與跨日排程缺口（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-22`（`derive_shared_activity_evidence` 區間訊息證據＋`operator_confirmed_shared` 無反證判 `VERIFIED`）已於 Phase 1 修正；`PF-23`（`chat_service.py::_maybe_apply_idle_drift` 扣除睡眠與共同活動區間、`schedule_service.py::_build_overnight_carryover_note` 與 `llm_planner.py::_build_prompt` 跨日延續過夜地點／共處）已於 Phase 2 修正（見 [flows/chat-turn.md](flows/chat-turn.md)）。
 
 **必跑測試：** `tests/unit/test_schedule_service.py`（16）、`_calendar`(8)、
 `_cross_instance`(7)、`_future_commitment`(5)、`_weather_refresh`(7)、
@@ -487,7 +499,7 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 - `FeedComposerService._maybe_generate_image`（`application/services/feed_composer_service.py`）採 fail-soft：呼叫 `_render_feed_image` 遇到 `ImageGenerationError`、未預期例外或空輸出時，寫入一筆 `status=failed`、`artifact_count=0` 的 `generation_usage_events`，記 warning 並**降級為純文字貼文**（`FeedPost.image_url=None`，但仍保留已套用風格的 `image_prompt`）。
 - `OpenAIImageProvider.generate`（`infrastructure/image/openai_provider.py`）單次 `httpx.AsyncClient.post`（預設 `timeout_seconds=180.0`），遇非 200（含 5xx / 504）**不重試**，直接拋出 `ImageGenerationError`。
 
-**`FeedCandidateCollector._collect_schedule` 共用 `last_active_at` 證據盲區（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-22`（區間訊息證據與 `assume_confirmed_shared_occurred`）已於 Phase 1 修正，活動結束後 `ONLY_AFTER` 不再誤降級已驗證共同活動；`PF-26` 活躍 stage 候選抑制仍待 Phase 2。
+**`FeedCandidateCollector._collect_schedule` 共用 `last_active_at` 證據盲區（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-22`（區間訊息證據與 `assume_confirmed_shared_occurred`）已於 Phase 1 修正，活動結束後 `ONLY_AFTER` 不再誤降級已驗證共同活動；`PF-26`（活躍 `stage` 期間透過 `_has_recent_stage_activity` 抑制沉默與單人睡眠／日常候選）已於 Phase 2 修正。
 
 **必跑測試：** `tests/unit/test_feed_composer_service.py`（55）、
 `test_llm_feed_composer_parse_robustness.py`（9）、`test_llm_feed_composer_video.py`（18）、
@@ -512,6 +524,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 `MemoryRepositoryPort`。
 
 **互動熱度截斷、里程碑迴圈與記憶近因權重（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-25`（`InteractionStrengthCalculator` 改查 `MessageRow`、`RelationshipMilestoneService._latest_band` 掃描含 `band:` tag 之列）已於 Phase 1 修正；`PF-27`（`rank_hybrid` 近因保底槽）仍待 Phase 3（見 [flows/chat-turn.md](flows/chat-turn.md)）。
+
+**起始關係種子寫入邊界與 Dream 管線（查證於 a3f98f8，2026-12-19，by Antigravity）：** `character_operator_relationship_seeds` 目前僅於創角（`CharacterService._save_initial_relationship_seed`）、UI 手動編輯（`initial_relationship.py::update_initial_relationship`）與稱呼改名（`RelationshipNamesService`／`TurnUndo` `address_preference`，僅改稱呼欄）寫入；`PersonaDreamService._run_consolidation_inner` 末尾各階段（Milestone → SelfReflection → DispositionDrift → BehavioralPattern → AddressPreference → `RelationshipCoherenceService`）均不回寫該表，且 `RelationshipCoherenceService` 嚴守不改動 `confirmed_by_user` 種子。`render_initial_relationship_seed_lines` 輸出的 `initial_relationship` 區段位於 `sections/order.py` volatile 區（`memory` 與 `relationship_anchor` 之間），不影響前綴快取。
 
 **不可違反：**
 - `content_mode` 不可由內容掃描回填（見 `invariants.md` §A）。
