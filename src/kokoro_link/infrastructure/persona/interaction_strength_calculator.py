@@ -13,13 +13,13 @@ problem the per-character persona pivot was meant to fix.
 Signal sources
 --------------
 
-- ``turn_journals`` filtered by ``character_id``: one row per chat
-  turn (user→assistant exchange). Used for total / recent message
-  counts and the first-contact date. Messages themselves have no
-  ``created_at`` column, so turn_journals is the authoritative
-  timeline. Yuralume is single-operator today, so every turn
-  implicitly belongs to ``DEFAULT_OPERATOR_ID``; the operator_id
-  parameter is carried for the future multi-operator world.
+- ``messages`` joined through ``conversations.character_id`` where
+  ``messages.role = 'user'``: counts durable user-authored messages and
+  the first-contact date across every channel without being capped by
+  ``turn_journals`` undo-retention pruning (``keep=5`` per conversation,
+  PF-25). Yuralume is single-operator today, so every turn implicitly
+  belongs to ``DEFAULT_OPERATOR_ID``; the operator_id parameter is
+  carried for the future multi-operator world.
 - ``story_arc_beats`` joined through ``story_arcs.character_id``,
   ``status='realized'``: counts narrative milestones this character
   has lived through with the operator.
@@ -47,10 +47,19 @@ from kokoro_link.infrastructure.persistence.branching_drama_models import (
     BranchingDramaSessionRow,
 )
 from kokoro_link.infrastructure.persistence.models import (
+    ConversationRow,
+    MessageRow,
     StoryArcBeatRow,
     StoryArcRow,
-    TurnJournalRow,
 )
+
+
+def _as_utc(value: datetime) -> datetime:
+    return (
+        value.astimezone(timezone.utc)
+        if value.tzinfo is not None
+        else value.replace(tzinfo=timezone.utc)
+    )
 
 
 class InteractionStrengthCalculator:
@@ -120,11 +129,17 @@ class InteractionStrengthCalculator:
     async def _earliest_turn_at(
         self, session: AsyncSession, character_id: str,
     ) -> datetime | None:
-        stmt = select(func.min(TurnJournalRow.created_at)).where(
-            TurnJournalRow.character_id == character_id,
+        stmt = (
+            select(func.min(MessageRow.created_at))
+            .join(ConversationRow, MessageRow.conversation_id == ConversationRow.id)
+            .where(
+                ConversationRow.character_id == character_id,
+                MessageRow.role == "user",
+            )
         )
         result = await session.execute(stmt)
-        return result.scalar_one_or_none()
+        value = result.scalar_one_or_none()
+        return _as_utc(value) if value is not None else None
 
     async def _count_turns_since(
         self,
@@ -133,11 +148,16 @@ class InteractionStrengthCalculator:
         character_id: str,
         since: datetime | None,
     ) -> int:
-        stmt = select(func.count(TurnJournalRow.id)).where(
-            TurnJournalRow.character_id == character_id,
+        stmt = (
+            select(func.count(MessageRow.id))
+            .join(ConversationRow, MessageRow.conversation_id == ConversationRow.id)
+            .where(
+                ConversationRow.character_id == character_id,
+                MessageRow.role == "user",
+            )
         )
         if since is not None:
-            stmt = stmt.where(TurnJournalRow.created_at >= since)
+            stmt = stmt.where(MessageRow.created_at >= since)
         result = await session.execute(stmt)
         value = result.scalar_one_or_none()
         return int(value or 0)
@@ -145,14 +165,18 @@ class InteractionStrengthCalculator:
     async def _longest_session_minutes(
         self, session: AsyncSession, character_id: str,
     ) -> int:
-        """Approximate: a "session" is a run of turns inside the same
+        """Approximate: a "session" is a run of user messages inside the same
         conversation with < 30-minute gaps. Computed in Python over the
         sorted timeline — small data volume, simple to read."""
         stmt = (
-            select(TurnJournalRow.conversation_id, TurnJournalRow.created_at)
-            .where(TurnJournalRow.character_id == character_id)
+            select(MessageRow.conversation_id, MessageRow.created_at)
+            .join(ConversationRow, MessageRow.conversation_id == ConversationRow.id)
+            .where(
+                ConversationRow.character_id == character_id,
+                MessageRow.role == "user",
+            )
             .order_by(
-                TurnJournalRow.conversation_id, TurnJournalRow.created_at,
+                MessageRow.conversation_id, MessageRow.created_at,
             )
         )
         result = await session.execute(stmt)
@@ -164,7 +188,8 @@ class InteractionStrengthCalculator:
         session_start: datetime | None = None
         prev_at: datetime | None = None
         gap = timedelta(minutes=30)
-        for conv_id, created_at in rows:
+        for conv_id, raw_created_at in rows:
+            created_at = _as_utc(raw_created_at)
             if current_conv != conv_id or prev_at is None:
                 current_conv = conv_id
                 session_start = created_at

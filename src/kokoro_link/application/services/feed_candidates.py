@@ -39,7 +39,9 @@ from kokoro_link.contracts.repositories import ConversationRepositoryPort
 from kokoro_link.contracts.schedule_repository import ScheduleRepositoryPort
 from kokoro_link.contracts.story_arc import StoryArcRepositoryPort
 from kokoro_link.domain.entities.character import Character
+from kokoro_link.domain.entities.conversation import MessageRole
 from kokoro_link.domain.services.shared_activity_evidence import (
+    OperatorPresenceEvidence,
     SharedActivityEvidence,
     SharedClaimPolicy,
     derive_shared_activity_evidence,
@@ -152,6 +154,13 @@ def _shared_activity_snippets(
 ) -> tuple[str, ...]:
     if not evidence.involves_operator:
         return ()
+    if (
+        evidence.policy is SharedClaimPolicy.VERIFIED
+        and evidence.presence is not OperatorPresenceEvidence.DURING_ACTIVITY
+    ):
+        return (
+            "使用者參與狀態：使用者事前已確認一同參與且無反證，視為兩人如約共同度過",
+        )
     snippet = _SHARED_CLAIM_SNIPPETS.get(evidence.policy)
     return (snippet,) if snippet else ()
 
@@ -183,6 +192,7 @@ class FeedCandidateCollector:
         memory_salience_threshold: float = 0.55,
         memory_freshness_hours: int = 12,
         silence_hours: float = 8.0,
+        assume_confirmed_shared_occurred: bool = False,
     ) -> None:
         self._feed = feed_posts
         self._schedules = schedules
@@ -194,6 +204,7 @@ class FeedCandidateCollector:
         self._memory_salience = memory_salience_threshold
         self._memory_freshness = timedelta(hours=memory_freshness_hours)
         self._silence = timedelta(hours=silence_hours)
+        self._assume_confirmed_shared_occurred = bool(assume_confirmed_shared_occurred)
 
     async def collect(
         self,
@@ -254,15 +265,30 @@ class FeedCandidateCollector:
         schedule = await self._schedules.get(character.id, today)
         if schedule is None:
             return ()
+        eligible_activities = [
+            activity for activity in schedule.activities
+            if activity.end_at < now
+            and (now - activity.end_at) <= self._schedule_window
+            and (activity.description or "").strip()
+        ]
+        recent_messages: list | None = None
+        if self._conversations is not None and any(
+            any(ref.actor_kind == "operator" for ref in activity.participant_refs)
+            for activity in eligible_activities
+        ):
+            try:
+                recent_messages = await self._conversations.recent_messages_for_character(
+                    character.id, limit=80, exclude_tool_only=True,
+                )
+            except Exception:
+                _LOGGER.exception(
+                    "feed schedule evidence message lookup failed character=%s",
+                    character.id,
+                )
+                recent_messages = None
         out: list[FeedCandidate] = []
-        for activity in schedule.activities:
-            if activity.end_at >= now:
-                continue
-            if (now - activity.end_at) > self._schedule_window:
-                continue
+        for activity in eligible_activities:
             description = (activity.description or "").strip()
-            if not description:
-                continue
             location = (activity.location or "").strip()
             location_clause = f"在{location}" if location else ""
             # CF4: the wall is public and permanent, so an unproven
@@ -272,9 +298,21 @@ class FeedCandidateCollector:
             # *plan*; whether it happened with the operator is a separate
             # structured question, answered here and handed to the
             # composer as facts + a rule.
+            has_in_window: bool | None = None
+            if recent_messages is not None:
+                start_utc = to_timezone(activity.start_at, timezone.utc)
+                end_utc = to_timezone(activity.end_at, timezone.utc)
+                has_in_window = any(
+                    msg.role is MessageRole.USER
+                    and getattr(msg, "created_at", None) is not None
+                    and start_utc <= to_timezone(msg.created_at, timezone.utc) < end_utc
+                    for msg in recent_messages
+                )
             evidence = derive_shared_activity_evidence(
                 activity,
                 last_active_at=character.state.last_active_at,
+                has_user_message_in_window=has_in_window,
+                assume_confirmed_shared_occurred=self._assume_confirmed_shared_occurred,
             )
             hint = (
                 f"角色剛結束「{description}」這項活動（{location_clause}），"

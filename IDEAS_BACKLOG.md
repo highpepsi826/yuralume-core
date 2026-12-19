@@ -3,7 +3,7 @@
 This file collects brainstormed ideas and development notes for this local
 fork. It is shared by Claude Code, Codex, and Antigravity.
 
-- **Next ID: I-44** (never reuse any active, archived, or retired ID).
+- **Next ID: I-45** (never reuse any active, archived, or retired ID).
 - Completed, merged, and parked items (plus older Change Log entries) are
   archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md` (read-only history).
 
@@ -75,6 +75,7 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-38 | Tune local ComfyUI Workflow (`F-20`) image generation quality (cluttered/noisy outputs; inspect CFG/temperature and prompt adaptation; deferred while GPT image covers SFW) | Media / Local | idea | 14 | `COMFYUI_WORKFLOW_PROVIDER_IMPLEMENTATION_REFERENCE.md` | 2026-12-12 |
 | I-41 | Optional player personal schedule (need not be filled out); characters can autonomously decide whether to coordinate/adjust around player's entries | Schedule / Player / Prompt | idea | 7 | - | 2026-12-12 |
 | I-43 | Image generation resilience & retry/fallback for LumeGram (and image providers): transient 5xx/504 timeouts drop feed post images to text-only with no retry | Media / Feed / Providers | idea | - | - | 2026-12-13 |
+| I-44 | Separate immutable relationship origin (e.g. started as online friends) from evolving current relationship state (auto-updated by dream/milestones with manual override) | Relationship / Character | idea | - | `CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md` | 2026-12-19 |
 
 ## Priority Rationale
 
@@ -155,6 +156,7 @@ Group notes:
 - 痛點：現在的 API 經常不穩、斷線。既然已設定多個 API，應可輪換。
 - 待設計的問題：
   - 如何判定真的不會再回應（timeout/重試次數），避免重覆回覆？
+  - **需設定合理的單次請求／首字 timeout 上限**（2026-12-19 owner 補充，by Antigravity）：避免像 `hezubus.cc` 單次 `ConnectTimeout` 掛起數百秒（實測曾達 762.8s）才觸發輪換。
   - 主 API 掛了，下一個用哪個（優先順序/fallback 鏈）？
   - 不同 API 的功能（例：vision、tool call、上下文長度）是否對得上？
 - 功能需可選擇性開啟。需仔細分析設計。
@@ -420,10 +422,17 @@ Group notes:
   - 評估 LumeGram 貼文「已保留 `image_prompt` 但 `image_url=None`」是否提供延後補圖或手動補生圖能力。
 - 相關：`I-07`、`PENDING_FIXES.md`（`PF-18` 同類 LLM 無重試問題）、`docs/atlas/change-map.md` §8。
 
+### I-44 分離「關係起點（不可變）」與「目前關係現況（隨互動演進）」
+
+- 痛點（2026-12-19 7 天審查）：目前 `character_operator_relationship_seeds` 只有一組欄位，同時扮演「當初怎麼認識」與「現在是什麼關係」，導致角色常駐帶著過時的起始設定（如仍以為尚未面基或分開住），但 owner 又希望角色談及往事時仍記得彼此從網友開始。
+- 方向：拆分「起點背景（Immutable Origin，永久保留）」與「目前關係現況（Current Relationship State，由夜間 dream／高顯著度關係里程碑提煉更新，並保留手動覆寫權限）」。
+- 相關：`CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md`、`PENDING_FIXES.md`（`PF-25`）。
+
 ## Change Log
 
 Earlier Change Log entries (2026-10-21 through 2026-12-13 `I-40 → done`) are
 archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 
+- 2026-12-19 Updated I-07 (added owner requirement for bounded per-request / first-token timeout before failover) and added I-44 (separate immutable relationship origin from evolving current relationship state); bumped `Next ID: I-45`. (by Antigravity)
 - 2026-12-13 Added I-43 (image generation resilience & LumeGram text-only fallback optimization after production feed post hit transient upstream 504 with no retry; baseline recorded in docs/atlas/change-map.md §8, relates to I-07 and PF-18). (by Antigravity)
 - 2026-12-13 Archived 13 completed/merged/parked items (I-09, I-15, I-18, I-26, I-30, I-31, I-34, I-35, I-36, I-37, I-39, I-40, I-42) and historical Change Log entries (2026-10-21 to 2026-12-13) into `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`; set `Next ID: I-44`. (by Antigravity)

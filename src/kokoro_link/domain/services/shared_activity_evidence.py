@@ -142,6 +142,8 @@ def derive_shared_activity_evidence(
     *,
     last_active_at: datetime | None,
     interaction_history_known: bool = True,
+    has_user_message_in_window: bool | None = None,
+    assume_confirmed_shared_occurred: bool = False,
 ) -> SharedActivityEvidence:
     """Read the operator's involvement in ``activity`` off structured data.
 
@@ -150,6 +152,16 @@ def derive_shared_activity_evidence(
     spoken" (a fact) from "this call site cannot see the character state"
     (ignorance) — both block a shared claim, but only the first may be
     narrated as such.
+    ``has_user_message_in_window`` supplies direct interval evidence when
+    the caller checked stored messages across ``[start_at, end_at)``,
+    preventing a later message (``ONLY_AFTER``) from erasing proven
+    in-window participation.
+    ``assume_confirmed_shared_occurred`` enables semi-autonomous shared
+    continuity (owner 2026-12-19 decision, PF-22 / I-27 direction): an
+    ``operator_confirmed_shared`` block without contradiction is treated
+    as ``VERIFIED`` even when no text message arrived during it (such as
+    overnight sleep). Pending, expired, and wish roles remain strictly
+    ``SOLO_ONLY``.
     """
     ref = _operator_ref(activity)
     if ref is None:
@@ -159,15 +171,21 @@ def derive_shared_activity_evidence(
         activity,
         last_active_at=last_active_at,
         interaction_history_known=interaction_history_known,
+        has_user_message_in_window=has_user_message_in_window,
     )
     if role in _SOLO_ONLY_ROLES:
         policy = SharedClaimPolicy.SOLO_ONLY
     elif role in _AGREED_ROLES:
-        policy = (
-            SharedClaimPolicy.VERIFIED
-            if presence is OperatorPresenceEvidence.DURING_ACTIVITY
-            else SharedClaimPolicy.UNVERIFIED
-        )
+        if presence is OperatorPresenceEvidence.DURING_ACTIVITY:
+            policy = SharedClaimPolicy.VERIFIED
+        elif (
+            assume_confirmed_shared_occurred
+            and role == OPERATOR_CONFIRMED_SHARED_ROLE
+            and presence is not OperatorPresenceEvidence.NEVER
+        ):
+            policy = SharedClaimPolicy.VERIFIED
+        else:
+            policy = SharedClaimPolicy.UNVERIFIED
     else:  # pragma: no cover - guarded by OPERATOR_ANY_INVOLVEMENT_ROLES
         return SharedActivityEvidence()
     return SharedActivityEvidence(
@@ -192,7 +210,10 @@ def _presence(
     *,
     last_active_at: datetime | None,
     interaction_history_known: bool,
+    has_user_message_in_window: bool | None = None,
 ) -> OperatorPresenceEvidence:
+    if has_user_message_in_window is True:
+        return OperatorPresenceEvidence.DURING_ACTIVITY
     if not interaction_history_known:
         return OperatorPresenceEvidence.UNKNOWN
     if last_active_at is None:

@@ -65,6 +65,14 @@ sources:
   - src/kokoro_link/contracts/outbound_deliveries.py
   - src/kokoro_link/infrastructure/messaging/telegram/parser.py
   - src/kokoro_link/infrastructure/messaging/telegram/adapter.py
+  - src/kokoro_link/application/services/operator_persona_service.py
+  - src/kokoro_link/infrastructure/persona/interaction_strength_calculator.py
+  - src/kokoro_link/infrastructure/persistence/sa_turn_journal_repository.py
+  - src/kokoro_link/application/services/relationship_milestone_service.py
+  - src/kokoro_link/infrastructure/schedule/llm_aftermath.py
+  - src/kokoro_link/infrastructure/schedule/llm_planner.py
+  - src/kokoro_link/infrastructure/memory/ranker.py
+  - src/kokoro_link/application/services/feed_candidates.py
 symbols:
   - src/kokoro_link/application/services/character_service.py::_stamp_manual_current_intent
   - src/kokoro_link/application/services/chat_service.py::_register_recent_turns
@@ -166,6 +174,20 @@ symbols:
   - src/kokoro_link/domain/value_objects/presence_frame.py::external_stage
   - src/kokoro_link/infrastructure/messaging/telegram/parser.py::_apply_italic_entities
   - src/kokoro_link/infrastructure/messaging/telegram/adapter.py::TelegramAdapter
+  - src/kokoro_link/application/services/chat_service.py::_digest_emotion_lines
+  - src/kokoro_link/application/services/chat_service.py::_digest_story_arc_lines
+  - src/kokoro_link/application/services/chat_service.py::_digest_feed_lines
+  - src/kokoro_link/application/services/chat_service.py::_maybe_apply_idle_drift
+  - src/kokoro_link/application/services/chat_service.py::_reply_quality_risk_score
+  - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_render_response_format_instruction
+  - src/kokoro_link/application/services/operator_persona_service.py::_render_layer4
+  - src/kokoro_link/infrastructure/persona/interaction_strength_calculator.py::InteractionStrengthCalculator
+  - src/kokoro_link/infrastructure/persistence/sa_turn_journal_repository.py::SaTurnJournalRepository
+  - src/kokoro_link/application/services/relationship_milestone_service.py::RelationshipMilestoneService
+  - src/kokoro_link/infrastructure/schedule/llm_aftermath.py::_CLAIM_RULES
+  - src/kokoro_link/infrastructure/schedule/llm_planner.py::LLMSchedulePlanner
+  - src/kokoro_link/infrastructure/memory/ranker.py::rank_hybrid
+  - src/kokoro_link/application/services/feed_candidates.py::FeedCandidateCollector
 ---
 
 # 流程：聊天回合
@@ -761,6 +783,14 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
 - **資料表與容量上限**：`ConversationOpenLoopRow`（`infrastructure/persistence/models.py`、`alembic/versions/a2o9p3n10064_conversation_open_loops.py`）儲存每組 `(character_id, operator_id)` 尚未結案的玩家近況／待辦（status 為 `open`／`asked`／`resolved`／`expired`／`dismissed`）。`OpenLoopService`（`application/services/open_loop_service.py`）強制進行中上限 **5** 筆、正規化主題去重、預設追蹤時間 `+18h`、過期 `+7d`（上限 `+14d`），且 `asked` 後 **48h** 未回覆於下次讀取時惰性標記 `expired`。`content_mode == "nsfw"` 時跳過新建。
 - **聊天與主動投放**：`ChatService._load_due_open_loops` 每次讀取前先清理過期，再取最多 2 筆到期項目填入 `DialogueContext.due_open_loops`，由 `sections/order.py` volatile 區的 `"open_loops"`（`render_open_loops_lines`）渲染，空時回 `[]` 不動到 `stable_prefix`。`ProactiveDispatcher` 透過 `get_due_for_proactive` 取最多 1 筆放進 `ProactiveContext.due_open_loops` 並由 `LLMProactiveDecider` 渲染柔和提示，且僅於 `ProactiveOutcome.SENT` 送出後呼 `mark_proactive_asked(surface="proactive")`。
 - **Post-turn 與撤回**：`ChatService._do_post_turn` 先讀取當下 active open loops，傳入 `PostTurnProcessorPort.process(..., active_open_loops=...)`（以 `_accepts_keyword` 保護相容 stub），於同一次 LLM 呼叫同時產出 `new_open_loops`（最多 2 筆）與 `open_loop_updates`（依 shown 集合交集與 `OPEN_LOOP_SHORT_ID_CHARS=8` 驗證），並於 `UndoneTurnGate` 檢查後寫回。`TurnUndoService` 的 `OpenLoopDeleteStep` 會依 `turn_started_at` 刪除該輪新建的 open loop。
+
+## 上下文連貫性結構查證（查證於 7f4a64f，2026-12-19，by Antigravity）
+
+- **共同活動證據盲區（`PF-22`，Phase 1 已修於 2026-12-19，by Antigravity）**：`shared_activity_evidence.py::derive_shared_activity_evidence` 原僅以單一 `CharacterState.last_active_at` 判定 `[activity.start_at, activity.end_at)`，導致過夜睡眠與事後發訊（`ONLY_AFTER`）必判 `UNVERIFIED`。現已擴充 `has_user_message_in_window`（`ScheduleMemorializer` 與 `feed_candidates.py::FeedCandidateCollector._collect_schedule` 查詢跨通道 `messages` 區間證據）與 `assume_confirmed_shared_occurred=True`（`operator_confirmed_shared` 無反證即判 `VERIFIED`，配合 `llm_aftermath.py` 一致文案；`pending`/`expired`/`wish` 維持 `SOLO_ONLY`）。`operator_invite_expired` 在 `_SOLO_ONLY_ROLES` 中仍不核對實際對話。
+- **`idle_drift` 與跨日排程（`PF-23`）**：`chat_service.py::_maybe_apply_idle_drift` 不扣除睡眠／`operator_confirmed_shared` 過夜區間；`schedule/llm_planner.py::LLMSchedulePlanner.plan_day` 未強制繼承前一晚同場留宿狀態與地點。
+- **`prompt_material_digest` 時區與未來節拍（`PF-24`，Phase 1 已修於 2026-12-19，by Antigravity）**：`chat_service.py::_digest_emotion_lines` 與 `_digest_feed_lines` 現已依 `_operator_timezone(operator)` 轉為本地時區後再 `.isoformat(timespec="minutes")`；`_digest_story_arc_lines` 已移除未來 `upcoming_arc_beats`，僅保留 `arc.title` 與 `arc.premise`。
+- **互動熱度表截斷與里程碑迴圈（`PF-25`，Phase 1 已修於 2026-12-19，by Antigravity）**：`interaction_strength_calculator.py::InteractionStrengthCalculator` 現已改查 `MessageRow`（join `ConversationRow`，`role='user'`），不再受 `sa_turn_journal_repository.py::SaTurnJournalRepository.prune_for_conversation(keep=5)` 截斷影響；`relationship_milestone_service.py::RelationshipMilestoneService._latest_band` 現掃描最近 50 筆 `RELATIONSHIP_MILESTONE` 直到找到最新含 `band:` tag 之列。
+- **視角規則、品質守門與記憶排序（`PF-27`）**：`dialogue.py::_render_response_format_instruction` 的 stage 分支未明確要求 `*...*` 動作旁白使用第一人稱「我」；`chat_service.py::_reply_quality_risk_score` 與 `novelty_gate/gate.txt` 未豁免直接問句與親密延續；`infrastructure/memory/ranker.py::rank_hybrid` 預設 `recency_weight=0.20`、`half_life_hours=72.0`、`access_weight=0.15`，對話滑出 `PROMPT_RAW_TAIL_MESSAGES=6` 後舊高頻記憶易擠掉同日高顯著度記憶。
 
 ## 不可違反
 

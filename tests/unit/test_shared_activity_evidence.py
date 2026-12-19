@@ -168,3 +168,38 @@ class TestPresence:
             last_active_at=datetime(2026, 7, 27, 14, 30),
         )
         assert evidence.presence is OperatorPresenceEvidence.DURING_ACTIVITY
+
+    def test_interval_message_evidence_overcomes_only_after(self) -> None:
+        evidence = derive_shared_activity_evidence(
+            _activity(OPERATOR_CONFIRMED_SHARED_ROLE),
+            last_active_at=datetime(2026, 7, 27, 18, 0, tzinfo=UTC),
+            has_user_message_in_window=True,
+        )
+        assert evidence.presence is OperatorPresenceEvidence.DURING_ACTIVITY
+        assert evidence.policy is SharedClaimPolicy.VERIFIED
+        assert evidence.may_claim_shared_completion is True
+
+    def test_assume_confirmed_shared_occurred_verifies_without_in_window_message(self) -> None:
+        evidence = derive_shared_activity_evidence(
+            _activity(OPERATOR_CONFIRMED_SHARED_ROLE),
+            last_active_at=datetime(2026, 7, 26, 23, 30, tzinfo=UTC),
+            has_user_message_in_window=False,
+            assume_confirmed_shared_occurred=True,
+        )
+        assert evidence.presence is OperatorPresenceEvidence.BEFORE_ACTIVITY
+        assert evidence.policy is SharedClaimPolicy.VERIFIED
+        assert evidence.may_claim_shared_completion is True
+
+    def test_assume_confirmed_shared_does_not_verify_pending_expired_or_wish(self) -> None:
+        for role in (
+            OPERATOR_INVITE_PENDING_ROLE,
+            OPERATOR_INVITE_EXPIRED_ROLE,
+            OPERATOR_WISH_ROLE,
+        ):
+            evidence = derive_shared_activity_evidence(
+                _activity(role),
+                last_active_at=datetime(2026, 7, 27, 14, 30, tzinfo=UTC),
+                has_user_message_in_window=True,
+                assume_confirmed_shared_occurred=True,
+            )
+            assert evidence.policy is SharedClaimPolicy.SOLO_ONLY

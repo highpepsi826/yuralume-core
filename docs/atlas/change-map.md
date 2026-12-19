@@ -201,6 +201,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 - **Phase A**：移除重複 `honesty_discipline`（以 `shared/role_boundary.txt` 為單一權威）、拆細 `instructions_footer.txt` 並移除重複段、精簡 `register_guidance_base.txt`、`character_state` 與 `state_behavior` 合併數值、修正 4 處失效方位參照、移除 `schedule.py` 死碼 `suppress_location` 並於無行程時略過 `upcoming_days`、移除 `PromptSectionContext` 重複頂層 `turn_register_profile`。
 - **Phase B**：拆分靜態 `emotional_overload_rules` 與動態 `emotional_overload_trigger`、將常駐規則（`最高原則之一/二`＋`性格狀態對照`＋`時間錨與日期權威`）提煉至 `core_principles`（`chat/instructions_footer` 被覆寫時自動隱藏）、`residue` 移出至動態區、`tools` 與 `birthday` 置於前綴最尾端（`minimal` 前綴佔比達 **63.0%**），並透過 `assemble_parts()` / `build_parts()` 經 `ChatModelPort(..., system_prompt=...)` 與適配器（`AnthropicChatModel` 加掛 `cache_control: {"type": "ephemeral"}`、`OpenAICompatibleChatModel`／`CloudGatewayChatModel` 置於 `system`／`instructions`、`MeteredChatModel`／`MetadataCapturingChatModel` 合併計費與 trace）送出。
 
+**stage 格式規則與 `material_digest` 時區缺口（查證於 7f4a64f，2026-12-19，by Antigravity）：** `dialogue.py::_render_response_format_instruction` 的 stage 分支未明確要求 `*...*` 動作旁白使用第一人稱「我」（`PF-27`）；`PF-24`（`chat_service.py::_digest_emotion_lines`／`_digest_feed_lines` 本地時區與 `_digest_story_arc_lines` 移除未來節拍）已於 Phase 1 修正（詳見 [flows/chat-turn.md](flows/chat-turn.md)）。
+
 ---
 
 ## 3. Prompt 自訂（Admin 覆寫）
@@ -233,6 +235,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 `hold_reason`／訊號年齡、玩家安靜時段與 carry-over、關係衝突姿態
 `conflict_response_style`（`register_blocks.py` 的「關係衝突時的行為」）；
 見 `flows/proactive-message.md` 的 PF-16 段。）
+
+（查證於 7f4a64f，2026-12-19，by Antigravity：`HeuristicProactiveGate` 與 `ProactiveDispatcher` 目前無活躍 `stage` 同場抑制，且 `SCHEDULED_PROMISE` 繞過常規檢查無同晨早安去重，見 [flows/proactive-message.md](flows/proactive-message.md) 與 `PENDING_FIXES.md` `PF-26`。）
 
 **檔案：**
 - `application/services/proactive_dispatcher.py`（90 天內 8 次）
@@ -286,6 +290,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 **未來日子的活動：** post-turn 的 `remove` 可以指向「未來行程」清單裡的活動
 （I-19 Part 2）；`modify` 仍只限今日。細節見 #6「I-19 之後的約定流程」。
 （查證於 I-19 的 source 改動，2026-11-22）
+
+**過夜／共同活動證據盲區與跨日排程缺口（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-22`（`derive_shared_activity_evidence` 區間訊息證據＋`operator_confirmed_shared` 無反證判 `VERIFIED`）已於 Phase 1 修正；`PF-23`（`LLMSchedulePlanner.plan_day` 跨日繼承留宿狀態與 `idle_drift` 扣睡眠）仍待 Phase 2（見 [flows/chat-turn.md](flows/chat-turn.md)）。
 
 **必跑測試：** `tests/unit/test_schedule_service.py`（16）、`_calendar`(8)、
 `_cross_instance`(7)、`_future_commitment`(5)、`_weather_refresh`(7)、
@@ -481,6 +487,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 - `FeedComposerService._maybe_generate_image`（`application/services/feed_composer_service.py`）採 fail-soft：呼叫 `_render_feed_image` 遇到 `ImageGenerationError`、未預期例外或空輸出時，寫入一筆 `status=failed`、`artifact_count=0` 的 `generation_usage_events`，記 warning 並**降級為純文字貼文**（`FeedPost.image_url=None`，但仍保留已套用風格的 `image_prompt`）。
 - `OpenAIImageProvider.generate`（`infrastructure/image/openai_provider.py`）單次 `httpx.AsyncClient.post`（預設 `timeout_seconds=180.0`），遇非 200（含 5xx / 504）**不重試**，直接拋出 `ImageGenerationError`。
 
+**`FeedCandidateCollector._collect_schedule` 共用 `last_active_at` 證據盲區（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-22`（區間訊息證據與 `assume_confirmed_shared_occurred`）已於 Phase 1 修正，活動結束後 `ONLY_AFTER` 不再誤降級已驗證共同活動；`PF-26` 活躍 stage 候選抑制仍待 Phase 2。
+
 **必跑測試：** `tests/unit/test_feed_composer_service.py`（55）、
 `test_llm_feed_composer_parse_robustness.py`（9）、`test_llm_feed_composer_video.py`（18）、
 `test_feed_output_quality_gate.py`、`test_feed_routes.py`。
@@ -502,6 +510,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 `ChatService._do_post_turn`（`chat_service.py:7379`，呼叫點 :7521），
 那裡才跑 `ScheduleService`、`StoryArcService`、`GoalService`、
 `MemoryRepositoryPort`。
+
+**互動熱度截斷、里程碑迴圈與記憶近因權重（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-25`（`InteractionStrengthCalculator` 改查 `MessageRow`、`RelationshipMilestoneService._latest_band` 掃描含 `band:` tag 之列）已於 Phase 1 修正；`PF-27`（`rank_hybrid` 近因保底槽）仍待 Phase 3（見 [flows/chat-turn.md](flows/chat-turn.md)）。
 
 **不可違反：**
 - `content_mode` 不可由內容掃描回填（見 `invariants.md` §A）。

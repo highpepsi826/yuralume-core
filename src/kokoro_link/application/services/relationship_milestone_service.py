@@ -168,7 +168,7 @@ class RelationshipMilestoneService:
             existing = await self._memory_repository.query(
                 character_id,
                 kinds=[MemoryKind.RELATIONSHIP_MILESTONE],
-                limit=1,
+                limit=50,
                 world_scope=None,
             )
         except Exception:
@@ -178,10 +178,16 @@ class RelationshipMilestoneService:
             return None
         if not existing:
             return None
-        latest = existing[0]
-        for tag in latest.tags:
-            if tag.startswith("band:"):
-                return tag.split(":", 1)[1].strip() or None
+        # PF-25: post-turn relationship milestones and arc milestones share
+        # ``MemoryKind.RELATIONSHIP_MILESTONE`` without a ``band:`` tag.
+        # Scan newest-first so non-band rows cannot mask the previous band
+        # and cause repeated ``band:acquaintance`` re-emissions.
+        for item in existing:
+            for tag in item.tags:
+                if tag.startswith("band:"):
+                    band_value = tag.split(":", 1)[1].strip()
+                    if band_value:
+                        return band_value
         return None
 
     async def _resolve_operator_language(self, operator_id: str) -> str:

@@ -3832,6 +3832,8 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         aftermath_port=activity_aftermath_judge,
         character_repository=character_repository,
         operator_profile_service=operator_profile_service,
+        conversation_repository=conversation_repository,
+        assume_confirmed_shared_occurred=True,
     )
     # Intra-day weather-drift correction of the planned day. The judge's own
     # per-call ``is_fake`` check keeps a fake-provider deployment from ever
@@ -5573,6 +5575,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         memories=memory_repository,
         conversations=conversation_repository,
         event_seed_dispenser=event_seed_dispenser,
+        assume_confirmed_shared_occurred=True,
     )
     # Tell the composer whether the deployment has a video backend ready —
     # drives whether the LLM prompt mentions the ``media_kind`` /

@@ -696,3 +696,21 @@ warm／neutral 增量；其餘模式行為不變。
 | frontend / i18n / tests | `frontend/src/types/messaging.ts`、`frontend/src/components/ChannelBindingsPanel.vue`、`frontend/src/components/ChatBubble.vue`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts`、`tests/unit/test_dedicated_copresence_channel.py` |
 
 **相關 reference：** `DEDICATED_COPRESENCE_CHANNEL_REFERENCE.md`
+
+---
+
+### F-29 — 7 天連貫性修復 Phase 1（共同活動區間證據與半自動過夜、`material_digest` 時區、`MessageRow` 互動熱度與里程碑掃描）
+
+**類型：** bugfix / behavior / quality
+**狀態：** KEEP
+
+修復 7 天唯讀審查（`CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md`）定位的三項零 migration P0 缺陷：（1）`PF-22`：`src/kokoro_link/domain/services/shared_activity_evidence.py` 支援 `has_user_message_in_window`（`ScheduleMemorializer` 與 `FeedCandidateCollector` 查詢最近 80 則 `messages` 覆蓋 `[start_at, end_at)`，避免 `ONLY_AFTER` 抹除共同參與）與 `assume_confirmed_shared_occurred=True`（依 owner 2026-12-19 半自動角色生活方向，`operator_confirmed_shared` 無反證即判 `VERIFIED`；`pending`/`expired`/`wish` 維持 `SOLO_ONLY`），並同步調整 `src/kokoro_link/infrastructure/schedule/llm_aftermath.py` 與 `src/kokoro_link/bootstrap/container.py` 接線；（2）`PF-24`：`src/kokoro_link/application/services/chat_service.py` 的 `_digest_emotion_lines` 與 `_digest_feed_lines` 依 operator `local_tz` 轉換時間戳，並自 `_digest_story_arc_lines` 移除尚未發生的 `upcoming_arc_beats`；（3）`PF-25`：`src/kokoro_link/infrastructure/persona/interaction_strength_calculator.py` 改查 `MessageRow`（join `ConversationRow`，`role='user'`）取代被 `prune_for_conversation(keep=5)` 截斷的 `TurnJournalRow`，且 `src/kokoro_link/application/services/relationship_milestone_service.py` 的 `_latest_band` 改為掃描最近 50 筆 `RELATIONSHIP_MILESTONE` 直到找到最新含 `band:` tag 之列。
+
+| 層 | 檔案 |
+|---|---|
+| domain / bootstrap | `src/kokoro_link/domain/services/shared_activity_evidence.py`、`src/kokoro_link/bootstrap/container.py` |
+| application | `src/kokoro_link/application/services/schedule_memorializer.py`、`src/kokoro_link/application/services/feed_candidates.py`、`src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/application/services/relationship_milestone_service.py` |
+| infrastructure | `src/kokoro_link/infrastructure/schedule/llm_aftermath.py`、`src/kokoro_link/infrastructure/persona/interaction_strength_calculator.py` |
+| tests | `tests/unit/test_phase1_coherence_fixes.py`、`tests/unit/test_shared_activity_evidence.py` |
+
+**相關 reference：** `CHAT_COHERENCE_7DAY_REMEDIATION_REFERENCE.md`

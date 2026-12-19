@@ -7128,14 +7128,15 @@ class ChatService:
         ):
             return None
         operator_id = digest_operator_id(character, operator)
+        local_tz = _operator_timezone(operator)
         context = PromptMaterialDigestContext(
             character_id=character.id,
             operator_id=operator_id,
-            emotion_events=tuple(_digest_emotion_lines(emotion_events)),
+            emotion_events=tuple(_digest_emotion_lines(emotion_events, local_tz=local_tz)),
             self_reflections=tuple(_digest_reflection_lines(self_reflections)),
             story_events=tuple(_digest_story_event_lines(story_events or [])),
             story_arc=tuple(_digest_story_arc_lines(story_arc, upcoming_arc_beats or [])),
-            recent_feed_posts=tuple(_digest_feed_lines(recent_feed_posts)),
+            recent_feed_posts=tuple(_digest_feed_lines(recent_feed_posts, local_tz=local_tz)),
             source_language=getattr(operator, "primary_language", "") or "",
             content_tolerance=content_tolerance,
         )
@@ -7252,6 +7253,7 @@ class ChatService:
             story_arc=story_arc,
             upcoming_arc_beats=upcoming_arc_beats or [],
             recent_feed_posts=recent_feed_posts,
+            local_tz=_operator_timezone(operator),
         ))
         recent_self_lines = tuple(
             _recent_assistant_lines(
@@ -9585,11 +9587,24 @@ def _format_recent_dialogue(
     return text
 
 
-def _digest_emotion_lines(events: list[EmotionEvent]) -> list[str]:
+def _format_digest_timestamp(value: datetime, local_tz: tzinfo) -> str:
+    utc_value = (
+        value.astimezone(timezone.utc)
+        if value.tzinfo is not None
+        else value.replace(tzinfo=timezone.utc)
+    )
+    return utc_value.astimezone(local_tz).isoformat(timespec="minutes")
+
+
+def _digest_emotion_lines(
+    events: list[EmotionEvent],
+    *,
+    local_tz: tzinfo = timezone.utc,
+) -> list[str]:
     lines: list[str] = []
     for event in events[:8]:
         parts = [
-            event.created_at.isoformat(timespec="minutes"),
+            _format_digest_timestamp(event.created_at, local_tz),
             event.cause_ref_kind,
             event.emotion_label,
             event.evidence_quote,
@@ -9632,28 +9647,25 @@ def _digest_story_arc_lines(
     arc: "StoryArc | None",
     upcoming: list["StoryArcBeat"],
 ) -> list[str]:
+    _ = upcoming  # PF-24: keep future beats out of the recent-material digest pool.
     if arc is None:
         return []
-    lines = [
+    return [
         _clip(f"主題：{arc.title} | 前情：{arc.premise}", 360),
     ]
-    for beat in upcoming[:4]:
-        lines.append(
-            _clip(
-                f"{beat.scheduled_date.isoformat()} | {beat.title} | {beat.summary}",
-                320,
-            ),
-        )
-    return lines
 
 
-def _digest_feed_lines(posts: tuple[FeedPost, ...]) -> list[str]:
+def _digest_feed_lines(
+    posts: tuple[FeedPost, ...],
+    *,
+    local_tz: tzinfo = timezone.utc,
+) -> list[str]:
     lines: list[str] = []
     for post in posts[:6]:
         text = " | ".join(
             part
             for part in (
-                post.created_at.isoformat(timespec="minutes"),
+                _format_digest_timestamp(post.created_at, local_tz),
                 post.content_text or "",
             )
             if part and part.strip()
@@ -9720,15 +9732,16 @@ def _novelty_known_material_lines(
     story_arc: "StoryArc | None",
     upcoming_arc_beats: list["StoryArcBeat"],
     recent_feed_posts: tuple[FeedPost, ...],
+    local_tz: tzinfo = timezone.utc,
 ) -> list[str]:
     if material_digest is not None:
         return list(material_digest.bullets)
     return [
-        *_digest_emotion_lines(emotion_events),
+        *_digest_emotion_lines(emotion_events, local_tz=local_tz),
         *_digest_reflection_lines(self_reflections),
         *_digest_story_event_lines(story_events),
         *_digest_story_arc_lines(story_arc, upcoming_arc_beats),
-        *_digest_feed_lines(recent_feed_posts),
+        *_digest_feed_lines(recent_feed_posts, local_tz=local_tz),
     ]
 
 

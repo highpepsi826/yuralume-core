@@ -238,8 +238,21 @@ def _render_shared_activity_block(
     role_fact = _ROLE_FACT_LABELS.get(
         evidence.operator_role or "", "與使用者有關，但約定狀態不明",
     )
-    presence_fact = _PRESENCE_FACT_LABELS[evidence.presence]
-    claim_rule = _CLAIM_RULES[evidence.policy]
+    if (
+        evidence.policy is SharedClaimPolicy.VERIFIED
+        and evidence.presence is not OperatorPresenceEvidence.DURING_ACTIVITY
+    ):
+        presence_fact = (
+            "使用者事前已確認一同參與，過程中雖未另傳文字訊息（例如睡眠或離線同處），"
+            "無取消或反證，視為兩人如約共同度過"
+        )
+        claim_rule = (
+            "使用者事前已確認一同參與且無反證，請直接寫成兩人如約一起經歷的自然敘述，"
+            "不要懷疑對方是否沒來。"
+        )
+    else:
+        presence_fact = _PRESENCE_FACT_LABELS[evidence.presence]
+        claim_rule = _CLAIM_RULES[evidence.policy]
     return "\n".join((
         "",
         "**這段活動牽涉到使用者（操作者），先判斷「到底是不是真的一起完成」**：",

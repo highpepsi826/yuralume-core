@@ -62,9 +62,13 @@ from kokoro_link.contracts.activity_aftermath import (
 )
 from kokoro_link.contracts.embedder import EmbedderError, EmbedderPort
 from kokoro_link.contracts.memory import MemoryRepositoryPort
-from kokoro_link.contracts.repositories import CharacterRepositoryPort
+from kokoro_link.contracts.repositories import (
+    CharacterRepositoryPort,
+    ConversationRepositoryPort,
+)
 from kokoro_link.contracts.schedule_repository import ScheduleRepositoryPort
 from kokoro_link.domain.entities.character import Character
+from kokoro_link.domain.entities.conversation import MessageRole
 from kokoro_link.domain.entities.memory_item import (
     PLAYER_KNOWLEDGE_PRIVATE,
     PLAYER_KNOWLEDGE_SHARED,
@@ -90,6 +94,35 @@ from kokoro_link.infrastructure.memory.deduplicator import deduplicate_with_matc
 _LOGGER = logging.getLogger(__name__)
 
 _MEMORY_RECENT_POOL = 60
+_WINDOW_EVIDENCE_MESSAGE_LIMIT = 80
+
+
+def _as_utc(moment: datetime) -> datetime:
+    return (
+        moment.astimezone(timezone.utc)
+        if moment.tzinfo is not None
+        else moment.replace(tzinfo=timezone.utc)
+    )
+
+
+def _has_user_message_in_activity_window(
+    messages: list | None,
+    activity: ScheduleActivity,
+) -> bool | None:
+    if messages is None:
+        return None
+    start = _as_utc(activity.start_at)
+    end = _as_utc(activity.end_at)
+    for msg in messages:
+        if msg.role is not MessageRole.USER:
+            continue
+        created_at = getattr(msg, "created_at", None)
+        if created_at is None:
+            continue
+        ts = _as_utc(created_at)
+        if start <= ts < end:
+            return True
+    return False
 
 
 class ScheduleMemorializer:
@@ -103,6 +136,8 @@ class ScheduleMemorializer:
         aftermath_port: ActivityAftermathPort | None = None,
         character_repository: CharacterRepositoryPort | None = None,
         operator_profile_service=None,  # noqa: ANN001 - optional owner timezone resolver
+        conversation_repository: ConversationRepositoryPort | None = None,
+        assume_confirmed_shared_occurred: bool = False,
     ) -> None:
         self._schedule_repository = schedule_repository
         self._memory_repository = memory_repository
@@ -116,6 +151,8 @@ class ScheduleMemorializer:
         self._aftermath_port = aftermath_port
         self._character_repository = character_repository
         self._operator_profile_service = operator_profile_service
+        self._conversation_repository = conversation_repository
+        self._assume_confirmed_shared_occurred = bool(assume_confirmed_shared_occurred)
 
     async def memorialize(
         self,
@@ -172,6 +209,25 @@ class ScheduleMemorializer:
         # instant proactive idle-computation and the feed's silence
         # collector use. Without a character we know nothing, which is
         # emphatically not the same as knowing they were absent.
+        recent_messages: list | None = None
+        if self._conversation_repository is not None and any(
+            any(ref.actor_kind == "operator" for ref in activity.participant_refs)
+            for _, activity in generic_completed
+        ):
+            try:
+                recent_messages = (
+                    await self._conversation_repository.recent_messages_for_character(
+                        character_id,
+                        limit=_WINDOW_EVIDENCE_MESSAGE_LIMIT,
+                        exclude_tool_only=True,
+                    )
+                )
+            except Exception:
+                _LOGGER.exception(
+                    "Failed to load recent messages for shared-activity evidence",
+                )
+                recent_messages = None
+
         evidences: dict[str, SharedActivityEvidence] = {
             activity.id: derive_shared_activity_evidence(
                 activity,
@@ -179,6 +235,10 @@ class ScheduleMemorializer:
                     character.state.last_active_at if character else None
                 ),
                 interaction_history_known=character is not None,
+                has_user_message_in_window=_has_user_message_in_activity_window(
+                    recent_messages, activity,
+                ),
+                assume_confirmed_shared_occurred=self._assume_confirmed_shared_occurred,
             )
             for _, activity in generic_completed
         }
