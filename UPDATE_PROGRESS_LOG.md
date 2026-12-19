@@ -3,6 +3,15 @@
 Entries are newest first. Work dated before 2026-09-01 is archived in
 `docs/archive/PROGRESS_LOG_ARCHIVE_PRE_2026-09.md`.
 
+### 2026-12-19 - Polish mobile stacked layout for I-44 relationship state card (zero migration) (by Antigravity)
+
+- Status: deployed and verified (zero migration). Source commit `f7f8c80` (`f7f8c800e6f2d75fd5777ad5f83a2c77251884cb`) on `local/customizations`, pushed to `origin/local/customizations`.
+- Image publication: verified on GHCR via `docker buildx imagetools inspect` — `ghcr.io/highpepsi826/yuralume-core/app:sha-f7f8c80` resolved to immutable index digest `sha256:02ffd8e05a48f3802e5ff60fdcdc10674c4221209d6e941ff979cce5692cb57f` (built `2026-12-19T11:12:33Z`).
+- Coolify deployment: backed up prior compose to `C:\Entertainment\yuralume\backups\coolify-compose-pre-f7f8c80.yml` (`8,504` bytes); re-pinned `app`, `coordinator`, `worker`, `connector` in service `yuralume` (`lg4wotyohbnhgs5y2mlhwb5z`) from `sha256:ec113f9f9779...` to `sha256:02ffd8e05a48...` (`4` replacements) and restarted (`postgresql`, `storage`, volumes, secrets, and `alembic_version=r3l4ev0l10066` unchanged).
+- Changes: updated `frontend/src/components/InitialRelationshipSettingsPanel.vue` so multi-line relationship state fields (`toneField`, `livingField`, `summaryField`, `evidenceField`) stack cleanly (`initial-relationship-settings__row--stacked`) with subtle top dividers, prevented narrow label wrapping (`flex-shrink: 0; white-space: nowrap`), added `overflow-wrap: anywhere` on values, and stacked all rows on viewports `<= 640px`. Also committed `I-44` archive docs (`IDEAS_BACKLOG.md`, `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`, `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md`).
+- Checks: `frontend` `npm run build` (`vue-tsc -b && vite build`) exit 0 (16s); `atlas_check.py` 0 errors; `fork_delta_check.py` OK (282 anchors).
+- Production verification: OVH `docker ps` 6/6 `(healthy)` (`02ffd8e05a48` on 4 app roles); `GET https://yuralume.tototoproject.com/health` HTTP 200 `status=ok` (3×); `/api/v1/system/version` `f7f8c800e6f2d75fd5777ad5f83a2c77251884cb`; `/` HTTP 200 (`2,512` bytes); `/api/v1/characters/.../relationship-state` unauth HTTP 401; representative media HTTP 200 `image/png` (`2,143,578` bytes); `alembic_version=r3l4ev0l10066`; `runtime_process_heartbeats` all 4 roles `healthy` at `f7f8c800e6f2` (`coord=t`, `worker=t`, `conn=running`); both Telegram accounts enabled and `no_err=t`, single lock owner `telegram-polling-dc42d7fe-1b7e-47e5-af14-eaabd030e7a7`.
+
 ### 2026-12-19 - Deploy post-turn memory anti-re-extraction & playful banter salience tiers (F-33, zero migration) (by Antigravity)
 
 - Status: deployed and verified (zero migration). Source commit `62b014f` (`62b014f1ec0e20dc759b6204db476307dccbb863`) on `local/customizations`, pushed to `origin/local/customizations`.
