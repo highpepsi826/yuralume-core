@@ -9,8 +9,10 @@ from datetime import datetime, timezone
 from math import sqrt
 
 from kokoro_link.contracts.memory import (
+    DecayCandidate,
     MemoryRepositoryPort,
     MemorySummary,
+    NeighborProbeBatch,
     ScoredMemory,
     WorldScope,
 )
@@ -156,6 +158,50 @@ class InMemoryMemoryRepository(MemoryRepositoryPort):
 
     async def count_for_character(self, character_id: str) -> int:
         return len(self._by_character.get(character_id, []))
+
+    async def list_decay_candidates(
+        self, character_id: str,
+    ) -> list[DecayCandidate]:
+        return [
+            DecayCandidate(
+                id=item.id,
+                salience=item.salience,
+                created_at=_as_utc(item.created_at),
+                access_count=item.access_count,
+            )
+            for item in self._by_character.get(character_id, [])
+        ]
+
+    async def get_by_ids(
+        self,
+        item_ids: Sequence[str],
+        *,
+        include_tags_embedding: bool = False,
+    ) -> list[MemoryItem]:
+        wanted = {item_id for item_id in item_ids if item_id}
+        if not wanted:
+            return []
+        found: list[MemoryItem] = []
+        for items in self._by_character.values():
+            for item in items:
+                if item.id in wanted:
+                    found.append(
+                        item
+                        if include_tags_embedding
+                        else replace(item, tags_embedding=None)
+                    )
+        return found
+
+    async def find_similar_pairs_for_candidates(
+        self,
+        character_id: str,
+        *,
+        similarity_threshold: float,
+        max_candidates: int | None = None,
+        cursor_created_at: datetime | None = None,
+        k_neighbors: int = 15,
+    ) -> NeighborProbeBatch | None:
+        return None
 
     async def delete_many(self, item_ids: Sequence[str]) -> int:
         target = set(item_ids)

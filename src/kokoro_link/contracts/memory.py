@@ -43,6 +43,41 @@ class ScoredMemory:
 
 
 @dataclass(frozen=True, slots=True)
+class DecayCandidate:
+    """Minimal projection needed by :func:`plan_decay`.
+
+    Deliberately excludes both ``Vector(1024)`` columns and free-text
+    ``content`` so decay screening never transfers embeddings out of
+    PostgreSQL.
+    """
+
+    id: str
+    salience: float
+    created_at: datetime
+    access_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class SimilarMemoryPair:
+    """Undirected edge between two same-character, same-kind memories."""
+
+    id_a: str
+    id_b: str
+    kind: MemoryKind
+    similarity: float
+
+
+@dataclass(frozen=True, slots=True)
+class NeighborProbeBatch:
+    """Result of one bounded server-side vector-neighbor probe batch."""
+
+    pairs: list[SimilarMemoryPair]
+    probed_count: int
+    has_more_candidates: bool
+    next_cursor_created_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
 class MemorySummary:
     """Read-model for the memory-browsing UI — every field it renders,
     and deliberately nothing else.
@@ -187,6 +222,34 @@ class MemoryRepositoryPort(Protocol):
 
     async def count_for_character(self, character_id: str) -> int:
         """Return the total number of memories a character owns."""
+
+    async def list_decay_candidates(
+        self, character_id: str,
+    ) -> list[DecayCandidate]:
+        """Return minimal fields needed for decay screening without vectors."""
+
+    async def get_by_ids(
+        self,
+        item_ids: Sequence[str],
+        *,
+        include_tags_embedding: bool = False,
+    ) -> list[MemoryItem]:
+        """Fetch multiple memories by id, omitting ``tags_embedding`` by default."""
+
+    async def find_similar_pairs_for_candidates(
+        self,
+        character_id: str,
+        *,
+        similarity_threshold: float,
+        max_candidates: int | None = None,
+        cursor_created_at: datetime | None = None,
+        k_neighbors: int = 15,
+    ) -> NeighborProbeBatch | None:
+        """Return near-duplicate ``(id_a, id_b)`` edges via server-side vector index.
+
+        Returns ``None`` on backends without native vector-index support
+        (SQLite / in-memory) so callers can fall back to Python clustering.
+        """
 
     async def delete_many(self, item_ids: Sequence[str]) -> int:
         """Delete a batch of memories by id. Returns the number removed."""

@@ -27,7 +27,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable, Mapping
 
 from kokoro_link.application.services.character_tick_executor import (
     CharacterTickExecutor,
@@ -49,6 +49,7 @@ from kokoro_link.contracts.due_jobs import (
     FEED_COMPOSE_KIND,
     GOAL_REVIEW_KIND,
     MEMORIALIZE_KIND,
+    MEMORY_CONSOLIDATION_KIND,
     PROACTIVE_EVALUATE_KIND,
     SCHEDULE_MAINTENANCE_KIND,
     SCHEDULE_WEATHER_VET_KIND,
@@ -78,6 +79,18 @@ BeatNextDueProvider = Callable[["Character", datetime], Awaitable["datetime | No
 SceneTimeoutDueProvider = Callable[
     ["Character", datetime], Awaitable["datetime | None"],
 ]
+
+
+MEMORY_CONSOLIDATION_CONTINUATION_DELAY_SECONDS = 30.0
+MEMORY_CONSOLIDATION_MAX_CONTINUATION_BATCHES = 10
+
+
+@dataclass(frozen=True, slots=True)
+class _ContinuationDirective:
+    """Short-interval follow-up batch for burst memory consolidation."""
+
+    batch: int
+    cursor_created_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +139,7 @@ class CharacterKindHandler:
         last_due: datetime | None = None,
         allow_dispatch: bool = True,
         fencing_epoch: int | None = None,
+        payload: Mapping[str, Any] | None = None,
     ) -> HandlerResult:
         spec = kind_spec(kind)
         if spec is None:
@@ -148,19 +162,22 @@ class CharacterKindHandler:
         if await self._calculator.is_chain_dormant(character, kind, now=resolved):
             return HandlerResult(kind, executed=False, chain_stopped=True)
 
-        needs_floor_retry = await self._run_step(
+        needs_floor_retry, continuation = await self._run_step(
             character, kind, resolved, logical_slot, allow_dispatch,
+            payload=payload,
         )
         chained = await self._advance_chain(
             character, kind, resolved, last_due, fencing_epoch,
             needs_floor_retry=needs_floor_retry,
+            continuation=continuation,
         )
         return HandlerResult(kind, executed=True, next_enqueued=chained)
 
     async def _run_step(
         self, character: Character, kind: str, now: datetime,
         logical_slot: str, allow_dispatch: bool,
-    ) -> bool:
+        *, payload: Mapping[str, Any] | None = None,
+    ) -> tuple[bool, _ContinuationDirective | None]:
         if kind == BEAT_DUE_KIND:
             await self._executor.step_beat_due(
                 character, now=now, logical_slot=logical_slot,
@@ -177,8 +194,9 @@ class CharacterKindHandler:
         elif kind == STORY_SCENE_TIMEOUT_KIND:
             await self._executor.step_scene_timeout(character, now=now)
         elif kind == FEED_COMPOSE_KIND:
-            return await self._executor.step_feed_compose(
-                character, now=now,
+            return (
+                await self._executor.step_feed_compose(character, now=now),
+                None,
             )
         elif kind == FEED_COMMENT_REPLY_KIND:
             await self._executor.step_feed_comment_reply(
@@ -191,14 +209,36 @@ class CharacterKindHandler:
             )
         elif kind == CHARACTER_UPKEEP_KIND:
             await self._executor.step_upkeep(character, now=now)
+        elif kind == MEMORY_CONSOLIDATION_KIND:
+            batch_idx, cursor = _parse_consolidation_payload(payload)
+            result = await self._executor.step_memory_consolidation(
+                character,
+                cursor_created_at=cursor,
+                is_continuation=batch_idx > 0,
+            )
+            next_batch = batch_idx + 1
+            if (
+                result.ran
+                and result.has_more
+                and next_batch < MEMORY_CONSOLIDATION_MAX_CONTINUATION_BATCHES
+            ):
+                return (
+                    False,
+                    _ContinuationDirective(
+                        batch=next_batch,
+                        cursor_created_at=result.next_cursor_created_at,
+                    ),
+                )
+            return False, None
         else:  # pragma: no cover — registry / dispatch kept in lockstep
             raise ValueError(f"no step bound for kind: {kind!r}")
-        return False
+        return False, None
 
     async def _advance_chain(
         self, character: Character, kind: str, now: datetime,
         last_due: datetime | None, fencing_epoch: int | None = None,
         *, needs_floor_retry: bool = False,
+        continuation: _ContinuationDirective | None = None,
     ) -> bool:
         # Cross-process correctness: the worker is (in a dedicated deployment) a
         # different process than the coordinator and does not hold its lease, so
@@ -217,7 +257,11 @@ class CharacterKindHandler:
         # base cadence even when the account background multiplier is larger.
         # Service gates remain authoritative, so these retries are DB-only
         # while busy, capped, cooling down, or lacking a viable candidate.
-        if kind == FEED_COMPOSE_KIND and needs_floor_retry:
+        if continuation is not None:
+            explicit_next_due = now + timedelta(
+                seconds=MEMORY_CONSOLIDATION_CONTINUATION_DELAY_SECONDS,
+            )
+        elif kind == FEED_COMPOSE_KIND and needs_floor_retry:
             spec = kind_spec(kind)
             assert spec is not None  # validated by handle
             explicit_next_due = now + timedelta(
@@ -235,16 +279,29 @@ class CharacterKindHandler:
         if next_due is None:
             return False  # frozen mid-run — chain stops
         operator_id = character.user_id or None
+        idempotency_key = next_due.idempotency_key
+        job_payload: dict[str, Any] = {
+            "character_id": character.id,
+            "chained": True,
+        }
+        if continuation is not None:
+            idempotency_key = f"{idempotency_key}:cont:{continuation.batch}"
+            job_payload["continuation_batch"] = continuation.batch
+            job_payload["cursor_created_at"] = (
+                continuation.cursor_created_at.isoformat()
+                if continuation.cursor_created_at is not None
+                else None
+            )
         spec = BackgroundJobSpec(
             kind=kind,
-            idempotency_key=next_due.idempotency_key,
+            idempotency_key=idempotency_key,
             due_at=next_due.due_at,
             fencing_epoch=epoch,
             priority=next_due.priority,
             tenant_id=await self._resolve_tenant(operator_id),
             operator_id=operator_id,
             character_id=character.id,
-            payload={"character_id": character.id, "chained": True},
+            payload=job_payload,
         )
         try:
             job_id = await self._queue.enqueue(spec, now=now)
@@ -304,3 +361,23 @@ class CharacterKindHandler:
         if self._clock is not None:
             return ensure_utc(self._clock.now())
         return datetime.now(timezone.utc)
+
+
+def _parse_consolidation_payload(
+    payload: Mapping[str, Any] | None,
+) -> tuple[int, datetime | None]:
+    if not payload:
+        return 0, None
+    raw_batch = payload.get("continuation_batch", 0)
+    try:
+        batch_idx = max(0, int(raw_batch))
+    except (TypeError, ValueError):
+        batch_idx = 0
+    raw_cursor = payload.get("cursor_created_at")
+    cursor: datetime | None = None
+    if isinstance(raw_cursor, str) and raw_cursor.strip():
+        try:
+            cursor = ensure_utc(datetime.fromisoformat(raw_cursor.strip()))
+        except ValueError:
+            cursor = None
+    return batch_idx, cursor

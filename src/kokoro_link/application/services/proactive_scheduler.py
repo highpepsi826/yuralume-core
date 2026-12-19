@@ -163,6 +163,7 @@ class ProactiveScheduler:
         current_intent_reconciler=None,  # noqa: ANN001 - optional lifecycle checker
         goal_review_service: DailyGoalReviewService | None = None,
         story_scene_timeout_closer: StorySceneTimeoutCloser | None = None,
+        auto_consolidation_trigger=None,  # noqa: ANN001 - optional AutoConsolidationTrigger
         persona_dream_service: PersonaDreamService | None = None,
         persona_dream_repository: OperatorPersonaRepositoryPort | None = None,
         account_runtime_profile_resolver: (
@@ -270,6 +271,7 @@ class ProactiveScheduler:
         # so on a self-host install those rows are real and stay ``open``
         # forever unless something sweeps them by time alone.
         self._story_scene_timeout_closer = story_scene_timeout_closer
+        self._auto_consolidation_trigger = auto_consolidation_trigger
         # Optional — operator-persona "dream" consolidation pass.
         # Runs per (character_id, operator_id) pair since each
         # character's persona is independent (no shared facts across
@@ -349,6 +351,7 @@ class ProactiveScheduler:
             current_intent_reconciler=self._current_intent_reconciler,
             goal_review_service=self._goal_review_service,
             story_scene_timeout_closer=self._story_scene_timeout_closer,
+            auto_consolidation_trigger=self._auto_consolidation_trigger,
             feed_composer=self._feed_composer,
             feed_comment_reply=self._feed_comment_reply,
             dispatcher=self._dispatcher,

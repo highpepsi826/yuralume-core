@@ -5967,6 +5967,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         current_intent_reconciler=current_intent_reconciler,
         goal_review_service=daily_goal_review_service,
         story_scene_timeout_closer=story_scene_timeout_closer,
+        auto_consolidation_trigger=auto_consolidation_trigger,
         persona_dream_service=persona_dream_service,
         persona_dream_repository=persona_repository,
         account_runtime_profile_resolver=account_runtime_profile_resolver,

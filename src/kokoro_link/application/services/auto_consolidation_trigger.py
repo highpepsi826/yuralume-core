@@ -1,37 +1,17 @@
-"""Post-turn auto-trigger for memory decay + consolidation.
+"""Post-turn / scheduled auto-trigger for memory decay + consolidation.
 
-Sits between ``ChatService`` and ``MemoryConsolidationService``. After a
-turn writes new memories the trigger decides whether now is a good time
-to run the expensive pipeline:
-
-- **Threshold gate**: only fire when the character already owns enough
-  memories that a merge pass is worth it. Running on small pools just
-  burns LLM credits.
-- **Cooldown + single-flight claim**: one atomic
-  ``claim_consolidation_slot`` on the character repository. It stamps
-  ``last_consolidated_at`` only when the previous stamp is older than the
-  cooldown, so the same statement answers both "has the cooldown elapsed?"
-  and "is anyone else already running?" — across processes.
-
-Why the claim is not in-process state: ``maybe_trigger`` is fired
-fire-and-forget from the chat turn, and the hosted topology serves chat from
-several api replicas. The previous ``_last_run_at`` dict / ``_running`` set /
-``asyncio.Lock`` trio was per-process, so two replicas could run
-``consolidate()`` — an LLM-heavy pass that rewrites memory rows — for the same
-character at the same time and overwrite each other, while the effective
-cooldown shrank by a factor of the replica count. The lock and the ``_running``
-set survive as a *cheap local gate* that spares the DB a round-trip for the
-same-process overlap; correctness now rests entirely on the claim.
-
-The caller fires ``maybe_trigger`` fire-and-forget; this class never
-raises into the chat path.
+Sits between ``CharacterTickExecutor`` (via ``due_jobs``) and
+``MemoryConsolidationService``. Keeps the existing cross-process atomic
+``claim_consolidation_slot`` guard so scaled workers and manual admin API
+calls never consolidate the same character simultaneously.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from kokoro_link.application.services.memory_consolidation_service import (
     MemoryConsolidationService,
@@ -40,6 +20,20 @@ from kokoro_link.contracts.memory import MemoryRepositoryPort
 from kokoro_link.contracts.repositories import CharacterRepositoryPort
 
 _LOGGER = logging.getLogger(__name__)
+
+DEFAULT_SCHEDULED_MAX_CLUSTERS = 20
+DEFAULT_SCHEDULED_MAX_CANDIDATES = 100
+DEFAULT_CONTINUATION_COOLDOWN = timedelta(seconds=15)
+
+
+@dataclass(frozen=True, slots=True)
+class ConsolidationTriggerResult:
+    """Outcome of a scheduled consolidation batch."""
+
+    ran: bool
+    has_more: bool = False
+    next_cursor_created_at: datetime | None = None
+    clusters_merged: int = 0
 
 
 class AutoConsolidationTrigger:
@@ -74,36 +68,74 @@ class AutoConsolidationTrigger:
         Returns ``True`` when consolidation actually ran. Safe to call
         from fire-and-forget tasks; all errors are logged and swallowed.
         """
+        result = await self.run_scheduled_batch(
+            character_id,
+            max_clusters=None,
+            max_candidates=None,
+        )
+        return result.ran
+
+    async def run_scheduled_batch(
+        self,
+        character_id: str,
+        *,
+        max_clusters: int | None = DEFAULT_SCHEDULED_MAX_CLUSTERS,
+        max_candidates: int | None = DEFAULT_SCHEDULED_MAX_CANDIDATES,
+        cursor_created_at: datetime | None = None,
+        is_continuation: bool = False,
+    ) -> ConsolidationTriggerResult:
+        """Run one bounded consolidation batch for a scheduled worker job.
+
+        Continuation hops bypass the long inter-cycle cooldown while still
+        acquiring a short single-flight claim so they never collide with a
+        manual admin consolidation request.
+        """
         if not character_id:
-            return False
+            return ConsolidationTriggerResult(ran=False)
         lock = self._locks.setdefault(character_id, asyncio.Lock())
         if lock.locked() or character_id in self._running:
-            # Cheap local gate: a same-process overlap is already decided, so
-            # skip the count query and the claim round-trip entirely.
-            return False
+            return ConsolidationTriggerResult(ran=False)
+        effective_cooldown = (
+            DEFAULT_CONTINUATION_COOLDOWN if is_continuation else self._cooldown
+        )
         async with lock:
-            if not await self._pool_is_large_enough(character_id):
-                return False
-            if not await self._claim(character_id):
-                return False
+            if not is_continuation and not await self._pool_is_large_enough(
+                character_id
+            ):
+                return ConsolidationTriggerResult(ran=False)
+            if not await self._claim(character_id, cooldown=effective_cooldown):
+                return ConsolidationTriggerResult(ran=False)
             self._running.add(character_id)
         try:
-            report = await self._consolidation_service.consolidate(character_id)
+            report = await self._consolidation_service.consolidate(
+                character_id,
+                max_clusters=max_clusters,
+                max_candidates=max_candidates,
+                cursor_created_at=cursor_created_at,
+            )
             _LOGGER.info(
-                "Auto-consolidation for %s: decayed=%d merged=%d remaining=%d",
+                "Auto-consolidation for %s: decayed=%d merged=%d remaining=%d has_more=%s",
                 character_id,
                 report.decayed,
                 report.clusters_merged,
                 report.memories_after,
+                getattr(report, "has_more", False),
             )
-            return True
+            return ConsolidationTriggerResult(
+                ran=True,
+                has_more=bool(getattr(report, "has_more", False)),
+                next_cursor_created_at=getattr(
+                    report, "next_cursor_created_at", None
+                ),
+                clusters_merged=int(getattr(report, "clusters_merged", 0)),
+            )
         except Exception:
             # The claim is deliberately NOT released: it was consumed on
             # attempt, exactly as the pre-distributed code stamped its run
             # timestamp before running, so a consolidation that keeps crashing
             # cannot re-enter on every subsequent turn.
             _LOGGER.exception("Auto-consolidation crashed for %s", character_id)
-            return False
+            return ConsolidationTriggerResult(ran=False)
         finally:
             self._running.discard(character_id)
 
@@ -111,7 +143,7 @@ class AutoConsolidationTrigger:
         """Claim an explicit non-dry-run admin consolidation.
 
         Manual API calls share the same cross-process cooldown claim as the
-        automatic post-turn trigger, so an API replica cannot overlap a worker
+        automatic worker schedule, so an API replica cannot overlap a worker
         consolidation. The explicit request bypasses the automatic pool-size
         threshold but still fails closed when the claim cannot be proven.
         """
@@ -119,10 +151,13 @@ class AutoConsolidationTrigger:
             return False
         return await self._claim(character_id)
 
-    async def _claim(self, character_id: str) -> bool:
+    async def _claim(
+        self, character_id: str, *, cooldown: timedelta | None = None,
+    ) -> bool:
         try:
             return await self._characters.claim_consolidation_slot(
-                character_id, cooldown=self._cooldown,
+                character_id,
+                cooldown=self._cooldown if cooldown is None else cooldown,
             )
         except Exception:
             # Fail closed: an unclaimable slot means we cannot prove we are the

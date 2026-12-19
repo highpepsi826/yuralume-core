@@ -8346,7 +8346,8 @@ class ChatService:
                 else:
                     await self._memory_repository.add_many(embedded)
                     memory_ids.extend(item.id for item in embedded)
-                    self._maybe_auto_consolidate(character.id)
+                    # Auto-consolidation now runs on the worker due_jobs chain
+                    # (PF-28) rather than blocking connector/app event loops.
 
         # Phase 3 event-sourcing: prefer the LLM's explicit
         # ``emotion_events`` array (richer — has evidence_quote, valence,
@@ -9223,9 +9224,9 @@ class ChatService:
                 await repo.save(updated)
 
     def _maybe_auto_consolidate(self, character_id: str) -> None:
-        if self._auto_consolidation_trigger is None:
-            return
-        self._schedule_background(self._run_auto_consolidation(character_id))
+        # Intentionally disabled in chat processes (PF-28): consolidation runs
+        # on the ``memory_consolidation`` worker chain (or embedded scheduler).
+        return
 
     def _maybe_schedule_tts_pregeneration(
         self,

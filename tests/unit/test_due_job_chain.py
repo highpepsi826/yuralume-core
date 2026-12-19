@@ -101,6 +101,16 @@ class _RecordingExecutor:
     async def step_upkeep(self, character, *, now):  # noqa: ANN001
         self.calls.append(("character_upkeep", character.id))
 
+    async def step_memory_consolidation(
+        self, character, *, cursor_created_at=None, is_continuation=False,  # noqa: ANN001
+    ):
+        from kokoro_link.application.services.auto_consolidation_trigger import (
+            ConsolidationTriggerResult,
+        )
+
+        self.calls.append(("memory_consolidation", character.id))
+        return ConsolidationTriggerResult(ran=True, has_more=False)
+
 
 class _FakeResolver:
     def __init__(

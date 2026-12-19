@@ -78,6 +78,38 @@ def row_to_item(row: MemoryItemRow) -> MemoryItem:
     )
 
 
+def row_to_item_without_tags_embedding(row: Any) -> MemoryItem:
+    """Build a ``MemoryItem`` from a column-list row that omits ``tags_embedding``.
+
+    Consolidation only needs the primary ``embedding`` vector when deciding
+    whether to skip/merge or inspect cluster members, so skipping the second
+    ``Vector(1024)`` avoids transferring and coercing 1,024 unused floats per
+    row and avoids lazy-load errors on async SQLAlchemy sessions.
+    """
+    tags = _decode_tags(row.tags)
+    created_at = _ensure_utc(row.created_at)
+    assert created_at is not None  # column is NOT NULL
+    return MemoryItem(
+        id=row.id,
+        character_id=row.character_id,
+        conversation_id=row.conversation_id,
+        kind=MemoryKind.from_string(row.kind),
+        content=row.content,
+        salience=float(row.salience),
+        tags=tags,
+        created_at=created_at,
+        last_accessed_at=_ensure_utc(row.last_accessed_at),
+        access_count=int(row.access_count),
+        embedding=_coerce_vector(row.embedding),
+        tags_embedding=None,
+        participants=_coerce_participants(row.participants_json),
+        world_id=row.world_id,
+        location=row.location,
+        audience=row.audience or "",
+        player_knowledge=row.player_knowledge or "",
+    )
+
+
 def row_to_summary(row: Any) -> MemorySummary:
     """Build the browse projection from a column-list ``Row``.
 

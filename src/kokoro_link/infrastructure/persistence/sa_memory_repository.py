@@ -4,14 +4,17 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import delete, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import sessionmaker
 
 from kokoro_link.contracts.memory import (
+    DecayCandidate,
     MemoryRepositoryPort,
     MemorySummary,
+    NeighborProbeBatch,
     ScoredMemory,
+    SimilarMemoryPair,
     WorldScope,
 )
 from kokoro_link.domain.entities.memory_item import (
@@ -24,6 +27,7 @@ from kokoro_link.infrastructure.persistence.models import MemoryItemRow
 from kokoro_link.infrastructure.persistence.sa_memory_mapping import (
     item_to_row,
     row_to_item,
+    row_to_item_without_tags_embedding,
     row_to_summary,
 )
 
@@ -48,6 +52,43 @@ def _apply_world_filter(stmt, world_scope: WorldScope):
             MemoryItemRow.world_id.is_(None),
         )
     )
+
+
+def build_decay_candidates_stmt(character_id: str):
+    """Build the lightweight SELECT used by memory decay screening.
+
+    Selects only the four fields ``plan_decay`` inspects — never ``embedding``,
+    ``tags_embedding``, or ``content`` — so decay never transfers vectors out
+    of PostgreSQL.
+    """
+    return select(
+        MemoryItemRow.id,
+        MemoryItemRow.salience,
+        MemoryItemRow.created_at,
+        MemoryItemRow.access_count,
+    ).where(MemoryItemRow.character_id == character_id)
+
+
+def build_memory_items_no_tags_embedding_stmt(item_ids: Sequence[str]):
+    """Build a SELECT for ``MemoryItem`` hydration omitting ``tags_embedding``."""
+    return select(
+        MemoryItemRow.id,
+        MemoryItemRow.character_id,
+        MemoryItemRow.conversation_id,
+        MemoryItemRow.kind,
+        MemoryItemRow.content,
+        MemoryItemRow.salience,
+        MemoryItemRow.tags,
+        MemoryItemRow.created_at,
+        MemoryItemRow.last_accessed_at,
+        MemoryItemRow.access_count,
+        MemoryItemRow.embedding,
+        MemoryItemRow.participants_json,
+        MemoryItemRow.world_id,
+        MemoryItemRow.location,
+        MemoryItemRow.audience,
+        MemoryItemRow.player_knowledge,
+    ).where(MemoryItemRow.id.in_(list(item_ids)))
 
 
 def build_memory_page_stmt(
@@ -480,6 +521,168 @@ class SAMemoryRepository(MemoryRepositoryPort):
             )
             await session.execute(stmt)
             await session.commit()
+
+    async def list_decay_candidates(
+        self, character_id: str,
+    ) -> list[DecayCandidate]:
+        stmt = build_decay_candidates_stmt(character_id)
+        async with self._session_factory() as session:
+            result = await session.execute(stmt)
+            rows = result.all()
+        candidates: list[DecayCandidate] = []
+        for row in rows:
+            created_at = row.created_at
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            candidates.append(
+                DecayCandidate(
+                    id=row.id,
+                    salience=float(row.salience),
+                    created_at=created_at,
+                    access_count=int(row.access_count),
+                )
+            )
+        return candidates
+
+    async def get_by_ids(
+        self,
+        item_ids: Sequence[str],
+        *,
+        include_tags_embedding: bool = False,
+    ) -> list[MemoryItem]:
+        wanted = [item_id for item_id in item_ids if item_id]
+        if not wanted:
+            return []
+        async with self._session_factory() as session:
+            if include_tags_embedding:
+                stmt = select(MemoryItemRow).where(MemoryItemRow.id.in_(wanted))
+                result = await session.execute(stmt)
+                return [row_to_item(row) for row in result.scalars().all()]
+            stmt = build_memory_items_no_tags_embedding_stmt(wanted)
+            result = await session.execute(stmt)
+            return [row_to_item_without_tags_embedding(row) for row in result.all()]
+
+    async def find_similar_pairs_for_candidates(
+        self,
+        character_id: str,
+        *,
+        similarity_threshold: float,
+        max_candidates: int | None = None,
+        cursor_created_at: datetime | None = None,
+        k_neighbors: int = 15,
+    ) -> NeighborProbeBatch | None:
+        """Probe PostgreSQL ``pgvector`` HNSW index with bound parameters.
+
+        Uses one bound-parameter query per candidate rather than a correlated
+        ``CROSS JOIN LATERAL`` because live ``EXPLAIN ANALYZE`` on pgvector
+        0.8.7 showed correlated LATERAL falls back to ``Seq Scan`` (~82 ms/row)
+        whereas bound-parameter ``ORDER BY embedding <=> :vec LIMIT :k`` uses
+        ``ix_memory_items_embedding_hnsw`` (~47 ms/probe).
+        """
+        async with self._session_factory() as session:
+            bind = session.get_bind()
+            if bind is None or bind.dialect.name != "postgresql":
+                return None
+
+            cand_stmt = select(
+                MemoryItemRow.id,
+                MemoryItemRow.kind,
+                MemoryItemRow.created_at,
+                MemoryItemRow.embedding,
+            ).where(
+                MemoryItemRow.character_id == character_id,
+                MemoryItemRow.embedding.is_not(None),
+            )
+            if cursor_created_at is not None:
+                cursor_utc = (
+                    cursor_created_at
+                    if cursor_created_at.tzinfo is not None
+                    else cursor_created_at.replace(tzinfo=timezone.utc)
+                )
+                cand_stmt = cand_stmt.where(
+                    MemoryItemRow.created_at < cursor_utc,
+                )
+            cand_stmt = cand_stmt.order_by(
+                MemoryItemRow.created_at.desc(),
+                MemoryItemRow.id.desc(),
+            )
+            if max_candidates is not None:
+                cand_stmt = cand_stmt.limit(max_candidates + 1)
+
+            cand_result = await session.execute(cand_stmt)
+            rows = list(cand_result.all())
+            has_more = max_candidates is not None and len(rows) > max_candidates
+            if max_candidates is not None:
+                rows = rows[:max_candidates]
+            if not rows:
+                return NeighborProbeBatch(
+                    pairs=[],
+                    probed_count=0,
+                    has_more_candidates=False,
+                    next_cursor_created_at=None,
+                )
+
+            next_cursor = rows[-1].created_at
+            if next_cursor.tzinfo is None:
+                next_cursor = next_cursor.replace(tzinfo=timezone.utc)
+
+            try:
+                async with session.begin_nested():
+                    await session.execute(
+                        text("SET LOCAL hnsw.iterative_scan = relaxed_order"),
+                    )
+            except Exception:
+                # Older pgvector versions without iterative_scan stay functional.
+                pass
+
+            seen_edges: set[tuple[str, str]] = set()
+            pairs: list[SimilarMemoryPair] = []
+            max_distance = 1.0 - float(similarity_threshold)
+            probe_limit = max(2, int(k_neighbors))
+
+            for cand in rows:
+                dist_expr = MemoryItemRow.embedding.cosine_distance(cand.embedding)
+                probe_stmt = (
+                    select(MemoryItemRow.id, dist_expr.label("distance"))
+                    .where(
+                        MemoryItemRow.character_id == character_id,
+                        MemoryItemRow.kind == cand.kind,
+                        MemoryItemRow.embedding.is_not(None),
+                    )
+                    .order_by(dist_expr)
+                    .limit(probe_limit)
+                )
+                probe_result = await session.execute(probe_stmt)
+                kind_enum = MemoryKind.from_string(cand.kind)
+                for neighbor_id, distance in probe_result.all():
+                    if neighbor_id == cand.id or distance is None:
+                        continue
+                    dist_val = float(distance)
+                    if dist_val > max_distance:
+                        continue
+                    edge_key = (
+                        (cand.id, neighbor_id)
+                        if cand.id < neighbor_id
+                        else (neighbor_id, cand.id)
+                    )
+                    if edge_key in seen_edges:
+                        continue
+                    seen_edges.add(edge_key)
+                    pairs.append(
+                        SimilarMemoryPair(
+                            id_a=edge_key[0],
+                            id_b=edge_key[1],
+                            kind=kind_enum,
+                            similarity=1.0 - dist_val,
+                        )
+                    )
+
+            return NeighborProbeBatch(
+                pairs=pairs,
+                probed_count=len(rows),
+                has_more_candidates=has_more,
+                next_cursor_created_at=next_cursor,
+            )
 
 
 def _similarity(distance: float | None) -> float:

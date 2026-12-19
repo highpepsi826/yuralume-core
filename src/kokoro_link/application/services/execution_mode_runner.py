@@ -377,6 +377,7 @@ class ExecutionModeRunner:
             last_due=job.due_at,
             allow_dispatch=not abort.is_set(),
             fencing_epoch=job.fencing_epoch,
+            payload=job.payload,
         )
         return {
             "executed": result.executed,

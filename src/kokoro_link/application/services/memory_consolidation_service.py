@@ -27,13 +27,20 @@ Consolidated memories inherit:
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from kokoro_link.application.services.memory_embedding import attach_embeddings
 from kokoro_link.contracts.embedder import EmbedderError, EmbedderPort
-from kokoro_link.contracts.memory import MemoryRepositoryPort
+from kokoro_link.contracts.memory import (
+    MemoryRepositoryPort,
+    NeighborProbeBatch,
+    SimilarMemoryPair,
+)
 from kokoro_link.contracts.memory_consolidator import MemoryConsolidatorPort
 from kokoro_link.contracts.repositories import CharacterRepositoryPort
 from kokoro_link.domain.entities.character import Character
@@ -65,6 +72,8 @@ class ConsolidationReport:
     clusters_merged: int
     memories_replaced: int
     memories_after: int
+    has_more: bool = False
+    next_cursor_created_at: datetime | None = None
 
 
 class MemoryConsolidationService:
@@ -100,58 +109,182 @@ class MemoryConsolidationService:
         similarity_threshold: float = _DEFAULT_SIMILARITY_THRESHOLD,
         min_cluster_size: int = _DEFAULT_MIN_CLUSTER_SIZE,
         decay_policy: DecayPolicy | None = None,
+        max_clusters: int | None = None,
+        max_candidates: int | None = None,
+        cursor_created_at: datetime | None = None,
     ) -> ConsolidationReport:
         character: Character | None = None
         if self._character_repository is not None:
             character = await self._character_repository.get(character_id)
         operator_language = await self._resolve_operator_language(character)
-        # --- Stage 1 — decay --------------------------------------
-        all_memories = await self._memory_repository.list_all_for_character(
-            character_id
-        )
+
+        # --- Stage 1 — decay (lightweight, zero vectors when supported) ---
+        all_memories: list[MemoryItem] | None = None
+        list_decay_fn = getattr(self._memory_repository, "list_decay_candidates", None)
+        if callable(list_decay_fn):
+            decay_source = await list_decay_fn(character_id)
+        else:
+            all_memories = await self._memory_repository.list_all_for_character(
+                character_id
+            )
+            decay_source = all_memories
+
         plan = plan_decay(
-            all_memories, character_id=character_id, policy=decay_policy,
+            decay_source, character_id=character_id, policy=decay_policy,  # type: ignore[arg-type]
         )
 
         decayed = 0
-        survivors: list[MemoryItem] = all_memories
+        decayed_ids = set(plan.item_ids)
         if plan.item_ids:
             if dry_run:
                 decayed = plan.count
-                decayed_ids = set(plan.item_ids)
-                survivors = [it for it in all_memories if it.id not in decayed_ids]
             else:
                 decayed = await self._memory_repository.delete_many(plan.item_ids)
-                survivors = [it for it in all_memories if it.id not in set(plan.item_ids)]
 
-        # --- Stage 2 — consolidation ------------------------------
+        # --- Stage 2 — consolidation --------------------------------------
         clusters_found = 0
         clusters_merged = 0
         replaced = 0
-        if not decay_only:
-            clusters = cluster_by_similarity(
-                survivors,
-                similarity_threshold=similarity_threshold,
-                min_cluster_size=min_cluster_size,
-            )
-            clusters_found = len(clusters)
+        has_more = False
+        next_cursor_created_at: datetime | None = None
 
-            for cluster in clusters:
+        if not decay_only:
+            probe_batch: NeighborProbeBatch | None = None
+            probe_fn = getattr(
+                self._memory_repository,
+                "find_similar_pairs_for_candidates",
+                None,
+            )
+            if callable(probe_fn):
+                probe_batch = await probe_fn(
+                    character_id,
+                    similarity_threshold=similarity_threshold,
+                    max_candidates=max_candidates,
+                    cursor_created_at=cursor_created_at,
+                )
+
+            if probe_batch is not None:
+                id_clusters_by_kind = _cluster_pairs_by_kind(
+                    probe_batch.pairs,
+                    excluded_ids=decayed_ids,
+                    min_cluster_size=min_cluster_size,
+                )
+                ordered_id_clusters = _order_clusters_round_robin(
+                    id_clusters_by_kind
+                )
+                clusters_found = len(ordered_id_clusters)
+                selected_id_clusters = (
+                    ordered_id_clusters[:max_clusters]
+                    if max_clusters is not None
+                    else ordered_id_clusters
+                )
+
                 if dry_run:
-                    # We still count what we *would* merge so the user
-                    # can preview.
+                    for _kind, id_cluster in selected_id_clusters:
+                        clusters_merged += 1
+                        replaced += len(id_cluster)
+                elif selected_id_clusters:
+                    needed_ids = [
+                        mid
+                        for _kind, id_cluster in selected_id_clusters
+                        for mid in id_cluster
+                    ]
+                    get_by_ids_fn = getattr(
+                        self._memory_repository, "get_by_ids", None,
+                    )
+                    if callable(get_by_ids_fn):
+                        hydrated_items = await get_by_ids_fn(
+                            needed_ids, include_tags_embedding=False,
+                        )
+                    else:
+                        if all_memories is None:
+                            all_memories = (
+                                await self._memory_repository.list_all_for_character(
+                                    character_id
+                                )
+                            )
+                        wanted = set(needed_ids)
+                        hydrated_items = [
+                            it for it in all_memories if it.id in wanted
+                        ]
+                    items_by_id = {it.id: it for it in hydrated_items}
+                    for _kind, id_cluster in selected_id_clusters:
+                        cluster = [
+                            items_by_id[mid]
+                            for mid in id_cluster
+                            if mid in items_by_id
+                        ]
+                        if len(cluster) < min_cluster_size:
+                            continue
+                        merged = await self._consolidate_cluster(
+                            cluster,
+                            character=character,
+                            operator_primary_language=operator_language,
+                        )
+                        if merged is None:
+                            continue
+                        clusters_merged += 1
+                        replaced += len(cluster)
+
+                if (
+                    max_clusters is not None
+                    and clusters_found > max_clusters
+                    and (clusters_merged > 0 or dry_run)
+                ):
+                    has_more = True
+                    next_cursor_created_at = cursor_created_at
+                elif probe_batch.has_more_candidates:
+                    has_more = True
+                    next_cursor_created_at = probe_batch.next_cursor_created_at
+            else:
+                if all_memories is None:
+                    all_memories = (
+                        await self._memory_repository.list_all_for_character(
+                            character_id
+                        )
+                    )
+                survivors = (
+                    [it for it in all_memories if it.id not in decayed_ids]
+                    if decayed_ids
+                    else all_memories
+                )
+                clusters = await asyncio.to_thread(
+                    cluster_by_similarity,
+                    survivors,
+                    similarity_threshold=similarity_threshold,
+                    min_cluster_size=min_cluster_size,
+                )
+                clusters_by_kind: dict[str, list[list[MemoryItem]]] = defaultdict(list)
+                for cluster in clusters:
+                    clusters_by_kind[cluster[0].kind.value].append(cluster)
+                ordered_clusters = _order_clusters_round_robin(clusters_by_kind)
+                clusters_found = len(ordered_clusters)
+                selected_clusters = (
+                    ordered_clusters[:max_clusters]
+                    if max_clusters is not None
+                    else ordered_clusters
+                )
+                for _kind, cluster in selected_clusters:
+                    if dry_run:
+                        clusters_merged += 1
+                        replaced += len(cluster)
+                        continue
+                    merged = await self._consolidate_cluster(
+                        cluster,
+                        character=character,
+                        operator_primary_language=operator_language,
+                    )
+                    if merged is None:
+                        continue
                     clusters_merged += 1
                     replaced += len(cluster)
-                    continue
-                merged = await self._consolidate_cluster(
-                    cluster,
-                    character=character,
-                    operator_primary_language=operator_language,
-                )
-                if merged is None:
-                    continue
-                clusters_merged += 1
-                replaced += len(cluster)
+
+                if (
+                    max_clusters is not None
+                    and clusters_found > max_clusters
+                    and (clusters_merged > 0 or dry_run)
+                ):
+                    has_more = True
 
         remaining = await self._memory_repository.count_for_character(character_id)
         return ConsolidationReport(
@@ -162,6 +295,8 @@ class MemoryConsolidationService:
             clusters_merged=clusters_merged,
             memories_replaced=replaced,
             memories_after=remaining,
+            has_more=has_more,
+            next_cursor_created_at=next_cursor_created_at,
         )
 
     async def _resolve_operator_language(
@@ -269,3 +404,75 @@ def _merge_tags(cluster: list[MemoryItem]) -> tuple[str, ...]:
             if tag not in seen:
                 seen.append(tag)
     return tuple(seen[:8])
+
+
+def _cluster_pairs_by_kind(
+    pairs: Sequence[SimilarMemoryPair],
+    *,
+    excluded_ids: set[str],
+    min_cluster_size: int,
+) -> dict[str, list[list[str]]]:
+    """Run union-find over sparse same-kind similarity edges."""
+    by_kind: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for pair in pairs:
+        if pair.id_a in excluded_ids or pair.id_b in excluded_ids:
+            continue
+        by_kind[pair.kind.value].append((pair.id_a, pair.id_b))
+
+    clusters_by_kind: dict[str, list[list[str]]] = defaultdict(list)
+    for kind_val, edges in by_kind.items():
+        parent: dict[str, str] = {}
+
+        def find(x: str) -> str:
+            root = parent.setdefault(x, x)
+            while parent[root] != root:
+                parent[root] = parent[parent[root]]
+                root = parent[root]
+            cur = x
+            while cur != root:
+                nxt = parent[cur]
+                parent[cur] = root
+                cur = nxt
+            return root
+
+        for a, b in edges:
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[ra] = rb
+
+        groups: dict[str, list[str]] = defaultdict(list)
+        for node in parent:
+            groups[find(node)].append(node)
+        for group in groups.values():
+            if len(group) >= min_cluster_size:
+                clusters_by_kind[kind_val].append(sorted(group))
+    return clusters_by_kind
+
+
+def _order_clusters_round_robin[T](
+    clusters_by_kind: dict[str, list[list[T]]],
+) -> list[tuple[str, list[T]]]:
+    """Interleave clusters across memory kinds, largest cluster first per kind.
+
+    Prevents a large ``episodic`` backlog from starving ``relationship``,
+    ``semantic``, or ``reflection`` when a batch cap applies.
+    """
+    sorted_kinds = sorted(clusters_by_kind.keys())
+    buckets = {
+        kind: sorted(clusters_by_kind[kind], key=len, reverse=True)
+        for kind in sorted_kinds
+        if clusters_by_kind[kind]
+    }
+    ordered: list[tuple[str, list[T]]] = []
+    idx = 0
+    while True:
+        added_any = False
+        for kind in sorted_kinds:
+            bucket = buckets.get(kind)
+            if bucket is not None and idx < len(bucket):
+                ordered.append((kind, bucket[idx]))
+                added_any = True
+        if not added_any:
+            break
+        idx += 1
+    return ordered

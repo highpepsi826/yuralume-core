@@ -131,6 +131,7 @@ PROACTIVE_EVALUATE_KIND = "proactive_evaluate"
 CHARACTER_UPKEEP_KIND = "character_upkeep"
 GOAL_REVIEW_KIND = "goal_review"
 STORY_SCENE_TIMEOUT_KIND = "story_scene_timeout"
+MEMORY_CONSOLIDATION_KIND = "memory_consolidation"
 
 
 # -- social (cross-character) kinds — the social_tick split (§13) ------------ #
@@ -380,6 +381,14 @@ CHARACTER_KIND_REGISTRY: dict[str, KindSpec] = {
         base_interval_seconds=3_600.0,
         handler="character_upkeep",
         knob_gate=KnobGate.NONE,
+    ),
+    MEMORY_CONSOLIDATION_KIND: KindSpec(
+        kind=MEMORY_CONSOLIDATION_KIND,
+        priority=5,
+        capability=JobCapability.LLM,
+        base_interval_seconds=21_600.0,
+        handler="memory_consolidation",
+        knob_gate=KnobGate.BACKGROUND,
     ),
 }
 

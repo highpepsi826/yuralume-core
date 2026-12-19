@@ -80,6 +80,9 @@ sources:
   - src/kokoro_link/infrastructure/prompt/prose_naturalness.py
   - src/kokoro_link/application/services/self_repetition_store.py
   - src/kokoro_link/contracts/llm.py
+  - src/kokoro_link/application/services/auto_consolidation_trigger.py
+  - src/kokoro_link/application/services/memory_consolidation_service.py
+  - src/kokoro_link/infrastructure/memory/clustering.py
 symbols:
   - src/kokoro_link/application/services/character_service.py::_stamp_manual_current_intent
   - src/kokoro_link/application/services/chat_service.py::_register_recent_turns
@@ -158,6 +161,11 @@ symbols:
   - src/kokoro_link/infrastructure/persistence/sa_conversation_repository.py::unified_page_for_character
   - src/kokoro_link/infrastructure/persistence/models.py::MessagingAccountRow
   - src/kokoro_link/application/services/messaging_dispatcher.py::_ensure_conversation
+  - src/kokoro_link/application/services/auto_consolidation_trigger.py::maybe_trigger
+  - src/kokoro_link/application/services/auto_consolidation_trigger.py::run_scheduled_batch
+  - src/kokoro_link/application/services/memory_consolidation_service.py::consolidate
+  - src/kokoro_link/infrastructure/memory/clustering.py::cluster_by_similarity
+  - src/kokoro_link/contracts/due_jobs.py::MEMORY_CONSOLIDATION_KIND
   - src/kokoro_link/application/services/turn_undo_service.py::undo_last_turn
   - src/kokoro_link/domain/services/mirrored_message_dedup.py::dedupe_mirrored_messages
   - src/kokoro_link/domain/services/mirrored_message_dedup.py::dedupe_unified_display_messages
@@ -817,6 +825,14 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
 - **`prompt_material_digest` 時區與未來節拍（`PF-24`，Phase 1 已修於 2026-12-19，by Antigravity）**：`chat_service.py::_digest_emotion_lines` 與 `_digest_feed_lines` 現已依 `_operator_timezone(operator)` 轉為本地時區後再 `.isoformat(timespec="minutes")`；`_digest_story_arc_lines` 已移除未來 `upcoming_arc_beats`，僅保留 `arc.title` 與 `arc.premise`。
 - **互動熱度表截斷與里程碑迴圈（`PF-25`，Phase 1 已修於 2026-12-19，by Antigravity）**：`interaction_strength_calculator.py::InteractionStrengthCalculator` 現已改查 `MessageRow`（join `ConversationRow`，`role='user'`），不再受 `sa_turn_journal_repository.py::SaTurnJournalRepository.prune_for_conversation(keep=5)` 截斷影響；`relationship_milestone_service.py::RelationshipMilestoneService._latest_band` 現掃描最近 50 筆 `RELATIONSHIP_MILESTONE` 直到找到最新含 `band:` tag 之列。
 - **視角規則、品質守門與記憶排序（`PF-27`，Phase 3 已修於 2026-12-19，by Antigravity）**：`dialogue.py::_render_response_format_instruction` stage 分支已明確要求 `*...*` 動作／感官描寫使用第一人稱「我」（`messaging` 分支不變）；`novelty_gate/gate.txt` 已加入直接問句與親密情感延續豁免，且 `chat_service.py::_reply_quality_risk_score` 將非衝突語域下的 `emotional_intensity` 權重調為 `0.70`；`infrastructure/memory/ranker.py::rank_hybrid` 支援 `reserved_recent_slots=2`（24h、`salience >= 0.70`），配合 `_MEMORY_PROMPT_TOP_K=10` 保留原 8 格語意贏家＋2 格近 24h 高顯著度保底。
+
+### 自動記憶整併移轉至 `worker` 排程與 `pgvector` HNSW 增量聚類（PF-28 已修，2026-12-20，by Antigravity）
+
+- **歷史根因**：`ChatService._maybe_auto_consolidate` 原於回合結束後以 fire-and-forget `create_task` 直接在 `connector`／`app` 主事件迴圈觸發 `AutoConsolidationTrigger.maybe_trigger`，一次拉取全部記憶與 `tags_embedding` 並同步跑純 Python O(N²) `cluster_by_similarity`，於 2026-12-19（Jc 7,184 筆、`memory_items` ~226 MB）凍結 `connector` 13 分 12 秒（`15:38:19–15:51:31 UTC`）。
+- **現行架構**：
+  - `ChatService._maybe_auto_consolidate` 現為 no-op；自動整併改由 `contracts/due_jobs.py::MEMORY_CONSOLIDATION_KIND`（`priority=5`、`capability=JobCapability.LLM`、`base_interval_seconds=21_600.0`、`knob_gate=KnobGate.BACKGROUND`）在 `worker` 執行（單程序 self-host 由 `ProactiveScheduler` 透過同一 `CharacterTickExecutor.step_memory_consolidation` 執行）。
+  - `MemoryConsolidationService.consolidate` Stage 1 改呼叫 `list_decay_candidates`（零向量欄位）；Stage 2 在 PostgreSQL 改走 `SAMemoryRepository.find_similar_pairs_for_candidates`（bound-parameter HNSW probe＋`SET LOCAL hnsw.iterative_scan = relaxed_order` inside savepoint，避免 correlated `CROSS JOIN LATERAL` 退化 `Seq Scan`），Python 端僅對稀疏 `(id_a, id_b)` 邊做 Union-Find、跨類型 round-robin＋大群組優先排序，並透過 `get_by_ids(include_tags_embedding=False)` 只載入被選中群組成員。非 PG 後端（SQLite／InMemory）保留 `cluster_by_similarity` 並包進 `asyncio.to_thread`。
+  - **同輪連續消化（Burst Continuation）**：當單批（`max_candidates=100`／`max_clusters=20`）仍有剩餘工作且有進度時，`CharacterKindHandler` 透過 `explicit_next_due = now + 30s` 排入下一批（`idempotency_key` 附 `:cont:<n>`、`payload` 攜帶 `continuation_batch` 與 `cursor_created_at`），續跑批次使用 `15s` 單飛鎖冷卻；熔斷上限 `MEMORY_CONSOLIDATION_MAX_CONTINUATION_BATCHES=10`（單次爆發最多 200 群／1,000 筆候選記憶），否則回歸 6 小時週期。
 
 ## 不可違反
 

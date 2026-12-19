@@ -144,6 +144,7 @@ class CharacterTickExecutor:
         current_intent_reconciler=None,  # noqa: ANN001 - optional background service
         goal_review_service=None,
         story_scene_timeout_closer=None,
+        auto_consolidation_trigger=None,  # noqa: ANN001 - optional background service
         feed_composer=None,
         feed_comment_reply=None,
         dispatcher,
@@ -157,6 +158,7 @@ class CharacterTickExecutor:
         self._current_intent_reconciler = current_intent_reconciler
         self._goal_review_service = goal_review_service
         self._story_scene_timeout_closer = story_scene_timeout_closer
+        self._auto_consolidation_trigger = auto_consolidation_trigger
         self._feed_composer = feed_composer
         self._feed_comment_reply = feed_comment_reply
         self._dispatcher = dispatcher
@@ -269,6 +271,16 @@ class CharacterTickExecutor:
             return
         if self._goal_review_service is not None:
             await timer("goal_review", self._run_goal_review(character, now=now))
+        # (e2b) Automatic memory decay + consolidation (PF-28). Offloaded from
+        # chat post-turn so connector/app event loops never block; distributed
+        # deployments run this as its own ``memory_consolidation`` chain.
+        if _aborted():
+            return
+        if self._auto_consolidation_trigger is not None:
+            await timer(
+                "memory_consolidation",
+                self.step_memory_consolidation(character),
+            )
         # (e3) Idle 起幕 scene wrap-up (SC1-E). The distributed topology runs
         # this as its own ``story_scene_timeout`` chain; the embedded
         # scheduler never reads that registry, so the step is ALSO hung here
@@ -757,6 +769,33 @@ class CharacterTickExecutor:
             _LOGGER.exception(
                 "character upkeep: recovery refresh failed for %s", character.id,
             )
+
+    @observed("background.memory_consolidation")
+    async def step_memory_consolidation(
+        self,
+        character: Character,
+        *,
+        cursor_created_at: datetime | None = None,
+        is_continuation: bool = False,
+    ):
+        """``memory_consolidation`` kind: bounded decay + HNSW neighbor merge."""
+        from kokoro_link.application.services.auto_consolidation_trigger import (
+            ConsolidationTriggerResult,
+        )
+
+        if self._auto_consolidation_trigger is None:
+            return ConsolidationTriggerResult(ran=False)
+        try:
+            return await self._auto_consolidation_trigger.run_scheduled_batch(
+                character.id,
+                cursor_created_at=cursor_created_at,
+                is_continuation=is_continuation,
+            )
+        except Exception:
+            _LOGGER.exception(
+                "memory consolidation step failed for %s", character.id,
+            )
+            return ConsolidationTriggerResult(ran=False)
 
     async def subscription_allows(self, character: Character) -> bool:
         """Fail-soft single-character subscription recheck.
