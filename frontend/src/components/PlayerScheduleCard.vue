@@ -440,8 +440,8 @@ function extractError(err: unknown): string | null {
                 :placeholder="t('playerSchedule.placeholders.location')"
               />
             </label>
-            <label class="field-checkbox">
-              <input v-model="editForm.shared_with_operator" type="checkbox" />
+            <label class="shared-toggle">
+              <input v-model="editForm.shared_with_operator" type="checkbox" class="field-checkbox" />
               <span>{{ t('playerSchedule.fields.sharedWithOperator') }}</span>
             </label>
             <div class="form-actions">
@@ -498,8 +498,8 @@ function extractError(err: unknown): string | null {
             :placeholder="t('playerSchedule.placeholders.location')"
           />
         </label>
-        <label class="field-checkbox">
-          <input v-model="addForm.shared_with_operator" type="checkbox" />
+        <label class="shared-toggle">
+          <input v-model="addForm.shared_with_operator" type="checkbox" class="field-checkbox" />
           <span>{{ t('playerSchedule.fields.sharedWithOperator') }}</span>
         </label>
         <div class="form-actions">
@@ -536,22 +536,16 @@ function extractError(err: unknown): string | null {
   border-radius: var(--card-radius);
 }
 
-.field-checkbox {
+.shared-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
   cursor: pointer;
   user-select: none;
-}
-
-.field-checkbox input[type='checkbox'] {
-  width: 0.95rem;
-  height: 0.95rem;
-  margin: 0;
-  accent-color: var(--accent, currentColor);
-  cursor: pointer;
+  align-self: flex-start;
 }
 .card-head {
   display: flex;
