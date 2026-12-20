@@ -39,6 +39,7 @@ its post-turn stays the in-process ``_do_post_turn`` task off the chat write poi
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 from dataclasses import dataclass
@@ -133,6 +134,7 @@ class PostTurnRunnerCallback(Protocol):
         content_mode: str,
         has_user_message: bool = True,
         private_memory_ids: tuple[str, ...] = (),
+        is_stage: bool = False,
         now: datetime | None = None,
     ) -> Mapping[str, Any]:
         ...
@@ -170,6 +172,7 @@ class PostTurnEnqueuer:
         content_mode: str,
         has_user_message: bool = True,
         private_memory_ids: tuple[str, ...] = (),
+        is_stage: bool = False,
         operator_id: str | None = None,
         tenant_id: str | None = None,
         now: datetime | None = None,
@@ -222,6 +225,7 @@ class PostTurnEnqueuer:
                 "private_memory_ids": [
                     str(item_id) for item_id in private_memory_ids if item_id
                 ],
+                "is_stage": bool(is_stage),
             },
         )
         last_exc: Exception | None = None
@@ -414,18 +418,22 @@ class PostTurnHandler:
         content_mode = payload.get("content_mode")
         if not isinstance(content_mode, str) or not content_mode:
             content_mode = "normal"
+        is_stage = bool(payload.get("is_stage", False))
+        runner_kwargs: dict[str, Any] = {
+            "turn_record_id": turn_record_id,
+            "conversation_id": conversation_id,
+            "character_id": character_id,
+            "assistant_index": assistant_index,
+            "persona_enabled": persona_enabled,
+            "content_mode": content_mode,
+            "has_user_message": bool(payload.get("has_user_message", True)),
+            "private_memory_ids": _payload_ids(payload.get("private_memory_ids")),
+            "now": resolved_now,
+        }
+        if _runner_accepts_kwarg(self._runner, "is_stage"):
+            runner_kwargs["is_stage"] = is_stage
         try:
-            result = await self._runner(
-                turn_record_id=turn_record_id,
-                conversation_id=conversation_id,
-                character_id=character_id,
-                assistant_index=assistant_index,
-                persona_enabled=persona_enabled,
-                content_mode=content_mode,
-                has_user_message=bool(payload.get("has_user_message", True)),
-                private_memory_ids=_payload_ids(payload.get("private_memory_ids")),
-                now=resolved_now,
-            )
+            result = await self._runner(**runner_kwargs)
         except Exception as exc:  # noqa: BLE001 - effect outcome is unknown
             if self._effects is None:
                 raise
@@ -468,3 +476,17 @@ class PostTurnHandler:
         if self._clock is not None:
             return ensure_utc(self._clock.now())
         return datetime.now(timezone.utc)
+
+
+def _runner_accepts_kwarg(fn: object, name: str) -> bool:
+    """Guard optional kwargs so minimal test runner stubs stay compatible."""
+    try:
+        sig = inspect.signature(fn)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    if name in sig.parameters:
+        return True
+    return any(
+        param.kind is inspect.Parameter.VAR_KEYWORD
+        for param in sig.parameters.values()
+    )

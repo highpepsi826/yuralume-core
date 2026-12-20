@@ -19,6 +19,9 @@ sources:
   - src/kokoro_link/application/services/current_intent_reconciler.py
   - src/kokoro_link/application/services/chat_service.py
   - src/kokoro_link/application/services/proactive_delivery/local_adapter.py
+  - src/kokoro_link/application/services/proactive_delivery/eligible_binding.py
+  - src/kokoro_link/application/services/stage_presence_store.py
+  - src/kokoro_link/application/services/outbound_message_segments.py
 symbols:
   - src/kokoro_link/application/services/proactive_dispatcher.py::ProactiveDispatcher
   - src/kokoro_link/application/services/proactive_dispatcher.py::evaluate
@@ -43,6 +46,11 @@ symbols:
   - src/kokoro_link/infrastructure/diversity/reply_evidence.py::build_proactive_opener_rotation_hints
   - src/kokoro_link/infrastructure/diversity/rhythm_cards.py::select_proactive_rhythm_card
   - src/kokoro_link/infrastructure/prompt/character_identity.py::render_character_voice_anchor_lines
+  - src/kokoro_link/application/services/proactive_delivery/eligible_binding.py::list_eligible_proactive_bindings
+  - src/kokoro_link/application/services/outbound_message_segments.py::send_stage_outbound
+  - src/kokoro_link/application/services/stage_presence_store.py::read_stage_presence
+  - src/kokoro_link/application/services/proactive_dispatcher.py::_resolve_proactive_interaction_mode
+  - src/kokoro_link/application/services/proactive_dispatcher.py::STAGE_PROACTIVE_MIN_IDLE_MINUTES
 ---
 
 # 流程：主動訊息
@@ -183,6 +191,16 @@ hosted overlay 不需要新增同步的佔位。
 - **解耦聊天 `self_rep_hint`**：`ProactiveDispatcher` 與 `LLMProactiveDecider._build_prompt` 已不再注入聊天室 `self_repetition_hint`，避免聊天的局部文體修補指令壓縮主動訊息。
 - **20 張世界觀／種族中立 Roll-Card 牌組**：`infrastructure/diversity/rhythm_cards.py::select_proactive_rhythm_card` 分 5 大類共 20 張牌（避開最近 4 張，經 `app_runtime_settings` 獨立前綴 `rhythm_deck:` 失敗容錯共享；不碰 `CharacterDisposition` 欄位）；其中 `world_news_or_lore` 條件自適應：`world_awareness_enabled && has_world_event_seed` → 真實新聞觀點、`world_frame != "modern"` → 輕量架空見聞／傳聞（不改寫主線／不捏造永久 NPC）、現代角關閉新聞或無新聞種子則排除。
 - **其餘既有機制**：`LLMProactiveDecider._build_prompt` 共用 `PROSE_NATURALNESS_LINES`（含 Phase G 第 5 條：文青「卻像／彷彿」反差比喻與「感嘆＋比喻＋你會不會…」三段式約束）與 `reply_evidence.py::build_proactive_opener_rotation_hints`（已移除 `15–25 字碎片短句` 等長縮短指令，僅留稱呼起手／`……`／問句二選一），並在 `decider_instructions` 之前插入共用 2 行尾端聲線錨點 `character_identity.py::render_character_voice_anchor_lines`（僅讀 `personality`＋`speaking_style`，2026-12-20，by Antigravity）；另過濾 `used_story_event_ids_today`，`LLMProactiveDecider` 透過 `site_settings_holder.llm_sampling` 套用聊天／主動共用採樣參數，品質重試（`is_quality_retry=True`）自動昇溫。
+
+## 同場主動訊息（`I-05`／`F-37`，2026-12-20，by Antigravity）
+
+- **雙訊號模式判定（`_resolve_proactive_interaction_mode`）**：`PENDING_FOLLOW_UP`、`SCHEDULED_PROMISE`、`ADMIN_REACTIVATION` 維持 `"messaging"`；其餘觸發在玩家未切回一般遠距 `messaging` 的前提下，若符合下列任一條件即切換為 `"stage"`：(1) 當前行程為 `is_confirmed_shared_with_operator` 且非純線上遠距聊天（`_is_online_only_activity` 為 `False`）；(2) 最近一次同場互動（跨 `*_stage` 對話串或 `stage_presence_store.py::read_stage_presence` 之 `web_stage` 紀錄）距今 ≤ **2 小時**（`STAGE_PROACTIVE_RECENT_WINDOW`）。
+- **靜置門檻與安全護欄**：`"stage"` 模式透過 `HeuristicProactiveGate.check(..., min_idle_minutes=15.0)` 使用 `STAGE_PROACTIVE_MIN_IDLE_MINUTES`（遠距維持 10 分鐘）；安靜時段、睡眠／就寢活動、冷卻時間、每日額度、起幕（Story Scene）與送出前二次新鮮度檢查照常生效。
+- **投遞優先順序（`eligible_binding.py`＋`local_adapter.py`＋`ProactiveDispatcher`）**：
+  1. 優先查詢啟用且 `accepts_proactive=True` 的外部 `stage` 綁定（`list_eligible_proactive_bindings(..., interaction_mode="stage")`）；命中時**僅發外部同場頻道**（關閉本次 `web_enabled`，WebUI 透過 `I-39` 統一時間軸同步顯示），經 `outbound_message_segments.py::send_stage_outbound` 保留 `*...*` 轉平台原生斜體並落庫 `<platform>_stage`。
+  2. 無外部 `stage` 綁定時，若 `character.accepts_web_proactive=True` 則退回 WebUI（`_deliver_web`）。
+  3. 兩者皆無時記 `NO_BINDING`，**絕不退回**一般遠距 `messaging` 外部頻道或 hosted 遠距通道。
+- **Python 側條件語境（不動 `baseline.lock.json`）**：`ProactiveContext.interaction_mode="stage"` 時，`llm_intention_judge.py` 追加 `_STAGE_PROACTIVE_JUDGE_LINES`、`llm_decider.py` 跳過遠距 `rhythm_card_line` 並於 `decider_instructions` 後追加 `_STAGE_PROACTIVE_DECIDER_FRAMING`（允許簡短第一人稱 `*...*` 動作、單段連貫輸出、禁遠距措辭、字數上限放寬至 450）。`"messaging"` 模式輸出逐字不變。
 
 ## 相關
 

@@ -358,7 +358,28 @@ def test_case_two_presents_the_activity_as_a_plan() -> None:
 
 
 def test_shared_activity_with_player_renders_as_case_one() -> None:
+    from kokoro_link.domain.entities.schedule import (
+        OPERATOR_CONFIRMED_SHARED_ROLE,
+        is_confirmed_shared_with_operator,
+    )
     cur = ScheduleActivity.create(
+        start_at=datetime(2026, 4, 18, 10, 0, tzinfo=timezone.utc),
+        end_at=datetime(2026, 4, 18, 11, 0, tzinfo=timezone.utc),
+        description="一起看電影", category="social",
+        participant_refs=(
+            ParticipantRef(
+                actor_kind="operator", actor_id="op", display_name="玩家",
+                role=OPERATOR_CONFIRMED_SHARED_ROLE,
+            ),
+        ),
+    )
+    assert is_confirmed_shared_with_operator(cur)
+    prompt, _, _ = _prompt(cur, _ongoing(started_during=True))
+    assert "正在「一起看電影」" in prompt
+    assert "行程上原定" not in prompt
+
+    # Pending invite / wish are not yet confirmed shared, so they yield (Direction B).
+    pending = ScheduleActivity.create(
         start_at=datetime(2026, 4, 18, 10, 0, tzinfo=timezone.utc),
         end_at=datetime(2026, 4, 18, 11, 0, tzinfo=timezone.utc),
         description="一起看電影", category="social",
@@ -369,11 +390,8 @@ def test_shared_activity_with_player_renders_as_case_one() -> None:
             ),
         ),
     )
-    from kokoro_link.domain.entities.schedule import has_live_operator_commitment
-    assert has_live_operator_commitment(cur)
-    prompt, _, _ = _prompt(cur, _ongoing(started_during=True))
-    assert "正在「一起看電影」" in prompt
-    assert "行程上原定" not in prompt
+    prompt_pending, _, _ = _prompt(pending, _ongoing(started_during=True))
+    assert "行程上原定" in prompt_pending
 
 
 # ---------------------------------------------------------------------------

@@ -19,7 +19,10 @@ from kokoro_link.domain.entities.open_loop import OpenLoop
 from kokoro_link.domain.entities.operator_profile import OperatorProfile
 from kokoro_link.domain.entities.schedule import DailySchedule
 from kokoro_link.domain.entities.story_arc import StoryArc
-from kokoro_link.domain.value_objects.ongoing_interaction import BoundaryCrossing
+from kokoro_link.domain.value_objects.ongoing_interaction import (
+    BoundaryCrossing,
+    StageCopresenceContext,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,6 +405,7 @@ class PostTurnProcessorPort(Protocol):
         player_persona_note: str = "",
         disclosure_candidates: list[MemoryItem] | None = None,
         boundary_crossing: BoundaryCrossing | None = None,
+        stage_copresence: StageCopresenceContext | None = None,
         open_promises: list[OpenPromise] | None = None,
         active_open_loops: list[OpenLoop] | None = None,
     ) -> PostTurnResult:

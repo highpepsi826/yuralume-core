@@ -14,6 +14,7 @@ from kokoro_link.domain.entities.schedule import (
     DailySchedule,
     ScheduleActivity,
     has_expired_operator_commitment,
+    is_confirmed_shared_with_operator,
     without_expired_operator_commitments,
 )
 from kokoro_link.domain.value_objects.ongoing_interaction import (
@@ -316,11 +317,7 @@ def _is_confirmed_shared_with_operator(activity: ScheduleActivity) -> bool:
     Pending invites, wishes and expired roles answer ``False`` on purpose --
     they must not be presented as something the two are doing together.
     """
-    return any(
-        ref.actor_kind == "operator"
-        and ref.role == OPERATOR_CONFIRMED_SHARED_ROLE
-        for ref in activity.participant_refs
-    )
+    return is_confirmed_shared_with_operator(activity)
 
 
 def _render_schedule_block(

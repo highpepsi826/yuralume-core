@@ -371,7 +371,10 @@ from kokoro_link.domain.entities.character import (
 )
 from kokoro_link.domain.entities.character_goal import CharacterGoal
 from kokoro_link.domain.entities.feed_post import FeedPost
-from kokoro_link.domain.entities.schedule import ScheduleActivity
+from kokoro_link.domain.entities.schedule import (
+    ScheduleActivity,
+    is_confirmed_shared_with_operator,
+)
 from kokoro_link.domain.entities.state_snapshot import (
     SOURCE_HEURISTIC,
     SOURCE_LLM_REFINEMENT,
@@ -406,9 +409,11 @@ from kokoro_link.domain.value_objects.content_flow import (
     normalize_content_tolerance,
     sanitize_messages_for_tolerance,
 )
+from kokoro_link.application.services.stage_presence_store import write_stage_presence
 from kokoro_link.domain.value_objects.ongoing_interaction import (
     BoundaryCrossing,
     OngoingInteraction,
+    StageCopresenceContext,
     schedule_yields_to_conversation,
 )
 from kokoro_link.domain.value_objects.presence_frame import (
@@ -2712,6 +2717,20 @@ class ChatService:
             await external_turn.commit_assistant_turn(
                 conversation_with_user, assistant_message,
             )
+        is_stage_turn = presence_frame.surface is ChatSurface.WEB_STAGE
+        conv_source = updated_conversation.source or ""
+        presence_source = (
+            conv_source
+            if conv_source.endswith("_stage")
+            else ("web_stage" if is_stage_turn else conv_source)
+        )
+        await write_stage_presence(
+            self._runtime_settings_repository,
+            character.id,
+            at=assistant_message.created_at,
+            source=presence_source or ("web_stage" if is_stage_turn else "web"),
+            mode="stage" if is_stage_turn else "messaging",
+        )
         self._schedule_nsfw_safe_summary_generation(
             character=character,
             conversation_id=updated_conversation.id,
@@ -2768,6 +2787,7 @@ class ChatService:
                 "private_memory_ids": [
                     item.id for item in select_private_candidates(memories)
                 ],
+                "is_stage": bool(is_stage_turn),
             },
             ensure_ascii=False,
             sort_keys=True,
@@ -2812,6 +2832,7 @@ class ChatService:
                 updated_conversation.messages, assistant_index,
                 has_user_message=user_message is not None,
             ),
+            is_stage=is_stage_turn,
         )
         if callable(record_effect_intent):
             recovery_required = bool(
@@ -7729,6 +7750,7 @@ class ChatService:
         private_memory_ids: tuple[str, ...] = (),
         force_inline: bool = False,
         turn_messages: tuple[Message, ...] = (),
+        is_stage: bool = False,
     ) -> dict:
         # ``turn_messages`` (I-21 phase 2) are this turn's own stored
         # messages, used only by the embedded path to tell ``_do_post_turn``
@@ -7762,6 +7784,7 @@ class ChatService:
                 content_mode=content_mode,
                 has_user_message=has_user_message,
                 private_memory_ids=private_memory_ids,
+                is_stage=is_stage,
             )
             # Fall back to in-process ONLY when no worker owns the turn (NO_LEADER).
             # INSERTED / ALREADY_ACTIVE mean a worker has it; AMBIGUOUS deliberately
@@ -7791,6 +7814,7 @@ class ChatService:
             content_mode=content_mode,
             private_memory_ids=private_memory_ids,
             turn_messages=turn_messages,
+            is_stage=is_stage,
         )
         if self._extract_in_background and not force_inline:
             self._schedule_background(coro)
@@ -7810,6 +7834,7 @@ class ChatService:
         content_mode: str,
         has_user_message: bool = True,
         private_memory_ids: tuple[str, ...] = (),
+        is_stage: bool = False,
     ) -> PostTurnEnqueueOutcome:
         """Enqueue the distributed post-turn job and return its classified outcome.
 
@@ -7830,6 +7855,7 @@ class ChatService:
                 has_user_message=has_user_message,
                 operator_id=operator_id,
                 private_memory_ids=private_memory_ids,
+                is_stage=is_stage,
                 now=self._resolve_now(),
             )
         except Exception:
@@ -7850,6 +7876,7 @@ class ChatService:
         content_mode: str = CONTENT_MODE_NORMAL,
         has_user_message: bool = True,
         private_memory_ids: tuple[str, ...] = (),
+        is_stage: bool = False,
         operator_id: str | None = None,
     ) -> PostTurnEnqueueOutcome:
         """Durably hand off a recovered effect without direct replay.
@@ -7869,6 +7896,7 @@ class ChatService:
             content_mode=content_mode,
             has_user_message=has_user_message,
             private_memory_ids=private_memory_ids,
+            is_stage=is_stage,
         )
 
     async def run_post_turn_for_record(
@@ -7882,6 +7910,7 @@ class ChatService:
         content_mode: str = CONTENT_MODE_NORMAL,
         has_user_message: bool = True,
         private_memory_ids: tuple[str, ...] = (),
+        is_stage: bool = False,
         now: datetime | None = None,
     ) -> dict:
         """Id-only post-turn entry (distributed worker) — rebuild inputs, then run.
@@ -7946,6 +7975,9 @@ class ChatService:
             turn_messages=_locate_turn_messages(
                 conversation.messages, assistant_index,
                 has_user_message=has_user_message,
+            ),
+            is_stage=bool(
+                is_stage or (conversation.source or "").endswith("_stage")
             ),
         )
 
@@ -8108,6 +8140,47 @@ class ChatService:
             )
             return None
 
+    async def _derive_stage_copresence(
+        self,
+        *,
+        character: Character,
+        turn_messages: tuple[Message, ...],
+        local_tz: tzinfo | None,
+    ) -> StageCopresenceContext | None:
+        """I-21 phase 3 (Direction A) -- on a live ``stage`` turn, surface the
+        current planned activity when it is not yet marked
+        ``operator_confirmed_shared`` (and not already memorialized)."""
+        if self._schedule_service is None:
+            return None
+        if len(turn_messages) != 2:
+            return None
+        user_msg, assistant_msg = turn_messages
+        if (
+            user_msg.role is not MessageRole.USER
+            or assistant_msg.role is not MessageRole.ASSISTANT
+        ):
+            return None
+        lookup = getattr(self._schedule_service, "resolve_activity_at", None)
+        if lookup is None:
+            return None
+        try:
+            judged_at = ensure_utc(assistant_msg.created_at)
+            current = await lookup(character, judged_at, local_tz=local_tz)
+            if current is None or current.memorialized:
+                return None
+            if is_confirmed_shared_with_operator(current):
+                return None
+            return StageCopresenceContext(
+                current_activity=current,
+                judged_at=judged_at,
+            )
+        except Exception:
+            _LOGGER.exception(
+                "post-turn: stage-copresence derivation failed character=%s",
+                character.id,
+            )
+            return None
+
     async def _do_post_turn(
         self,
         *,
@@ -8121,6 +8194,7 @@ class ChatService:
         content_mode: str = CONTENT_MODE_NORMAL,
         private_memory_ids: tuple[str, ...] = (),
         turn_messages: tuple[Message, ...] = (),
+        is_stage: bool = False,
     ) -> dict:
         """The one post-turn body — and therefore the one undo gate (TU2).
 
@@ -8282,6 +8356,7 @@ class ChatService:
                 )
                 if open_promises:
                     kwargs["open_promises"] = open_promises
+            crossing: BoundaryCrossing | None = None
             if _accepts_keyword(
                 self._post_turn_processor.process, "boundary_crossing",
             ):
@@ -8293,6 +8368,20 @@ class ChatService:
                 )
                 if crossing is not None:
                     kwargs["boundary_crossing"] = crossing
+            if (
+                crossing is None
+                and is_stage
+                and _accepts_keyword(
+                    self._post_turn_processor.process, "stage_copresence",
+                )
+            ):
+                stage_copresence = await self._derive_stage_copresence(
+                    character=character,
+                    turn_messages=turn_messages,
+                    local_tz=_operator_timezone(operator),
+                )
+                if stage_copresence is not None:
+                    kwargs["stage_copresence"] = stage_copresence
             if active_open_loops and _accepts_keyword(
                 self._post_turn_processor.process, "active_open_loops",
             ):
@@ -10925,6 +11014,20 @@ class StreamFinalizer:
 
         await self._service._character_repository.save(updated_character)
         await self._service._conversation_repository.save(updated_conversation)
+        is_stage_turn = self._presence_frame.surface is ChatSurface.WEB_STAGE
+        conv_source = updated_conversation.source or ""
+        presence_source = (
+            conv_source
+            if conv_source.endswith("_stage")
+            else ("web_stage" if is_stage_turn else conv_source)
+        )
+        await write_stage_presence(
+            self._service._runtime_settings_repository,
+            self._character.id,
+            at=assistant_message.created_at,
+            source=presence_source or ("web_stage" if is_stage_turn else "web"),
+            mode="stage" if is_stage_turn else "messaging",
+        )
         self._service._schedule_nsfw_safe_summary_generation(
             character=self._character,
             conversation_id=updated_conversation.id,
@@ -10977,6 +11080,7 @@ class StreamFinalizer:
                 len(updated_conversation.messages) - 1,
                 has_user_message=self._user_message is not None,
             ),
+            is_stage=is_stage_turn,
         )
         # HV4 — same audit as the non-streaming twin, and the surface the
         # whole "audit instead of gate" decision was made for.

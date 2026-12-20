@@ -16,7 +16,11 @@ from kokoro_link.contracts.messaging import (
     MessagingAccountRepositoryPort,
 )
 from kokoro_link.domain.entities.channel_binding import ChannelBinding
-from kokoro_link.domain.entities.messaging_account import MessagingAccount
+from kokoro_link.domain.entities.messaging_account import (
+    INTERACTION_MODE_MESSAGING,
+    INTERACTION_MODE_STAGE,
+    MessagingAccount,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,18 +103,19 @@ async def list_eligible_proactive_bindings(
     account_repository: MessagingAccountRepositoryPort,
     binding_repository: ChannelBindingRepositoryPort,
     character_id: str,
+    interaction_mode: str = INTERACTION_MODE_MESSAGING,
 ) -> tuple[tuple[ChannelBinding, MessagingAccount], ...]:
     """Every enabled ``accepts_proactive`` binding, most-recently-touched first.
 
-    The whole set rather than just the winner, because a caller holding a
-    pinned sink needs to ask "is *mine* still eligible?" — a question the head
-    of the ordering cannot answer.
+    When ``interaction_mode == "stage"``, returns only dedicated co-presence
+    (``stage``) bindings; otherwise returns only regular ``messaging`` bindings.
     """
 
+    want_stage = interaction_mode == INTERACTION_MODE_STAGE
     accounts = await account_repository.list_for_character(character_id)
     candidates: list[tuple[ChannelBinding, MessagingAccount]] = []
     for account in accounts:
-        if not account.enabled or account.is_stage:
+        if not account.enabled or account.is_stage != want_stage:
             continue
         bindings = await binding_repository.list_for_account(account.id)
         for binding in bindings:
@@ -126,16 +131,18 @@ async def find_eligible_proactive_binding(
     account_repository: MessagingAccountRepositoryPort,
     binding_repository: ChannelBindingRepositoryPort,
     character_id: str,
+    interaction_mode: str = INTERACTION_MODE_MESSAGING,
 ) -> tuple[ChannelBinding, MessagingAccount] | None:
     """The most-recently-touched enabled binding that ``accepts_proactive``.
 
     ``None`` when the character has no enabled account with a proactive-opted
-    binding — i.e. there is nowhere external to push.
+    binding for the requested ``interaction_mode``.
     """
 
     candidates = await list_eligible_proactive_bindings(
         account_repository=account_repository,
         binding_repository=binding_repository,
         character_id=character_id,
+        interaction_mode=interaction_mode,
     )
     return candidates[0] if candidates else None

@@ -11,7 +11,7 @@ from datetime import datetime
 
 from kokoro_link.domain.entities.schedule import (
     ScheduleActivity,
-    has_live_operator_commitment,
+    is_confirmed_shared_with_operator,
 )
 
 
@@ -51,7 +51,7 @@ def schedule_yields_to_conversation(
         return False
     if not ongoing.activity_started_during_streak:
         return False
-    return not has_live_operator_commitment(current)
+    return not is_confirmed_shared_with_operator(current)
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,3 +73,13 @@ class BoundaryCrossing:
     """The planned activity that came due during the interaction."""
     judged_at: datetime
     """The turn's own instant, not the post-turn job's wall clock."""
+
+
+@dataclass(frozen=True, slots=True)
+class StageCopresenceContext:
+    """Facts for a live co-presence (``stage``) turn whose current planned
+    activity is not yet confirmed shared with the operator (I-21 Phase 3).
+    """
+
+    current_activity: ScheduleActivity
+    judged_at: datetime

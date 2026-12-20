@@ -26,6 +26,8 @@ sources:
   - src/kokoro_link/domain/value_objects/presence_frame.py
   - src/kokoro_link/application/services/ongoing_interaction.py
   - src/kokoro_link/domain/value_objects/ongoing_interaction.py
+  - src/kokoro_link/domain/entities/schedule.py
+  - src/kokoro_link/application/services/stage_presence_store.py
   - src/kokoro_link/application/services/messaging_dispatcher.py
   - src/kokoro_link/infrastructure/llm/openai_compatible.py
   - src/kokoro_link/contracts/reply_quality.py
@@ -150,6 +152,15 @@ symbols:
   - src/kokoro_link/application/services/ongoing_interaction.py::resolve_ongoing_interaction
   - src/kokoro_link/domain/value_objects/ongoing_interaction.py::OngoingInteraction
   - src/kokoro_link/domain/value_objects/ongoing_interaction.py::schedule_yields_to_conversation
+  - src/kokoro_link/application/services/ongoing_interaction.py::ONGOING_INTERACTION_HOLD
+  - src/kokoro_link/domain/entities/schedule.py::has_live_operator_commitment
+  - src/kokoro_link/domain/entities/schedule.py::OPERATOR_INVOLVEMENT_ROLES
+  - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_build_prompt
+  - src/kokoro_link/domain/entities/schedule.py::is_confirmed_shared_with_operator
+  - src/kokoro_link/domain/value_objects/ongoing_interaction.py::StageCopresenceContext
+  - src/kokoro_link/application/services/chat_service.py::_derive_stage_copresence
+  - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_render_stage_copresence_section
+  - src/kokoro_link/application/services/stage_presence_store.py::write_stage_presence
   - src/kokoro_link/application/services/chat_service.py::_resolve_ongoing_interaction
   - src/kokoro_link/application/services/schedule_service.py::resolve_activity_at
   - src/kokoro_link/application/services/chat_service.py::_derive_boundary_crossing
@@ -564,6 +575,14 @@ flowchart LR
   remove／modify 只能針對今日既有活動，add 可以帶 `target_date_iso` 指向未來
   日子（該日無行程時建立 `is_planned=False` 的種子）。
 - post-turn 在背景執行，改寫可能晚於下一個回合才生效。
+
+#### 同場互動未更新當前行程的觸發邊界與盲區（查證於 37909ca，2026-12-20；已由 `F-37` Phase 1 修正，by Antigravity）
+
+- **現行行為（`F-37` Phase 1A/1B）**：
+  - `is_stage`（`presence_frame.surface is ChatSurface.WEB_STAGE`）已貫穿 `_run_post_turn`、`_maybe_enqueue_post_turn`、`PostTurnEnqueuer` job payload（`"is_stage"`）、`PostTurnHandler`、`run_post_turn_for_record`（並對缺欄位的舊 payload 以 `conversation.source.endswith("_stage")` 雙重保險識別）與 `_do_post_turn`；同時每回合透過 `stage_presence_store.py::write_stage_presence` 寫入跨進程 `stage_presence:` KV（含 `web_stage` 與所有外部通道），供 `ProactiveDispatcher` 判定同場狀態。
+  - 當 `boundary_crossing is None` 且 `is_stage=True` 時，`chat_service.py::_derive_stage_copresence` 以 `assistant_msg.created_at` 查詢當前活動；若未 `memorialized` 且非 `is_confirmed_shared_with_operator`，則注入 `StageCopresenceContext`，由 `llm_processor.py::_render_stage_copresence_section` 與 `_STAGE_COPRESENCE_RULE` 重用既有 `${boundary_section}`／`${boundary_rule}` 佔位提示模型對齊（涵蓋中段進入、停頓 >15 分鐘跨節與 `operator_wish`／`operator_invite_pending` 時段；同時明文提醒不可填「線上聊天」且同起點 `add` 須搭配 `modify`/`remove`）。一旦標為 `operator_confirmed_shared` 即收斂停止觸發。
+  - `ongoing_interaction.py::schedule_yields_to_conversation` 現改用 `domain/entities/schedule.py::is_confirmed_shared_with_operator`（`sections/schedule.py::_is_confirmed_shared_with_operator` 亦委派至此），使 `operator_wish` 與 `operator_invite_pending` 不再阻斷 Case 2 讓路與 `BoundaryCrossing`。
+- **同起點重疊規則（不變）**：`schedule_service.py::_resolve_overlaps` 仍以 `start_at` 穩定排序，若 `post_turn` 新增同起點活動卻未同步輸出 `modify` 或 `remove`，原活動仍會吞掉新段。
 
 ### 4. 行程記憶化不看對話（查證於 `d54864b`，2026-11-22）
 

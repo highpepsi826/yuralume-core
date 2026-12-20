@@ -202,7 +202,14 @@ from kokoro_link.domain.entities.emotion_event import (
     CAUSE_PROACTIVE_ATTEMPT,
     EmotionEvent,
 )
-from kokoro_link.domain.entities.messaging_account import MessagingAccount
+import inspect
+from kokoro_link.application.services.stage_presence_store import read_stage_presence
+from kokoro_link.domain.entities.messaging_account import (
+    INTERACTION_MODE_MESSAGING,
+    INTERACTION_MODE_STAGE,
+    MessagingAccount,
+)
+from kokoro_link.domain.entities.schedule import is_confirmed_shared_with_operator
 from kokoro_link.domain.entities.operator_profile import (
     DEFAULT_OPERATOR_ID,
     OperatorProfile,
@@ -971,21 +978,33 @@ class ProactiveDispatcher:
             # of truth. If this tick is still running, the gate already
             # passed it, so it is not quiet *for this gate*.
             in_quiet_hours = False
-        verdict = await self._gate.check(
+        proactive_mode = await self._resolve_proactive_interaction_mode(
             character=character,
             trigger=trigger,
+            current_activity=current_activity,
             now=when,
-            sent_today=sent_today,
-            last_attempt_at=(
+        )
+        gate_kwargs: dict[str, object] = {
+            "character": character,
+            "trigger": trigger,
+            "now": when,
+            "sent_today": sent_today,
+            "last_attempt_at": (
                 last_passing.decided_at if last_passing else None
             ),
-            idle_minutes=idle_minutes,
-            current_activity=current_activity,
-            local_tz=operator_tz,
-            cooldown_exempt=bool(due_intents),
-            quiet_hour_start=quiet_start,
-            quiet_hour_end=quiet_end,
-        )
+            "idle_minutes": idle_minutes,
+            "current_activity": current_activity,
+            "local_tz": operator_tz,
+            "cooldown_exempt": bool(due_intents),
+            "quiet_hour_start": quiet_start,
+            "quiet_hour_end": quiet_end,
+        }
+        if (
+            proactive_mode == INTERACTION_MODE_STAGE
+            and _callable_accepts_kwarg(self._gate.check, "min_idle_minutes")
+        ):
+            gate_kwargs["min_idle_minutes"] = STAGE_PROACTIVE_MIN_IDLE_MINUTES
+        verdict = await self._gate.check(**gate_kwargs)
         if not verdict.passed:
             # PF-16 §14.3 — a spent daily quota is a "later", not a
             # "never". Park exactly one low-pressure reason and release it
@@ -1065,30 +1084,56 @@ class ProactiveDispatcher:
                 now=when,
             )
 
-        eligible = await self._find_eligible_binding(character_id)
-        web_enabled = bool(character.accepts_web_proactive)
-        # LH4 Core-C hosted dual-path. With no local binding, a hosted
-        # deployment can still route the push to the Cloud Channel. Resolving
-        # the cloud identity + cost-preflight sits HERE — the position
-        # equivalent to the NO_BINDING gate — so a cloud-unmapped or
-        # channel-ineligible character is skipped BEFORE the decider spends
-        # any LLM budget (cheap-gate order preserved). ``None`` when self-host
-        # (no resolver), no cloud mapping, or the channel is not eligible; all
-        # three collapse to the same "nowhere hosted to push" semantics.
-        hosted_target: tuple[str, str] | None = None
-        if eligible is None:
-            hosted_target = await self._resolve_hosted_target(character_id)
-        if eligible is None and hosted_target is None and not web_enabled:
-            return await self._log(
-                character_id=character_id,
-                trigger=trigger,
-                outcome=ProactiveOutcome.NO_BINDING,
-                reason=(
-                    "no binding has accepts_proactive=True and "
-                    "accepts_web_proactive is False"
-                ),
-                now=when,
+        if proactive_mode == INTERACTION_MODE_STAGE:
+            eligible = await self._find_eligible_binding(
+                character_id, interaction_mode=INTERACTION_MODE_STAGE,
             )
+            hosted_target = None
+            if eligible is not None:
+                # Owner decision #2: deliver co-presence proactive beats only
+                # to the external stage channel (WebUI syncs via I-39 timeline).
+                web_enabled = False
+            else:
+                # Owner decision #1: fall back to WebUI when no stage channel
+                # accepts proactive; never fall back to a regular messaging bot.
+                web_enabled = bool(character.accepts_web_proactive)
+            if eligible is None and not web_enabled:
+                return await self._log(
+                    character_id=character_id,
+                    trigger=trigger,
+                    outcome=ProactiveOutcome.NO_BINDING,
+                    reason=(
+                        "stage proactive: no stage binding has accepts_proactive=True "
+                        "and accepts_web_proactive is False"
+                    ),
+                    metadata={"interaction_mode": proactive_mode},
+                    now=when,
+                )
+        else:
+            eligible = await self._find_eligible_binding(character_id)
+            web_enabled = bool(character.accepts_web_proactive)
+            # LH4 Core-C hosted dual-path. With no local binding, a hosted
+            # deployment can still route the push to the Cloud Channel. Resolving
+            # the cloud identity + cost-preflight sits HERE — the position
+            # equivalent to the NO_BINDING gate — so a cloud-unmapped or
+            # channel-ineligible character is skipped BEFORE the decider spends
+            # any LLM budget (cheap-gate order preserved). ``None`` when self-host
+            # (no resolver), no cloud mapping, or the channel is not eligible; all
+            # three collapse to the same "nowhere hosted to push" semantics.
+            hosted_target = None
+            if eligible is None:
+                hosted_target = await self._resolve_hosted_target(character_id)
+            if eligible is None and hosted_target is None and not web_enabled:
+                return await self._log(
+                    character_id=character_id,
+                    trigger=trigger,
+                    outcome=ProactiveOutcome.NO_BINDING,
+                    reason=(
+                        "no binding has accepts_proactive=True and "
+                        "accepts_web_proactive is False"
+                    ),
+                    now=when,
+                )
         binding, account = eligible if eligible else (None, None)
 
         recent_memories_text, disclosure_candidates = (
@@ -1206,14 +1251,19 @@ class ProactiveDispatcher:
         )
         if not recent_card_ids:
             recent_card_ids = self._recent_proactive_cards.get(character.id, ())
-        rhythm_card, rhythm_card_line = select_proactive_rhythm_card(
-            recent_card_ids=recent_card_ids,
-            world_awareness_enabled=bool(
-                getattr(character, "world_awareness_enabled", False),
-            ),
-            world_frame=str(getattr(character, "world_frame", "modern") or "modern"),
-            has_world_event_seed=bool(seed.title),
-        )
+        if proactive_mode == INTERACTION_MODE_STAGE:
+            rhythm_card_id_for_ctx = ""
+            rhythm_card_line = ""
+        else:
+            rhythm_card, rhythm_card_line = select_proactive_rhythm_card(
+                recent_card_ids=recent_card_ids,
+                world_awareness_enabled=bool(
+                    getattr(character, "world_awareness_enabled", False),
+                ),
+                world_frame=str(getattr(character, "world_frame", "modern") or "modern"),
+                has_world_event_seed=bool(seed.title),
+            )
+            rhythm_card_id_for_ctx = rhythm_card.id
         opener_rotation_hints = build_proactive_opener_rotation_hints(
             tuple(
                 attempt.message or ""
@@ -1316,10 +1366,11 @@ class ProactiveDispatcher:
                 character, "conflict_response_style", "auto",
             ),
             self_repetition_hint="",
-            rhythm_card_id=rhythm_card.id,
+            rhythm_card_id=rhythm_card_id_for_ctx,
             rhythm_card_line=rhythm_card_line,
             opener_rotation_hints=opener_rotation_hints,
             used_story_event_ids_today=used_story_event_ids_today,
+            interaction_mode=proactive_mode,
         )
         if self._intention_judge is not None:
             try:
@@ -1729,6 +1780,7 @@ class ProactiveDispatcher:
             message=decision.message,
             metadata={
                 "persona_curiosity": persona_curiosity_metadata,
+                "interaction_mode": proactive_mode,
                 "rhythm_card_id": context.rhythm_card_id or None,
                 "used_story_event_ids": list(
                     _match_referenced_story_event_ids(
@@ -2027,7 +2079,10 @@ class ProactiveDispatcher:
             return True
 
     async def _find_eligible_binding(
-        self, character_id: str,
+        self,
+        character_id: str,
+        *,
+        interaction_mode: str = INTERACTION_MODE_MESSAGING,
     ) -> tuple[ChannelBinding, MessagingAccount] | None:
         # The dispatcher still resolves the local binding for its pre-decider
         # NO_BINDING gate, the tool-invocation conversation id, and the SENT
@@ -2039,6 +2094,7 @@ class ProactiveDispatcher:
             account_repository=self._accounts,
             binding_repository=self._bindings,
             character_id=character_id,
+            interaction_mode=interaction_mode,
         )
 
     async def _resolve_pre_composed_sink(
@@ -4193,6 +4249,101 @@ The invitation this dispatcher
         )
         return msg_idle if idle is None else min(idle, msg_idle)
 
+    async def _resolve_proactive_interaction_mode(
+        self,
+        *,
+        character: Character,
+        trigger: ProactiveTrigger,
+        current_activity: ScheduleActivity | None,
+        now: datetime,
+    ) -> str:
+        """Return ``"stage"`` when the pair is in co-presence, else ``"messaging"``."""
+        if trigger in (
+            ProactiveTrigger.PENDING_FOLLOW_UP,
+            ProactiveTrigger.SCHEDULED_PROMISE,
+            ProactiveTrigger.ADMIN_REACTIVATION,
+        ):
+            return INTERACTION_MODE_MESSAGING
+
+        now_utc = ensure_utc(now)
+        presence = await read_stage_presence(
+            self._runtime_settings_repository, character.id,
+        )
+        stage_hit = await self._recent_stage_activity(
+            character.id, now=now_utc, window=STAGE_PROACTIVE_RECENT_WINDOW,
+        )
+        latest_stage_at: datetime | None = None
+        if presence is not None and presence.mode == INTERACTION_MODE_STAGE:
+            latest_stage_at = ensure_utc(presence.at)
+        if stage_hit is not None:
+            conv_stage_at = now_utc - timedelta(minutes=stage_hit[0])
+            if latest_stage_at is None or conv_stage_at > latest_stage_at:
+                latest_stage_at = conv_stage_at
+
+        switched_to_messaging = False
+        if presence is not None and presence.mode == INTERACTION_MODE_MESSAGING:
+            if (
+                latest_stage_at is None
+                or ensure_utc(presence.at) > latest_stage_at
+            ):
+                if (
+                    latest_stage_at is not None
+                    or (
+                        current_activity is not None
+                        and ensure_utc(presence.at) >= ensure_utc(current_activity.start_at)
+                    )
+                ):
+                    switched_to_messaging = True
+        elif self._conversations is not None:
+            anchor = (
+                latest_stage_at
+                if latest_stage_at is not None
+                else (
+                    ensure_utc(current_activity.start_at)
+                    if current_activity is not None
+                    else None
+                )
+            )
+            if anchor is not None:
+                for src in _MESSAGING_CONVERSATION_SOURCES:
+                    try:
+                        conv = await self._conversations.latest_for_character(
+                            character.id, source=src,
+                        )
+                    except Exception:
+                        continue
+                    if conv is None or not conv.messages:
+                        continue
+                    for msg in reversed(conv.messages):
+                        if (
+                            msg.kind is not MessageKind.CHAT
+                            or msg.role is not MessageRole.USER
+                        ):
+                            continue
+                        msg_ts = getattr(msg, "created_at", None)
+                        if msg_ts is not None and ensure_utc(msg_ts) > anchor:
+                            switched_to_messaging = True
+                        break
+                    if switched_to_messaging:
+                        break
+
+        if switched_to_messaging:
+            return INTERACTION_MODE_MESSAGING
+
+        if (
+            current_activity is not None
+            and is_confirmed_shared_with_operator(current_activity)
+            and not _is_online_only_activity(current_activity)
+        ):
+            return INTERACTION_MODE_STAGE
+
+        if latest_stage_at is not None:
+            elapsed = now_utc - latest_stage_at
+            if timedelta(0) <= elapsed <= STAGE_PROACTIVE_RECENT_WINDOW:
+                return INTERACTION_MODE_STAGE
+
+        return INTERACTION_MODE_MESSAGING
+
     async def _recent_stage_activity(
         self,
         character_id: str,
@@ -4320,6 +4471,19 @@ def _beat_awaiting_the_player(
     return due[0]
 
 
+STAGE_PROACTIVE_MIN_IDLE_MINUTES: float = 15.0
+STAGE_PROACTIVE_RECENT_WINDOW: timedelta = timedelta(hours=2)
+
+_ONLINE_ONLY_LOCATION_TOKENS: tuple[str, ...] = (
+    "線上聊天",
+    "线上聊天",
+    "online chat",
+    "online",
+    "texting",
+    "手機聊天",
+    "手机聊天",
+)
+
 _STAGE_CONVERSATION_SOURCES: tuple[str, ...] = (
     "telegram_stage",
     "web_stage",
@@ -4327,6 +4491,36 @@ _STAGE_CONVERSATION_SOURCES: tuple[str, ...] = (
     "discord_stage",
     "line_stage",
 )
+
+_MESSAGING_CONVERSATION_SOURCES: tuple[str, ...] = (
+    "telegram",
+    "whatsapp",
+    "discord",
+    "line",
+)
+
+
+def _is_online_only_activity(activity: ScheduleActivity) -> bool:
+    """True when a shared schedule activity represents remote online chat."""
+    location = (getattr(activity, "location", None) or "").strip().lower()
+    category = (getattr(activity, "category", None) or "").strip().lower()
+    for token in _ONLINE_ONLY_LOCATION_TOKENS:
+        if token in location:
+            return True
+    return category in {"互動聊天", "线上聊天", "線上聊天", "online chat"}
+
+
+def _callable_accepts_kwarg(fn: object, name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    if name in sig.parameters:
+        return True
+    return any(
+        param.kind is inspect.Parameter.VAR_KEYWORD
+        for param in sig.parameters.values()
+    )
 
 
 def _compute_idle_minutes(

@@ -326,3 +326,14 @@ def _chunk_and_format_stage_text(
             ),
         )
     return rendered
+
+
+async def send_stage_outbound(
+    adapter: ChannelAdapterPort,
+    message: OutboundMessage,
+) -> None:
+    """Deliver a co-presence (``stage``) message without stripping ``*action*``."""
+    segments = prepare_stage_outbound_messages(message)
+    if not segments:
+        return
+    await adapter.send_many(segments)

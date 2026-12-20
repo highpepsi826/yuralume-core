@@ -4196,7 +4196,7 @@ export const messages = {
       whatsappPlaceholder: 'WhatsApp JID，例如 12025550123{\'@\'}s.whatsapp.net 或群組 JID',
       proactiveBadge: '主動',
       acceptsProactiveTitle: '此綁定會接收主動訊息',
-      stageProactiveDisabledHint: '此帳號為「同場互動」專用通道，不接收一般手機語氣的主動推播與約定提醒（僅即時回應你在本通道送出的同場訊息）。',
+      stageProactiveDisabledHint: '此帳號為「同場互動」專用通道。開啟鈴鐺（🔔）後，角色在與你同場共處時會優先把同場主動互動送到這裡；一般遠距手機主動訊息與約定提醒仍只會送到一般傳訊通道。',
     },
     attempts: {
       advancedTitle: '進階紀錄',

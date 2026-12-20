@@ -142,6 +142,7 @@ class HeuristicProactiveGate(ProactiveGatePort):
         cooldown_exempt: bool = False,
         quiet_hour_start: int | None = None,
         quiet_hour_end: int | None = None,
+        min_idle_minutes: float | None = None,
     ) -> GateVerdict:
         # Promise-fulfilment triggers bypass every gate below. Two
         # flavours:
@@ -167,16 +168,21 @@ class HeuristicProactiveGate(ProactiveGatePort):
 
         policy = policy_for(trigger)
 
+        effective_min_idle = (
+            _MIN_IDLE_MINUTES
+            if min_idle_minutes is None
+            else max(0.0, float(min_idle_minutes))
+        )
         if (
             policy.min_idle
             and idle_minutes is not None
-            and idle_minutes < _MIN_IDLE_MINUTES
+            and idle_minutes < effective_min_idle
         ):
             return GateVerdict(
                 passed=False,
                 reason=(
                     f"user active {idle_minutes:.1f}min ago "
-                    f"(<{_MIN_IDLE_MINUTES:.0f}min idle threshold)"
+                    f"(<{effective_min_idle:.0f}min idle threshold)"
                 ),
             )
 

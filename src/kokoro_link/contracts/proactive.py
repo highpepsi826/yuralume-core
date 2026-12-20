@@ -283,6 +283,10 @@ class ProactiveContext:
     """Player-configured upper bound on a self-imposed silence. After
     this long, a spoken block stops being treated as current policy, and
     a self-silencing current intent expires in the reconciler."""
+    interaction_mode: str = "messaging"
+    """Delivery & framing surface for this proactive evaluation:
+    ``"messaging"`` (remote phone texting, default) or ``"stage"``
+    (in-person co-presence beat, I-05)."""
     honesty_correction: str = ""
     """The instruction a re-decide carries after the outbound honesty gate
     blocked the previous message (HV2).
@@ -343,6 +347,7 @@ class ProactiveGatePort(Protocol):
         cooldown_exempt: bool = False,
         quiet_hour_start: int | None = None,
         quiet_hour_end: int | None = None,
+        min_idle_minutes: float | None = None,
     ) -> GateVerdict:
         """``cooldown_exempt`` waives **only** the per-attempt cooldown.
 

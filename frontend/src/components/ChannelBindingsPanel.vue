@@ -910,13 +910,12 @@ function readError(err: unknown, fallback: string): string {
                       {{ t('channelBindingsPanel.state.disabled') }}
                     </span>
                     <span
-                      v-if="account.interaction_mode !== 'stage' && binding.accepts_proactive"
+                      v-if="binding.accepts_proactive"
                       class="state-tag proactive"
                       :title="t('channelBindingsPanel.bindings.acceptsProactiveTitle')"
                     >🔔 {{ t('channelBindingsPanel.bindings.proactiveBadge') }}</span>
                     <div class="binding-actions">
                       <button
-                        v-if="account.interaction_mode !== 'stage'"
                         class="icon-btn"
                         :disabled="busyId === binding.id"
                         :title="binding.accepts_proactive

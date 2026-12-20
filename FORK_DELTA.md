@@ -840,3 +840,22 @@ warm／neutral 增量；其餘模式行為不變。
 | tests | `tests/unit/test_speaker_attribution_and_perspective.py`、`tests/unit/test_prompt_builder_player_persona_note.py`、`tests/unit/prompt_golden/` |
 
 **相關 reference：** `SPEAKER_ATTRIBUTION_AND_PERSPECTIVE_FIX_REFERENCE.md`
+
+---
+
+### F-37 — 同場行程即時寫回與同場主動訊息（I-21、I-05）
+
+**類型：** feature / bugfix / co-presence
+**狀態：** KEEP
+
+補完同場（`stage`）互動期間的行程即時對齊與同場主動開口（`COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md`，零 migration）：（1）**Phase 1B**：`domain/entities/schedule.py::is_confirmed_shared_with_operator` 作為唯一結構判定，`ongoing_interaction.py::schedule_yields_to_conversation` 與 `sections/schedule.py::_is_confirmed_shared_with_operator` 改用之，修正 `operator_wish`／`operator_invite_pending` 誤擋 Case 2 讓路與 `BoundaryCrossing`；（2）**Phase 1A**：`is_stage` 貫穿內嵌與分散式 `post_turn`（`post_turn_runner.py` payload＋`conversation.source.endswith("_stage")` 雙重保險）、`stage_presence_store.py` 以 `app_runtime_settings` 前綴 `stage_presence:` 跨進程記錄最新互動模式與時間、`ChatService._derive_stage_copresence` 與 `llm_processor.py::_render_stage_copresence_section` 在非跨界同場回合提示對齊未標記 `operator_confirmed_shared` 的當前時段（重用 `${boundary_section}`／`${boundary_rule}`）；（3）**Phase 2（`I-05`）**：`ProactiveDispatcher._resolve_proactive_interaction_mode` 以雙訊號（實體共同行程或 ≤2 小時同場且未切回遠距）判定 `"stage"` 模式、靜置門檻 `STAGE_PROACTIVE_MIN_IDLE_MINUTES = 15.0`；`eligible_binding.py::list_eligible_proactive_bindings` 支援 `interaction_mode` 雙軌，`"stage"` 優先只發外部同場綁定（經 `outbound_message_segments.py::send_stage_outbound` 保留 `*...*` 原生斜體並寫入 `<platform>_stage`）、無則退回 WebUI、絕不退回一般 `messaging` 外部頻道；`llm_intention_judge.py` 與 `src/kokoro_link/infrastructure/proactive/llm_decider.py` 於 Python 側條件注入同場語境（不動 baseline lock），前端 `ChannelBindingsPanel.vue` 重新開放 `stage` 綁定 `🔔/🔕` 開關。
+
+| 層 | 檔案 |
+|---|---|
+| domain / contracts | `src/kokoro_link/domain/entities/schedule.py`、`src/kokoro_link/domain/value_objects/ongoing_interaction.py`、`src/kokoro_link/contracts/post_turn.py`、`src/kokoro_link/contracts/proactive.py` |
+| application | `src/kokoro_link/application/services/stage_presence_store.py`、`src/kokoro_link/application/services/post_turn_runner.py`、`src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/application/services/outbound_message_segments.py`、`src/kokoro_link/application/services/proactive_delivery/eligible_binding.py`、`src/kokoro_link/application/services/proactive_delivery/local_adapter.py`、`src/kokoro_link/application/services/proactive_dispatcher.py` |
+| infrastructure | `src/kokoro_link/infrastructure/prompt/sections/schedule.py`、`src/kokoro_link/infrastructure/post_turn/llm_processor.py`、`src/kokoro_link/infrastructure/proactive/heuristic_gate.py`、`src/kokoro_link/infrastructure/proactive/llm_intention_judge.py`、`src/kokoro_link/infrastructure/proactive/llm_decider.py` |
+| frontend / i18n | `frontend/src/components/ChannelBindingsPanel.vue`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts` |
+| tests | `tests/unit/test_stage_schedule_writeback.py`、`tests/unit/test_stage_proactive_messaging.py`、`tests/unit/test_prompt_builder_schedule.py` |
+
+**相關 reference：** `COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md`

@@ -103,6 +103,16 @@ _ADMIN_REACTIVATION_JUDGE_LINES = (
     "也不要假設角色知道對方這段期間發生了什麼。",
 )
 
+_STAGE_PROACTIVE_JUDGE_LINES = (
+    "",
+    "本次處於「同場共處（面對面）」狀態：",
+    "- 你和對方現在就在同一個空間裡，對方剛剛安靜了一陣子（至少 15 分鐘）。",
+    "- 這不是隔著手機傳訊：請評估此刻在現場自然開口、遞個東西、分享眼下小觀察"
+    "或輕聲確認對方狀況是否自然有動機。",
+    "- 不要因為「人就在旁邊，不該傳簡訊」而拒絕；只有在完全沒有自然現場互動動機"
+    "或踩到安全紅線時才 skip。",
+)
+
 
 class NullProactiveIntentionJudge(ProactiveIntentionJudgePort):
     """Pass-through judge used when the feature is intentionally disabled."""
@@ -665,6 +675,8 @@ def _interaction_lines(context: ProactiveContext) -> list[str]:
     lines.append(f"- 觸發來源：{context.trigger.value}")
     if context.trigger == ProactiveTrigger.ADMIN_REACTIVATION:
         lines.extend(_ADMIN_REACTIVATION_JUDGE_LINES)
+    if getattr(context, "interaction_mode", "messaging") == "stage":
+        lines.extend(_STAGE_PROACTIVE_JUDGE_LINES)
     return lines
 
 

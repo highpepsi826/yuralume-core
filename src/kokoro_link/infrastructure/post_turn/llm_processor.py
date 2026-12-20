@@ -52,7 +52,10 @@ from kokoro_link.domain.entities.story_arc import StoryArc
 from kokoro_link.domain.value_objects.actor import ParticipantRef
 from kokoro_link.domain.value_objects.commitment import normalize_commitment_key
 from kokoro_link.domain.value_objects.memory_kind import CANONICAL_KINDS, MemoryKind
-from kokoro_link.domain.value_objects.ongoing_interaction import BoundaryCrossing
+from kokoro_link.domain.value_objects.ongoing_interaction import (
+    BoundaryCrossing,
+    StageCopresenceContext,
+)
 from kokoro_link.domain.value_objects.resolved_address import ResolvedAddress
 from kokoro_link.domain.value_objects.timezone import timezone_for_id, to_timezone
 from kokoro_link.infrastructure.prompt.operator_language import (
@@ -149,6 +152,7 @@ class LLMPostTurnProcessor(PostTurnProcessorPort):
         player_persona_note: str = "",
         disclosure_candidates: list[MemoryItem] | None = None,
         boundary_crossing: BoundaryCrossing | None = None,
+        stage_copresence: StageCopresenceContext | None = None,
         open_promises: list[OpenPromise] | None = None,
         active_open_loops: list[OpenLoop] | None = None,
     ) -> PostTurnResult:
@@ -178,6 +182,7 @@ class LLMPostTurnProcessor(PostTurnProcessorPort):
             player_persona_note=player_persona_note,
             disclosure_candidates=candidates,
             boundary_crossing=boundary_crossing,
+            stage_copresence=stage_copresence,
             open_promises=tuple(open_promises or ()),
             active_open_loops=resolved_open_loops,
         )
@@ -259,6 +264,7 @@ def _build_prompt(
     player_persona_note: str = "",
     disclosure_candidates: "tuple[MemoryItem, ...]" = (),
     boundary_crossing: BoundaryCrossing | None = None,
+    stage_copresence: StageCopresenceContext | None = None,
     open_promises: "tuple[OpenPromise, ...]" = (),
     active_open_loops: "tuple[OpenLoop, ...]" = (),
 ) -> str:
@@ -307,6 +313,19 @@ def _build_prompt(
         *(peer_context_lines or []),
     ]
     operator_section = "\n".join(operator_lines)
+    if boundary_crossing is not None:
+        resolved_boundary_section = "\n".join(
+            _render_boundary_crossing_section(boundary_crossing, local_tz=local_tz),
+        )
+        resolved_boundary_rule = _BOUNDARY_CROSSING_RULE
+    elif stage_copresence is not None:
+        resolved_boundary_section = "\n".join(
+            _render_stage_copresence_section(stage_copresence, local_tz=local_tz),
+        )
+        resolved_boundary_rule = _STAGE_COPRESENCE_RULE
+    else:
+        resolved_boundary_section = ""
+        resolved_boundary_rule = ""
     prompt = get_default_loader().render(
         "post_turn/processor",
         character_name=character.name,
@@ -321,18 +340,14 @@ def _build_prompt(
         operator_section=operator_section,
         history_section=history_section,
         schedule_section=schedule_section,
-        boundary_section="\n".join(
-            _render_boundary_crossing_section(boundary_crossing, local_tz=local_tz),
-        ),
+        boundary_section=resolved_boundary_section,
         promise_section="\n".join(
             _render_open_promise_section(open_promises, local_tz=local_tz),
         ),
         open_loop_section="\n".join(
             _render_open_loop_section(active_open_loops, local_tz=local_tz),
         ),
-        boundary_rule=(
-            _BOUNDARY_CROSSING_RULE if boundary_crossing is not None else ""
-        ),
+        boundary_rule=resolved_boundary_rule,
         arc_section=arc_section,
         disclosure_section="\n".join(
             _render_disclosure_section(disclosure_candidates),
@@ -355,8 +370,52 @@ _BOUNDARY_CROSSING_RULE = (
 """Spliced into the ``schedule_adjustments`` rule only when the section is
 present, so a turn without a crossing renders the template exactly as before."""
 
+_STAGE_COPRESENCE_RULE = (
+    "例外：上方出現「目前正在同場互動」區段時，依該區段的說明判斷並輸出。"
+)
+"""Spliced into the ``schedule_adjustments`` rule only on a live stage turn
+whose current activity is not yet marked ``operator_confirmed_shared``."""
+
 BOUNDARY_DEFAULT_SHARED_MINUTES = 30
 """When the model cannot estimate how long the shared time will last."""
+
+
+def _render_stage_copresence_section(
+    stage_copresence: StageCopresenceContext | None,
+    *,
+    local_tz: tzinfo,
+) -> list[str]:
+    """I-21 phase 3 (Direction A) -- ask post-turn to align the current slot
+    on a live ``stage`` (co-presence) turn even without a streak crossing."""
+    if stage_copresence is None:
+        return []
+
+    def _hm(moment: datetime) -> str:
+        return to_timezone(moment, local_tz).strftime("%H:%M")
+
+    current = stage_copresence.current_activity
+    location_label = (current.location or "").strip() or "未指定"
+    minutes = BOUNDARY_DEFAULT_SHARED_MINUTES
+    return [
+        "",
+        "",
+        "目前正在同場互動（面對面共處）：",
+        f"- 現在是 {_hm(stage_copresence.judged_at)}，你們正處於同場互動（面對面共處）。",
+        f"- 行程上原定 {_hm(current.start_at)}–{_hm(current.end_at)} 要"
+        f"「{current.description}」（id={current.id}，地點：{location_label}），"
+        "目前標記為角色獨處或尚未確認共同參與。",
+        "請依對話內容判斷並用 schedule_adjustments 反映現場實際情況：",
+        "- 對方一起加入原定活動：對該 id 輸出 modify，把 operator_involvement 填成",
+        '  "operator_confirmed_shared"（必要時一併更新 description／location）。',
+        "- 兩人此刻正在現場一起做別的事、沒照原定獨處行程走：",
+        f"  新增一筆 add，時段從 {_hm(stage_copresence.judged_at)}（或對話顯示的實際開始時間）"
+        f"到你估計這段共處會持續到的時間（不確定就估到現在之後 {minutes} 分鐘），",
+        "  描述你們實際在做的事，operator_involvement 填 "
+        '"operator_confirmed_shared"，location 填寫實際共處地點（不可填「線上聊天」）；',
+        "  並對原定活動輸出 modify（延後或縮短）或 remove（這次不做了）。",
+        "  這兩者一定要擇一輸出：若新增段與原定活動起點相同卻未 modify／remove，原定活動會把新增段擠掉。",
+        "- 對話顯示角色實際上正獨自進行該活動（例如關門洗澡），或看不出來：不需要調整，給空陣列。",
+    ]
 
 
 def _render_boundary_crossing_section(

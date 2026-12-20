@@ -368,6 +368,15 @@ def has_live_operator_commitment(activity: ScheduleActivity) -> bool:
     )
 
 
+def is_confirmed_shared_with_operator(activity: ScheduleActivity) -> bool:
+    """``True`` only when the operator has explicitly confirmed a shared plan."""
+    return any(
+        ref.actor_kind == "operator"
+        and ref.role == OPERATOR_CONFIRMED_SHARED_ROLE
+        for ref in activity.participant_refs
+    )
+
+
 def has_expired_operator_commitment(activity: ScheduleActivity) -> bool:
     """``True`` when the activity carries a spent operator commitment."""
     return any(

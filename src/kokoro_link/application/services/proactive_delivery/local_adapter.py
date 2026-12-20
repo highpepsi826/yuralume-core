@@ -18,7 +18,10 @@ from dataclasses import dataclass
 
 from kokoro_link.application.services.outbound_message_segments import (
     send_segmented_outbound,
+    send_stage_outbound,
 )
+from kokoro_link.contracts.clock import ensure_utc
+from datetime import datetime
 from kokoro_link.application.services.proactive_delivery.eligible_binding import (
     find_eligible_proactive_binding,
 )
@@ -124,6 +127,7 @@ class LocalMessagingProactiveDeliveryAdapter(ExternalProactiveDeliveryPort):
             text=envelope.text,
             attachments=envelope.attachments,
             locale=envelope.locale,
+            when=getattr(envelope, "created_at", None),
         )
         return DeliveryAcceptance(
             status=DeliveryAcceptanceStatus.ACCEPTED,
@@ -138,13 +142,19 @@ class LocalMessagingProactiveDeliveryAdapter(ExternalProactiveDeliveryPort):
         text: str,
         attachments,
         locale: str,
+        when: datetime | None = None,
     ) -> None:
+        conv_source = (
+            f"{account.platform.value}_stage"
+            if account.is_stage
+            else account.platform.value
+        )
         conversation_id = binding.conversation_id
         updated_binding = binding
         if conversation_id is None:
             conversation = Conversation.start(
                 character_id=account.character_id,
-                source=account.platform.value,
+                source=conv_source,
             )
             await self._conversations.save(conversation)
             updated_binding = binding.with_conversation(conversation.id)
@@ -155,7 +165,7 @@ class LocalMessagingProactiveDeliveryAdapter(ExternalProactiveDeliveryPort):
         if conversation is None:
             conversation = Conversation.start(
                 character_id=account.character_id,
-                source=account.platform.value,
+                source=conv_source,
             )
             await self._conversations.save(conversation)
             updated_binding = updated_binding.with_conversation(conversation.id)
@@ -165,22 +175,27 @@ class LocalMessagingProactiveDeliveryAdapter(ExternalProactiveDeliveryPort):
             raise RuntimeError(
                 f"no adapter registered for platform {account.platform.value}",
             )
-        await send_segmented_outbound(
-            adapter,
-            OutboundMessage(
-                platform=account.platform,
-                chat_ref=updated_binding.chat_ref,
-                text=text,
-                credentials=account.credentials,
-                attachments=attachments,
-                locale=locale,
-            ),
+        outbound = OutboundMessage(
+            platform=account.platform,
+            chat_ref=updated_binding.chat_ref,
+            text=text,
+            credentials=account.credentials,
+            attachments=attachments,
+            locale=locale,
         )
-        # The platform adapter has now acknowledged the full segmented send.
+        if account.is_stage:
+            await send_stage_outbound(adapter, outbound)
+        else:
+            await send_segmented_outbound(adapter, outbound)
+        # The platform adapter has now acknowledged the full send.
         # Persisting before this point made a failed external delivery look like
         # a real assistant turn in local history and caused later context to
         # claim a message the player never received.
-        appended = conversation.append(
-            Message(role=MessageRole.ASSISTANT, content=text),
-        )
+        message_kwargs: dict[str, object] = {
+            "role": MessageRole.ASSISTANT,
+            "content": text,
+        }
+        if when is not None:
+            message_kwargs["created_at"] = ensure_utc(when)
+        appended = conversation.append(Message(**message_kwargs))
         await self._conversations.save(appended)

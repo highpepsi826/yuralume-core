@@ -53,7 +53,7 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-12 | More detailed player profile fields to improve character interaction | Player profile | idea | 5 | - | 2026-10-21 |
 | I-08 | Increase otome feel (乙女感) | Character / Prompt | idea | 6 | - | 2026-10-21 |
 | I-13 | Strengthen character worldbuilding | Character / World | idea | 7 | - | 2026-10-21 |
-| I-05 | Character can proactively talk during co-presence (同場); player must receive a notification | Co-presence / Notifications | idea | 8 | - | 2026-10-21 |
+| I-05 | Character can proactively talk during co-presence (同場); player must receive a notification | Co-presence / Notifications | in-progress | 8 | `COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md` | 2026-12-20 |
 | I-06 | Co-presence chat usable on mobile | Co-presence / Mobile | idea | 8 | - | 2026-10-21 |
 | I-10 | Connect local models besides Strata (e.g. SD/ComfyUI, local LLM); assist setup for language/voice/video and analyse where local models fit | Providers / Local | idea | 9 | - | 2026-10-24 |
 | I-14 | Otome-game style interface game mode | Game UI | idea | 10 | - | 2026-10-21 |
@@ -63,7 +63,7 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-16 | Improve image-generation prompt rules (wrong body features, extra objects) | Media / Prompt | idea | - | - | 2026-10-23 |
 | I-19 | Scheduled promise messages still fire during an active co-presence chat, breaking immersion | Co-presence / Scheduling | in-progress | - | `PROMISE_DURING_CONVERSATION_REFERENCE.md` | 2026-11-22 |
 | I-20 | Maximise existing messaging apps (Telegram/WhatsApp) with mode flags/prefixes before building an APP | Platform / Telegram | idea | - | - | 2026-10-25 |
-| I-21 | Schedule slot changes override an ongoing interaction: shared co-presence activity forgotten, or active conversation abruptly ended ("busy, talk later") | Co-presence / Chat / Schedule | in-progress | - | `ONGOING_INTERACTION_HOLD_REFERENCE.md`, `ONGOING_INTERACTION_WRITEBACK_REFERENCE.md` | 2026-11-22 |
+| I-21 | Schedule slot changes override an ongoing interaction: shared co-presence activity forgotten, or active conversation abruptly ended ("busy, talk later") | Co-presence / Chat / Schedule | in-progress | - | `ONGOING_INTERACTION_HOLD_REFERENCE.md`, `ONGOING_INTERACTION_WRITEBACK_REFERENCE.md`, `COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md` | 2026-12-20 |
 | I-23 | Interaction still feels thinner/degrades even with daily Telegram chat | Relationship / Emotion | idea | - | - | 2026-11-01 |
 | I-24 | Hidden status bar (status values shown or hidden from the player) | Game UI | idea | - | - | 2026-11-01 |
 | I-25 | Menstrual cycle tracking for characters | Character / Health | idea | - | - | 2026-11-01 |
@@ -446,6 +446,8 @@ Group notes:
 Earlier Change Log entries (2026-10-21 through 2026-12-13 `I-40 → done`) are
 archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 
+- 2026-12-20 Implemented Phase 1 (`I-21` stage schedule writeback + `operator_wish` guard fix) and Phase 2 (`I-05` co-presence proactive messaging routing external stage → WebUI fallback with 15m idle / 2h window, `ChannelBindingsPanel.vue` `🔔/🔕` toggle, zero migration) as `F-37`; moved `I-05` to `in-progress` pending deployment and owner playtest. (by Antigravity)
+- 2026-12-20 Drafted `COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md` (Phase 1: stage-aware post-turn schedule writeback + `operator_wish` guard fix for `I-21`; Phase 2: co-presence proactive messaging routing external stage → WebUI fallback with 15m idle / 2h window for `I-05`, zero migration); marked `I-05` `designed` awaiting owner approval. (by Antigravity)
 - 2026-12-19 Added I-46 (designed) and drafted `STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md` (Studio AI-prose detox, Critic/Polisher voice-blindness fix, fiction cadence evidence, and optional style presets/anchors backed by 2025–2026 AI fiction practices) plus recorded verified Studio pipeline facts in `docs/atlas/change-map.md` #13; bumped `Next ID: I-47`. (by Antigravity)
 - 2026-12-19 Deployed & verified I-45 (`F-34`, commit `1736f24`, digest `sha256:02bd0e4443a5...`, zero migration, Coolify 6/6 healthy, HTTPS/media/heartbeats/Telegram verified, `site.llm_sampling` Admin UI sliders live, Jc 48 duplicate/generic `phrase_habit` rows cleaned `473 -> 425` and `speaking_style` updated); set `in-progress` pending owner playtest before marking `done`. (by Antigravity)
 - 2026-12-19 Added I-45 (designed) and drafted `SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md` (Phases A–E: phrase_habit loop fix, retry/footer order, proactive diversity, cadence/positive framing, sampling/retry bump, and natural Chinese prose / AI-prose detox) plus synced verified structural findings to Atlas; bumped `Next ID: I-46`. (by Antigravity)

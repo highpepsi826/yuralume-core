@@ -4267,7 +4267,7 @@ export const messages: MessageSchema = {
       whatsappPlaceholder: 'WhatsApp JID、例：12025550123{\'@\'}s.whatsapp.net またはグループJID',
       proactiveBadge: 'Proactive',
       acceptsProactiveTitle: 'このバインドは能動メッセージを受信します',
-      stageProactiveDisabledHint: 'このアカウントは同席専用チャンネルのため、能動メッセージや予定リマインドは受信しません（このチャンネルで話しかけたやり取りのみ即時応答します）。',
+      stageProactiveDisabledHint: 'このアカウントは同席専用チャンネルです。ベル（🔔）をオンにすると、同席中の能動的な働きかけが優先的にここへ届きます。通常のスマホ向け能動メッセージや予定リマインドは従来どおり通常チャンネルのみに届きます。',
     },
     attempts: {
       advancedTitle: '詳細記録',

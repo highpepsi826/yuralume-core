@@ -4197,7 +4197,7 @@ export const messages: MessageSchema = {
       whatsappPlaceholder: 'WhatsApp JID, e.g. 12025550123{\'@\'}s.whatsapp.net or a group JID',
       proactiveBadge: 'Proactive',
       acceptsProactiveTitle: 'This binding receives proactive messages',
-      stageProactiveDisabledHint: 'This is a dedicated Co-presence channel, so phone-style proactive pushes and scheduled reminders are disabled here (it only responds to live turns sent in this channel).',
+      stageProactiveDisabledHint: 'This is a dedicated Co-presence channel. When the bell (🔔) is enabled, co-presence proactive beats while you are together are delivered here first; phone-style proactive pushes and scheduled reminders still stay on the regular messaging channel.',
     },
     attempts: {
       advancedTitle: 'Advanced records',

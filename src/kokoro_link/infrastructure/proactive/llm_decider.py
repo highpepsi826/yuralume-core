@@ -148,6 +148,20 @@ _ADMIN_REACTIVATION_FRAMING = (
 # conversation had never paused. Deliberately well above the 6h catch-up
 # threshold in ``timing_utils``: this one is not "should we catch up",
 # it is "is this thread dead", and those are different questions.
+_STAGE_PROACTIVE_MAX_MESSAGE_CHARS = 450
+
+_STAGE_PROACTIVE_DECIDER_FRAMING = (
+    "【本次互動模式覆寫：面對面同場共處（I-05）】\n"
+    "- 你們此刻正身處同一個空間面對面共處，不是隔著手機傳訊息；上方第 3 條"
+    "「手機即時通訊、不要寫動作旁白、不要使用 `*...*`」在本回合改由以下同場規則覆寫：\n"
+    "- 可以自然帶入簡短的第一人稱 `*...*` 動作、神情或環境微描寫，搭配口語台詞"
+    "（維持「我」第一人稱與去 AI 腔紀律，點到為止，不要寫成冗長小說獨白）。\n"
+    "- 以單一自然連貫的現場互動輸出，**不要用空行拆成多則手機氣泡**。\n"
+    "- 禁止使用「傳訊息給你」「剛看到手機」「等你回訊息」等遠距通訊措辭。\n"
+    "- 動機貼近當下共處的空氣：例如順手遞茶／小物、低聲搭話、注意到對方發呆或屋內動靜，"
+    "自然留給對方一個好接的現場互動縫隙。"
+)
+
 _STALE_DIALOGUE_IDLE_HOURS = 48.0
 
 
@@ -269,8 +283,13 @@ class LLMProactiveDecider(ProactiveDeciderPort):
                 reason="LLM said should_send=true but gave no message",
                 message=None,
             )
-        if len(message) > self._max_message_chars:
-            message = message[: self._max_message_chars].rstrip() + "…"
+        max_chars = (
+            max(self._max_message_chars, _STAGE_PROACTIVE_MAX_MESSAGE_CHARS)
+            if getattr(context, "interaction_mode", "messaging") == "stage"
+            else self._max_message_chars
+        )
+        if len(message) > max_chars:
+            message = message[:max_chars].rstrip() + "…"
         return ProactiveDecision(
             should_send=True, reason=reason, message=message,
             tool_calls=tool_calls,
@@ -643,7 +662,9 @@ def _build_prompt(context: ProactiveContext) -> str:
         )
         sections.append("\n".join(tool_lines))
 
-    if (context.rhythm_card_line or "").strip():
+    if (context.rhythm_card_line or "").strip() and (
+        getattr(context, "interaction_mode", "messaging") != "stage"
+    ):
         sections.append(context.rhythm_card_line.strip())
 
     if context.opener_rotation_hints:
@@ -663,6 +684,9 @@ def _build_prompt(context: ProactiveContext) -> str:
         "proactive/decider_instructions",
         style_instruction=get_default_loader().render("proactive/decider_instructions_style"),
     ))
+
+    if getattr(context, "interaction_mode", "messaging") == "stage":
+        sections.append(_STAGE_PROACTIVE_DECIDER_FRAMING)
 
     # PF-16 §13.3 — when the player's cadence has gone unanswered long
     # enough to count as debt, the judge's non-safety hold was overridden.
