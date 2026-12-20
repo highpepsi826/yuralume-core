@@ -822,3 +822,21 @@ warm／neutral 增量；其餘模式行為不變。
 | frontend / i18n / tests | `frontend/src/utils/api/studioWritingStyle.ts`、`frontend/src/utils/api/appSettings.ts`、`frontend/src/components/studio/StudioWritingStylePicker.vue`、`frontend/src/pages/FusionStoryPage.vue`、`frontend/src/pages/BranchingDramaPage.vue`、`frontend/src/pages/admin/SiteSettingsAdminPage.vue`、`frontend/src/types/fusionStory.ts`、`frontend/src/types/branchingDrama.ts`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts`、`tests/unit/test_studio_prose_and_fiction_i46.py`、`tests/unit/test_site_settings_hot_reload.py` |
 
 **相關 reference：** `STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md`
+
+---
+
+### F-36 — 說話者歸屬防反轉、人稱視角防撞、同場第二人稱旁白指引與逐字稿實名錨點
+
+**類型：** bugfix / prompt / quality
+**狀態：** KEEP
+
+針對線上排查確認之說話者與主客體反轉四大結構性成因（`SPEAKER_ATTRIBUTION_AND_PERSPECTIVE_FIX_REFERENCE.md`，零 migration）：（1）**Workstream A**：`EmotionEventCandidate` 新增選填 `speaker`、`src/kokoro_link/data/prompts/post_turn/processor.txt` 與 `llm_processor.py::_parse_emotion_events` 解析正規化；`chat_service.py::_format_attributed_evidence_quote` 以明確 `speaker` 或唯一子字串 fallback 冪等加上「`<玩家>說：「…」`／`<角色>說：「…」`」前綴；`domain/entities/emotion_event.py::is_prompt_visible_emotion_event` 於 `_digest_emotion_lines`（切片前）與 `sections/state.py::_render_emotion_events_block` 過濾 `proactive:*` 系統內部遙測（保留 DB 寫入供可觀測性）；`PromptMaterialDigestContext`、`llm_material_digester.py` 與 `src/kokoro_link/data/prompts/prompt/material_digest.txt` 傳入雙方實名並明訂防反轉紀律；（2）**Workstream B**：`src/kokoro_link/infrastructure/prompt/initial_relationship.py`（`known_context`／`user_profile_notes`）與 `player_persona_note_lines.py` 補上視角提醒；（3）**Workstream C**：`sections/dialogue.py::_STAGE_PRESENCE_GUIDANCE`（index 4，保留 `I-21` index 2 跳過索引）、`src/kokoro_link/data/prompts/post_turn/processor.txt`、`src/kokoro_link/data/prompts/register/profiler.txt`、`src/kokoro_link/data/prompts/dialogue/checkpoint_merge.txt` 補上玩家 `*你...他*` 第二人稱旁白與台詞視角區分規則；（4）**Workstream D**：`sections/dialogue.py::_resolve_dialogue_speaker_labels` 於雙方皆有實名時將 `近期對話` 行首改為 `<玩家>：`／`<角色>（你）：`，並在維持 `LATEST_USER_MESSAGE_MARKER` 不變（相容 `FakeChatModel`）前提下於上方加入實名短錨點；匿名／無實名時回退 `使用者：`／`角色：`。
+
+| 層 | 檔案 |
+|---|---|
+| domain / contracts | `src/kokoro_link/domain/entities/emotion_event.py`、`src/kokoro_link/contracts/post_turn.py`、`src/kokoro_link/contracts/prompt_material_digest.py` |
+| application | `src/kokoro_link/application/services/chat_service.py` |
+| infrastructure / prompts | `src/kokoro_link/infrastructure/post_turn/llm_processor.py`、`src/kokoro_link/infrastructure/prompt/llm_material_digester.py`、`src/kokoro_link/infrastructure/prompt/initial_relationship.py`、`src/kokoro_link/infrastructure/prompt/player_persona_note_lines.py`、`src/kokoro_link/infrastructure/prompt/sections/state.py`、`src/kokoro_link/infrastructure/prompt/sections/dialogue.py`、`src/kokoro_link/data/prompts/post_turn/processor.txt`、`src/kokoro_link/data/prompts/prompt/material_digest.txt`、`src/kokoro_link/data/prompts/register/profiler.txt`、`src/kokoro_link/data/prompts/dialogue/checkpoint_merge.txt` |
+| tests | `tests/unit/test_speaker_attribution_and_perspective.py`、`tests/unit/test_prompt_builder_player_persona_note.py`、`tests/unit/prompt_golden/` |
+
+**相關 reference：** `SPEAKER_ATTRIBUTION_AND_PERSPECTIVE_FIX_REFERENCE.md`

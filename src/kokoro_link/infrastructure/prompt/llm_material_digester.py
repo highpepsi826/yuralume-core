@@ -94,6 +94,8 @@ class _CharacterProxy:
 def _build_prompt(context: PromptMaterialDigestContext) -> str:
     return get_default_loader().render(
         "prompt/material_digest",
+        character_name=context.character_name or "角色",
+        operator_name=context.operator_name or "使用者",
         source_language=context.source_language or "same as source material",
         content_tolerance=context.content_tolerance,
         emotion_events=_render_lines(context.emotion_events),

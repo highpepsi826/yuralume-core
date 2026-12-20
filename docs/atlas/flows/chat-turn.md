@@ -87,6 +87,12 @@ sources:
   - src/kokoro_link/application/services/auto_consolidation_trigger.py
   - src/kokoro_link/application/services/memory_consolidation_service.py
   - src/kokoro_link/infrastructure/memory/clustering.py
+  - src/kokoro_link/domain/entities/emotion_event.py
+  - src/kokoro_link/contracts/prompt_material_digest.py
+  - src/kokoro_link/infrastructure/prompt/llm_material_digester.py
+  - src/kokoro_link/data/prompts/prompt/material_digest.txt
+  - src/kokoro_link/infrastructure/prompt/initial_relationship.py
+  - src/kokoro_link/infrastructure/prompt/player_persona_note_lines.py
 symbols:
   - src/kokoro_link/application/services/character_service.py::_stamp_manual_current_intent
   - src/kokoro_link/application/services/chat_service.py::_register_recent_turns
@@ -231,6 +237,17 @@ symbols:
   - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_character_voice_anchor
   - src/kokoro_link/infrastructure/prompt/character_identity.py::render_character_voice_anchor_lines
   - src/kokoro_link/infrastructure/behavior/llm_phrase_habit_extractor.py::is_filtered_phrase_habit
+  - src/kokoro_link/domain/entities/emotion_event.py::EmotionEvent
+  - src/kokoro_link/domain/entities/emotion_event.py::is_prompt_visible_emotion_event
+  - src/kokoro_link/application/services/chat_service.py::_format_attributed_evidence_quote
+  - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_resolve_dialogue_speaker_labels
+  - src/kokoro_link/contracts/prompt_material_digest.py::PromptMaterialDigestContext
+  - src/kokoro_link/infrastructure/prompt/llm_material_digester.py::_build_prompt
+  - src/kokoro_link/infrastructure/prompt/sections/state.py::_render_emotion_events_block
+  - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_ROLE_LABELS
+  - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_format_history_line
+  - src/kokoro_link/infrastructure/prompt/initial_relationship.py::render_relationship_context_lines
+  - src/kokoro_link/infrastructure/prompt/player_persona_note_lines.py::render_player_persona_note_lines
 ---
 
 # 流程：聊天回合
@@ -851,6 +868,18 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
   - `ChatService._maybe_auto_consolidate` 現為 no-op；自動整併改由 `contracts/due_jobs.py::MEMORY_CONSOLIDATION_KIND`（`priority=5`、`capability=JobCapability.LLM`、`base_interval_seconds=21_600.0`、`knob_gate=KnobGate.BACKGROUND`）在 `worker` 執行（單程序 self-host 由 `ProactiveScheduler` 透過同一 `CharacterTickExecutor.step_memory_consolidation` 執行）。
   - `MemoryConsolidationService.consolidate` Stage 1 改呼叫 `list_decay_candidates`（零向量欄位）；Stage 2 在 PostgreSQL 改走 `SAMemoryRepository.find_similar_pairs_for_candidates`（bound-parameter HNSW probe＋`SET LOCAL hnsw.iterative_scan = relaxed_order` inside savepoint，避免 correlated `CROSS JOIN LATERAL` 退化 `Seq Scan`），Python 端僅對稀疏 `(id_a, id_b)` 邊做 Union-Find、跨類型 round-robin＋大群組優先排序，並透過 `get_by_ids(include_tags_embedding=False)` 只載入被選中群組成員。非 PG 後端（SQLite／InMemory）保留 `cluster_by_similarity` 並包進 `asyncio.to_thread`。
   - **同輪連續消化（Burst Continuation）**：當單批（`max_candidates=100`／`max_clusters=20`）仍有剩餘工作且有進度時，`CharacterKindHandler` 透過 `explicit_next_due = now + 30s` 排入下一批（`idempotency_key` 附 `:cont:<n>`、`payload` 攜帶 `continuation_batch` 與 `cursor_created_at`），續跑批次使用 `15s` 單飛鎖冷卻；熔斷上限 `MEMORY_CONSOLIDATION_MAX_CONTINUATION_BATCHES=10`（單次爆發最多 200 群／1,000 筆候選記憶），否則回歸 6 小時週期。
+
+## 身分／說話者歸屬與人稱視角結構查證（查證於 f631bba，2026-12-20，by Antigravity）
+
+- **`emotion_events` 缺說話者欄位且 `material_digest` 缺主客體脈絡**：`domain/entities/emotion_event.py::EmotionEvent.evidence_quote` 與 `data/prompts/post_turn/processor.txt` 的 `emotion_events` 規則僅要求摘錄對話原句（≤80 字），不區分亦不記錄該句出自使用者或角色。`chat_service.py::_digest_emotion_lines`（以及未啟用摘要時的 `sections/state.py::_render_emotion_events_block`）直接輸出裸引句；`contracts/prompt_material_digest.py::PromptMaterialDigestContext` 僅含 `character_id`／`operator_id`（不含角色名與玩家名），`data/prompts/prompt/material_digest.txt` 亦未提醒 `evidence_quote` 可能為使用者發言，且輸入將其與角色第一人稱的 `self_reflections`、`story_events`、`recent_feed_posts` 並列。摘要模型因此會把無主語或第一人稱的使用者引句改寫為「角色本人說／做」，寫入 `prompt_material_digests` 並於下一輪透過 `近期素材事實摘要` 注入主 prompt。此外，`_load_recent_emotion_events`／`_digest_emotion_lines` 未過濾 `proactive:gate_blocked` 類內部事件，會佔用 `events[:8]` 名額並滲入摘要。
+- **Prompt 尾端近因區與前綴區存在多套未標註視角轉換的人稱座標**：主 prompt 系統指令採「你＝角色、對方／使用者＝玩家」、記憶採「我＝角色」、簡介／同伴清單／對話檢查點摘要採第三人稱「他／她」；但 `player_persona_note_lines.py::render_player_persona_note_lines` 原文輸出玩家第一人稱自述（`我＝玩家、你＝角色`），而 `initial_relationship.py::render_relationship_context_lines` 在 `SECTION_ORDER` 尾端緊鄰 `latest_user_message` 處原文輸出玩家設定的 `known_context` 與 `user_profile_notes`，未附帶人稱視角提示——若玩家以乙女遊戲第二人稱（「你＝玩家、他＝角色」）撰寫起始背景或補充，緊接 `最新使用者訊息` 之前即出現與系統指令完全相反的「你／他」映射。
+- **同場（`stage`）玩家第二人稱旁白缺乏解讀指引**：`sections/dialogue.py::_render_response_format_instruction` 與 `_STAGE_PRESENCE_GUIDANCE` 僅規範角色回覆中的 `*...*` 動作須用第一人稱「我」，對玩家在同一則訊息內混用第二人稱旁白（`*你...他*`，以「你」指玩家自己、「他」指角色）與第一人稱台詞（`「我...你」`）的寫法，主聊天、`post_turn`、`register/profiler` 與 `dialogue_checkpoint` 均無相應解讀說明。
+- **對話歷史扁平化與泛稱標籤**：`infrastructure/llm/openai_compatible.py::_build_payload` 將整份動態 prompt（含 `recent_dialogue` 與 `latest_user_message`）置於單一 `role="user"` 訊息中，逐字稿行首由 `sections/dialogue.py::_ROLE_LABELS` 標示為泛稱 `使用者`／`角色`（非具體雙方稱呼），未提供 API 層 `user`/`assistant` 角色邊界。
+- **已落地修復（`F-36` / `SPEAKER_ATTRIBUTION_AND_PERSPECTIVE_FIX_REFERENCE.md`，2026-12-20，zero migration，by Antigravity）**：
+  - `contracts/post_turn.py::EmotionEventCandidate` 新增選填 `speaker`，`post_turn/processor.txt` 與 `llm_processor.py::_parse_emotion_events` 解析說話者；`chat_service.py::_format_attributed_evidence_quote` 以明確 `speaker` 或唯一子字串 fallback 冪等加上「`<玩家>說：「…」`／`<角色>說：「…」`」前綴；`_record_emotion_event_from_state_suggestion` 自動加上角色名前綴。
+  - `domain/entities/emotion_event.py::is_prompt_visible_emotion_event` 在 `_digest_emotion_lines`（切片前）與 `sections/state.py::_render_emotion_events_block` 過濾 `proactive:*` 內部遙測事件（保留 DB 寫入供可觀測性使用）；`PromptMaterialDigestContext` 與 `prompt/material_digest.txt` 傳入雙方實名並明訂防反轉紀律。
+  - `initial_relationship.py`（`known_context`、`user_profile_notes`）與 `player_persona_note_lines.py` 補上視角提醒；`dialogue.py::_STAGE_PRESENCE_GUIDANCE`（index 4，不影響 `I-21` index 2 跳過邏輯）、`post_turn/processor.txt`、`register/profiler.txt`、`dialogue/checkpoint_merge.txt` 補上玩家 `*你...他*` 同場旁白與台詞人稱區分規則。
+  - `dialogue.py::_resolve_dialogue_speaker_labels` 在雙方皆有實名時將 `近期對話` 行首改為 `<玩家>：`／`<角色>（你）：`，並在 `LATEST_USER_MESSAGE_MARKER`（維持不變以相容 `FakeChatModel`）上方加上實名提示行。
 
 ## 不可違反
 

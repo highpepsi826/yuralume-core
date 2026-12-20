@@ -312,6 +312,8 @@ class EmotionEventCandidate:
 
     emotion_label: str = ""
     evidence_quote: str = ""
+    speaker: str | None = None
+    """Who uttered ``evidence_quote``: ``"operator"``, ``"character"``, or ``None``."""
     valence: float = 0.0
     """-1.0 (strongly negative) .. +1.0 (strongly positive)."""
     arousal: float = 0.0

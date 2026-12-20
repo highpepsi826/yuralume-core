@@ -83,6 +83,8 @@ def _format_history_line(
     marker_numbers: list[int],
     *,
     now: datetime | None = None,
+    user_label: str = "使用者",
+    assistant_label: str = "角色",
 ) -> str:
     """Render one ``role：text`` line, prefixing any ``[圖 N]`` markers
     that belong to this turn so the model can tell which of the
@@ -93,7 +95,13 @@ def _format_history_line(
     colon. Unset ``now`` (replay / legacy callers) renders exactly the
     old shape, so nothing that has no clock invents one.
     """
-    role_label = _ROLE_LABELS.get(message.role.value, message.role.value)
+    role_value = message.role.value
+    if role_value == "user":
+        role_label = user_label
+    elif role_value == "assistant":
+        role_label = assistant_label
+    else:
+        role_label = _ROLE_LABELS.get(role_value, role_value)
     prefix = _format_marker_prefix(marker_numbers)
     anchor = _format_history_time_anchor(message, now)
     return f"{role_label}{anchor}：{prefix}{message.content}"
@@ -154,6 +162,8 @@ def _render_history_lines(
     *,
     now: datetime | None = None,
     gap_threshold_minutes: float = _HISTORY_GAP_MARKER_THRESHOLD_MINUTES,
+    user_label: str = "使用者",
+    assistant_label: str = "角色",
 ) -> list[str]:
     """Render the "近期對話" transcript, interleaving time-gap separators.
 
@@ -175,7 +185,11 @@ def _render_history_lines(
                 lines.append(_format_history_gap_marker(gap, trailing=False))
         lines.append(
             _format_history_line(
-                message, markers.get(idx, []), now=now,
+                message,
+                markers.get(idx, []),
+                now=now,
+                user_label=user_label,
+                assistant_label=assistant_label,
             ),
         )
         if current_at is not None:
@@ -267,6 +281,7 @@ _STAGE_PRESENCE_GUIDANCE = (
     "隔著門說話都行；用演出設界，不是拒絕互動。",
     "- 不要虛構玩家的行動與位置細節：他做了什麼、站在哪裡、身上有什麼，"
     "只能依他的訊息與你已知的資訊，其餘保留不確定。",
+    "- 玩家在同場動作旁白（*...*）裡，有時會以第二人稱描寫自己（例如「*你靠在他懷裡*」裡的「你」＝玩家本人、「他／她」＝你這個角色），但對話台詞裡的「我／你」仍維持玩家對你說話的第一人稱視角；判讀時請依語境區分，不要把旁白裡的「你」誤認成你自己，也不要把台詞裡對你說的「你」反解成玩家自己。",
 )
 """Stage co-presence guidance.
 
@@ -753,13 +768,42 @@ def _material_digest(ctx: PromptSectionContext) -> list[str]:
     return _render_material_digest_block(ctx.dialogue.material_digest)
 
 
+def _resolve_dialogue_speaker_labels(
+    ctx: PromptSectionContext,
+) -> tuple[str, str, bool]:
+    """Return ``(user_label, assistant_label, has_real_names)`` for dialogue lines."""
+    player_name = ""
+    resolved = ctx.identity.resolved_player_address
+    if resolved is not None and not getattr(resolved, "is_fallback", True):
+        primary = (getattr(resolved, "primary", "") or "").strip()
+        if primary:
+            player_name = primary
+    if not player_name:
+        operator = ctx.identity.operator
+        has_real_name = getattr(operator, "has_real_name", None)
+        if operator is not None and callable(has_real_name) and has_real_name():
+            player_name = (getattr(operator, "display_name", "") or "").strip()
+    char_name = (getattr(ctx.identity.character, "name", "") or "").strip()
+    if player_name and char_name:
+        return player_name, f"{char_name}（你）", True
+    return _ROLE_LABELS["user"], _ROLE_LABELS["assistant"], False
+
+
 def _recent_dialogue(ctx: PromptSectionContext) -> list[str]:
+    user_label, assistant_label, has_real_names = _resolve_dialogue_speaker_labels(ctx)
+    header = (
+        f"近期對話（說話者對照：{user_label}＝對方／使用者；{assistant_label}＝角色本人）："
+        if has_real_names
+        else "近期對話："
+    )
     return [
-        "近期對話：",
+        header,
         *_render_history_lines(
             list(ctx.dialogue.recent_messages),
             ctx.vision.markers,
             now=ctx.time.now,
+            user_label=user_label,
+            assistant_label=assistant_label,
         ),
     ]
 
@@ -785,11 +829,20 @@ def _latest_user_message(ctx: PromptSectionContext) -> list[str]:
     prefix = (
         _format_marker_prefix(latest_markers) if latest_markers else ""
     )
-    return _render_latest_user_message_line(
+    lines = _render_latest_user_message_line(
         stage_nudge=ctx.dialogue.stage_nudge,
         prefix=prefix,
         message=ctx.dialogue.latest_user_message,
     )
+    if not lines:
+        return lines
+    user_label, assistant_label, has_real_names = _resolve_dialogue_speaker_labels(ctx)
+    if has_real_names:
+        return [
+            f"以下為「{user_label}」剛傳給「{assistant_label}」的最新訊息：",
+            *lines,
+        ]
+    return lines
 
 
 def _render_character_voice_anchor_block(character: Character) -> list[str]:

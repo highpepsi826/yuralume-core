@@ -20,6 +20,8 @@ class PromptMaterialDigestContext:
     recent_feed_posts: tuple[str, ...] = ()
     source_language: str = ""
     content_tolerance: str = "frontier"
+    character_name: str = ""
+    operator_name: str = ""
 
 
 @dataclass(frozen=True, slots=True)

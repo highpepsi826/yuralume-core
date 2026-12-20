@@ -10,7 +10,10 @@ from kokoro_link.application.services.nsfw_mode import (
 )
 from kokoro_link.contracts.register_profile import RegisterProfile
 from kokoro_link.domain.entities.character_goal import CharacterGoal
-from kokoro_link.domain.entities.emotion_event import EmotionEvent
+from kokoro_link.domain.entities.emotion_event import (
+    EmotionEvent,
+    is_prompt_visible_emotion_event,
+)
 from kokoro_link.domain.entities.memory_item import MemoryItem
 from kokoro_link.domain.value_objects.character_state import CharacterState
 from kokoro_link.domain.value_objects.memory_kind import (
@@ -96,6 +99,8 @@ def _render_emotion_events_block(
     # doesn't need an aggregator dependency; the math is trivial.
     ranked: list[tuple[float, EmotionEvent]] = []
     for evt in events:
+        if not is_prompt_visible_emotion_event(evt):
+            continue
         if evt.expires_at is not None and evt.expires_at <= ref_now:
             continue
         elapsed_min = max(

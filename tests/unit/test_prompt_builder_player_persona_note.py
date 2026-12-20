@@ -68,7 +68,7 @@ def test_declared_note_is_injected_with_its_rail() -> None:
 
     assert PLAYER_PERSONA_NOTE_HEADER in prompt
     assert "我是超能力者，能聽見別人心裡的聲音" in prompt
-    assert "當成既定事實接住演出" in prompt
+    assert "當成對方的既定事實接住演出" in prompt
     assert "不要照稿念出" in prompt
     assert "不要質疑真偽" in prompt
 

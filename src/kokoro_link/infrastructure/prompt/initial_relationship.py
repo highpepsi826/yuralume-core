@@ -10,6 +10,12 @@ from kokoro_link.domain.entities.relationship_evolution_state import (
 )
 
 
+_PERSPECTIVE_GUARD_LINE = (
+    "- 視角提醒：以下文字由玩家撰寫，若出現「你／我／他」，請對照角色設定與雙方稱呼"
+    "分辨誰是玩家、誰是你自己，不要把對方的設定或行動套到自己身上。"
+)
+
+
 def render_relationship_context_lines(
     seed: CharacterOperatorRelationshipSeed | None,
     current_state: RelationshipEvolutionState | None = None,
@@ -51,6 +57,8 @@ def render_relationship_context_lines(
             "最初相遇起點（歷史背景：談及當初怎麼認識時要記得，"
             "但不要退回當時的生疏語氣或舊邊界）："
         )
+        if (seed.known_context or "").strip():
+            lines.append(_PERSPECTIVE_GUARD_LINE)
         _append(lines, "起點關係", seed.relationship_label)
         _append(lines, "初始背景", seed.known_context)
 
@@ -74,6 +82,8 @@ def render_relationship_context_lines(
                     "- 主動訊息授權：沒有明確授權；不要把起始關係解讀成可直接打擾。"
                 )
         _append(consent_lines, "主動訊息頻率或時機", seed.proactive_cadence_hint)
+        if (seed.user_profile_notes or "").strip():
+            consent_lines.append(_PERSPECTIVE_GUARD_LINE)
         _append(consent_lines, "使用者補充", seed.user_profile_notes)
         if consent_lines:
             lines.append("玩家設定的互動邊界與補充：")
@@ -108,6 +118,8 @@ def render_initial_relationship_seed_lines(
         "- 這些內容只能用於稱謂、語氣距離與互動邊界；不可改寫成已發生過的系統內記憶。",
         "- 未提供的共同經歷不得補完；資訊不足時請自然詢問，而不是假裝知道。",
     ]
+    if (seed.known_context or "").strip() or (seed.user_profile_notes or "").strip():
+        lines.append(_PERSPECTIVE_GUARD_LINE)
     _append(lines, "關係", seed.relationship_label)
     _append(lines, "可知道的背景", seed.known_context)
     _append(lines, "居住安排", seed.living_arrangement)

@@ -324,6 +324,7 @@ from kokoro_link.domain.entities.emotion_event import (
     CAUSE_REST_RECOVERY,
     CAUSE_TURN,
     EmotionEvent,
+    is_prompt_visible_emotion_event,
 )
 from kokoro_link.contracts.memory import MemoryRepositoryPort
 from kokoro_link.contracts.object_storage import ObjectStoragePort
@@ -2044,6 +2045,9 @@ class ChatService:
         cause_ref_id: str,
         operator: "OperatorProfile | None",
         candidates: list,
+        user_text: str = "",
+        assistant_text: str = "",
+        operator_label: str = "",
     ) -> list[str]:
         """Persist LLM-emitted ``EmotionEventCandidate`` rows verbatim.
 
@@ -2058,8 +2062,21 @@ class ChatService:
             operator.id if operator is not None
             else getattr(character, "user_id", DEFAULT_OPERATOR_ID)
         )
+        effective_operator_label = (
+            operator_label.strip()
+            if operator_label and operator_label.strip()
+            else _resolve_operator_speaker_label(operator)
+        )
         events: list[EmotionEvent] = []
         for c in candidates:
+            attributed_quote = _format_attributed_evidence_quote(
+                c.evidence_quote,
+                speaker=getattr(c, "speaker", None),
+                user_text=user_text,
+                assistant_text=assistant_text,
+                operator_label=effective_operator_label,
+                character_name=character.name,
+            )
             events.append(EmotionEvent.new(
                 character_id=character.id,
                 operator_id=operator_id,
@@ -2074,7 +2091,7 @@ class ChatService:
                 energy_delta=c.energy_delta,
                 applied_to_state=False,
                 emotion_label=c.emotion_label,
-                evidence_quote=c.evidence_quote,
+                evidence_quote=attributed_quote,
                 decay_half_life_minutes=c.decay_half_life_minutes,
             ))
         try:
@@ -2133,7 +2150,14 @@ class ChatService:
                 energy_delta=int(suggestion.energy_delta),
                 applied_to_state=False,
                 emotion_label=(suggestion.emotion or "").strip(),
-                evidence_quote=assistant_text[:120],
+                evidence_quote=_format_attributed_evidence_quote(
+                    assistant_text[:120],
+                    speaker="character",
+                    user_text="",
+                    assistant_text=assistant_text,
+                    operator_label="",
+                    character_name=character.name,
+                ) if assistant_text.strip() else "",
                 intensity=intensity,
                 # Default 4-hour half-life matches the existing
                 # rest-recovery decay; idle drift / dream events override
@@ -7401,6 +7425,16 @@ class ChatService:
             return None
         operator_id = digest_operator_id(character, operator)
         local_tz = _operator_timezone(operator)
+        resolved_player_address = None
+        try:
+            resolved_player_address = await self._resolve_player_address_for_aux(
+                character, operator,
+            )
+        except Exception:
+            resolved_player_address = None
+        operator_name = _resolve_operator_speaker_label(
+            operator, resolved_player_address,
+        )
         context = PromptMaterialDigestContext(
             character_id=character.id,
             operator_id=operator_id,
@@ -7411,6 +7445,8 @@ class ChatService:
             recent_feed_posts=tuple(_digest_feed_lines(recent_feed_posts, local_tz=local_tz)),
             source_language=getattr(operator, "primary_language", "") or "",
             content_tolerance=content_tolerance,
+            character_name=character.name,
+            operator_name=operator_name,
         )
         try:
             return await self._prompt_material_digester.digest(
@@ -8362,6 +8398,11 @@ class ChatService:
                     cause_ref_id=turn_record_id,
                     operator=operator,
                     candidates=result.emotion_events,
+                    user_text=user_text,
+                    assistant_text=assistant_text,
+                    operator_label=_resolve_operator_speaker_label(
+                        operator, resolved_player_address,
+                    ),
                 ),
             )
         elif result.state_suggestion is not None:
@@ -9948,13 +9989,96 @@ def _format_digest_timestamp(value: datetime, local_tz: tzinfo) -> str:
     return utc_value.astimezone(local_tz).isoformat(timespec="minutes")
 
 
+def _resolve_operator_speaker_label(
+    operator: "OperatorProfile | None",
+    resolved_player_address: object | None = None,
+) -> str:
+    """Resolve the best real-name label for the operator, falling back to '使用者'."""
+    if (
+        resolved_player_address is not None
+        and not getattr(resolved_player_address, "is_fallback", True)
+    ):
+        primary = (getattr(resolved_player_address, "primary", "") or "").strip()
+        if primary:
+            return primary
+    has_real_name = getattr(operator, "has_real_name", None)
+    if operator is not None and callable(has_real_name) and has_real_name():
+        display = (getattr(operator, "display_name", "") or "").strip()
+        if display:
+            return display
+    return "使用者"
+
+
+def _normalize_quote_search_text(text: str) -> str:
+    return "".join((text or "").split())
+
+
+def _format_attributed_evidence_quote(
+    quote: str,
+    *,
+    speaker: str | None,
+    user_text: str,
+    assistant_text: str,
+    operator_label: str,
+    character_name: str,
+    max_chars: int = 200,
+) -> str:
+    """Prefix an emotion-event quote with its speaker to prevent digest inversion."""
+    cleaned = (quote or "").strip()
+    if not cleaned:
+        return ""
+    known_prefixes = [
+        prefix
+        for prefix in (
+            f"{operator_label.strip()}說：" if operator_label and operator_label.strip() else "",
+            f"{character_name.strip()}說：" if character_name and character_name.strip() else "",
+            "使用者說：",
+            "角色說：",
+        )
+        if prefix
+    ]
+    if any(cleaned.startswith(prefix) for prefix in known_prefixes):
+        return cleaned[:max_chars]
+
+    resolved_speaker = speaker if speaker in {"operator", "character"} else None
+    if resolved_speaker is None:
+        stripped = cleaned.strip("「」\"' ")
+        needle = _normalize_quote_search_text(stripped)
+        if needle:
+            in_user = needle in _normalize_quote_search_text(user_text)
+            in_assistant = needle in _normalize_quote_search_text(assistant_text)
+            if in_user and not in_assistant:
+                resolved_speaker = "operator"
+            elif in_assistant and not in_user:
+                resolved_speaker = "character"
+
+    if resolved_speaker == "operator":
+        label = (operator_label or "").strip() or "使用者"
+        prefix = f"{label}說：「"
+        suffix = "」"
+        if len(prefix) + len(cleaned) + len(suffix) <= max_chars:
+            return f"{prefix}{cleaned}{suffix}"
+        body_limit = max(0, max_chars - len(prefix) - len(suffix))
+        return f"{prefix}{cleaned[:body_limit]}{suffix}"
+    if resolved_speaker == "character":
+        label = (character_name or "").strip() or "角色"
+        prefix = f"{label}說：「"
+        suffix = "」"
+        if len(prefix) + len(cleaned) + len(suffix) <= max_chars:
+            return f"{prefix}{cleaned}{suffix}"
+        body_limit = max(0, max_chars - len(prefix) - len(suffix))
+        return f"{prefix}{cleaned[:body_limit]}{suffix}"
+    return cleaned[:max_chars]
+
+
 def _digest_emotion_lines(
     events: list[EmotionEvent],
     *,
     local_tz: tzinfo = timezone.utc,
 ) -> list[str]:
+    visible_events = [e for e in events if is_prompt_visible_emotion_event(e)]
     lines: list[str] = []
-    for event in events[:8]:
+    for event in visible_events[:8]:
         parts = [
             _format_digest_timestamp(event.created_at, local_tz),
             event.cause_ref_kind,

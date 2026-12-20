@@ -255,6 +255,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 
 **stage 格式規則與 `material_digest` 時區缺口（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-27` 已於 Phase 3 修正（`dialogue.py::_render_response_format_instruction` stage 分支明確要求 `*...*` 使用第一人稱「我」；`novelty_gate/gate.txt` 豁免直接問句與親密延續並校準非衝突 `emotional_intensity` 權重）；`PF-24`（`chat_service.py::_digest_emotion_lines`／`_digest_feed_lines` 本地時區與 `_digest_story_arc_lines` 移除未來節拍）已於 Phase 1 修正（詳見 [flows/chat-turn.md](flows/chat-turn.md)）。
 
+**身分／說話者歸屬與人稱視角缺口（查證於 f631bba，2026-12-20；Workstreams A–D 已實作於 `F-36`，by Antigravity）：** 四項結構性成因——(1) `emotion_events.evidence_quote` 無說話者標記且 `material_digest` 無角色／玩家名與歸屬規則（已補 `speaker`、`_format_attributed_evidence_quote`、`is_prompt_visible_emotion_event` 過濾 `proactive:*` 與實名防反轉）；(2) 尾端 `initial_relationship`（`known_context` / `user_profile_notes`）與 `player_persona_note` 補上視角提醒；(3) `stage`（`_STAGE_PRESENCE_GUIDANCE` index 4）及 `post_turn`／`register`／`checkpoint_merge` 補上玩家 `*你...他*` 旁白解讀指引；(4) `dialogue.py::_resolve_dialogue_speaker_labels` 為 `recent_dialogue` 與 `LATEST_USER_MESSAGE_MARKER` 上方提示行補上實名錨點（wire format 仍維持單一 `user` message）。詳見 [flows/chat-turn.md](flows/chat-turn.md)「身分／說話者歸屬與人稱視角結構查證」。
+
 ---
 
 ## 3. Prompt 自訂（Admin 覆寫）

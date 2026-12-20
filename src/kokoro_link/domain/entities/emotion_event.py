@@ -154,6 +154,16 @@ class EmotionEvent:
         )
 
 
+def is_prompt_visible_emotion_event(event: EmotionEvent) -> bool:
+    """Exclude internal proactive telemetry audit events from prompt/digest consumption."""
+    if (
+        event.cause_ref_kind == CAUSE_PROACTIVE_ATTEMPT
+        and (event.emotion_label or "").strip().startswith("proactive:")
+    ):
+        return False
+    return True
+
+
 def _clamp_signed(value: float) -> float:
     return max(-1.0, min(1.0, float(value)))
 

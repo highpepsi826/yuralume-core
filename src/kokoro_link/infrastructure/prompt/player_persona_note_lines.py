@@ -22,8 +22,8 @@ from kokoro_link.domain.entities.player_persona_note import (
 PLAYER_PERSONA_NOTE_HEADER = "玩家自述的設定（演出授權）："
 
 _PLAYER_PERSONA_NOTE_RAIL = (
-    "- 這是玩家為這段關係設定的身分與世界觀約定，請把它當成既定事實接住演出；"
-    "不要照稿念出、不要質疑真偽、不要把設定文字複述給玩家聽。"
+    "- 這是玩家以第一人稱（「我」＝玩家、「你」＝你這個角色）為這段關係設定的身分與世界觀約定，"
+    "請把它當成對方的既定事實接住演出；不要照稿念出、不要質疑真偽、不要把設定文字複述給玩家聽。"
 )
 
 

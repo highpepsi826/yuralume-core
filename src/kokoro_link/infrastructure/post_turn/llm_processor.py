@@ -1676,6 +1676,14 @@ def _parse_emotion_events(raw: Any) -> list[EmotionEventCandidate]:
             continue
         label = entry.get("emotion_label")
         evidence = entry.get("evidence_quote")
+        speaker_raw = entry.get("speaker")
+        speaker_val: str | None = None
+        if isinstance(speaker_raw, str):
+            norm_speaker = speaker_raw.strip().lower()
+            if norm_speaker in {"operator", "user", "player"}:
+                speaker_val = "operator"
+            elif norm_speaker in {"character", "assistant", "self"}:
+                speaker_val = "character"
         label_str = label.strip() if isinstance(label, str) else ""
         evidence_str = (
             evidence.strip()[:_MAX_EVIDENCE_CHARS]
@@ -1694,6 +1702,7 @@ def _parse_emotion_events(raw: Any) -> list[EmotionEventCandidate]:
         out.append(EmotionEventCandidate(
             emotion_label=label_str,
             evidence_quote=evidence_str,
+            speaker=speaker_val,
             valence=_clamp_float(entry.get("valence"), lo=-1.0, hi=1.0, default=0.0),
             arousal=_clamp_float(entry.get("arousal"), lo=0.0, hi=1.0, default=0.0),
             intensity=_clamp_float(entry.get("intensity"), lo=0.0, hi=1.0, default=0.5),
