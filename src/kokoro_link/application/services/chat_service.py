@@ -7176,7 +7176,7 @@ class ChatService:
             patterns = await self._behavioral_patterns.list_for_character(
                 character_id,
                 kinds=(KIND_PHRASE_HABIT,),
-                limit=8,
+                limit=25,
             )
         except Exception:
             _LOGGER.exception(

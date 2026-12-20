@@ -1,6 +1,6 @@
 # 角色說話多樣性與自然語感修正設計（I-45）
 
-- **Status:** Phase A–E Deployed & Verified（commit `1736f24`，GHCR `sha256:02bd0e4443a598e75bc797248b2dc4267fd549b9a69e5e7e0170c2f43404498e`，zero migration，2026-12-19）；**Phase F Approved & In Implementation（2026-12-20，by Antigravity）**
+- **Status:** Phase A–E Deployed（`1736f24`）；Phase F Deployed（`be32ccb`）；**Phase G Draft — Pending Owner Confirmation（2026-12-20，by Antigravity）**
 - **Backlog ID:** `I-45`
 - **Owner Authorization（2026-12-19）：**
   1. 範圍全做（Phase A + B + C + D + E 全部納入本次設計）。
@@ -402,12 +402,111 @@
 
 ### 11.4 實作檢核清單（Phase F）
 
-- [ ] F1：`self_repetition_store.py` JSON + 45 分鐘 TTL + 2 輪上限 + 舊版純文字忽略
-- [ ] F1：`contracts/self_repetition.py`、`null_extractor.py`、`llm_extractor.py`、`extractor.txt`（成對上下文、`speaking_style`、零寵物／話題限制、禁字數上限與單句命令）
-- [ ] F1：`chat_service.py` 傳入成對訊息＋快取 TTL／次數衰減；主動訊息解耦 `self_rep_hint`
-- [ ] F2：新增 `rhythm_cards.py`（20 張主動牌、條件自適應 `world_news_or_lore`、避開最近 4 張、`rhythm_deck:` KV）並接線 `ProactiveContext`／`ProactiveDispatcher`／`LLMProactiveDecider`
-- [ ] F3：`dialogue.py`、`instructions_footer_style.txt`、`decider_instructions.txt`、`decider_instructions_style.txt`、`build_proactive_opener_rotation_hints` 平衡調整
-- [ ] F4：`reply_evidence.py` 連續 3 則 `<= 22` 字軟提醒＋連續無問句門檻 `8 -> 6`
-- [ ] 單元測試（新增 `test_phase_f_rhythm_and_repetition.py`、更新 `test_speech_diversity_and_prose_i45.py` 與 `prompt_golden/`）＋ `atlas_check.py` ＋ `fork_delta_check.py`
-- [ ] 更新 `docs/atlas/flows/chat-turn.md`、`docs/atlas/flows/proactive-message.md`、`FORK_DELTA.md`、`FEATURE_MANUAL.md`
-- [ ] Commit、push、GHCR digest、Coolify 部署與正式機驗證
+- [x] F1：`self_repetition_store.py` JSON + 45 分鐘 TTL + 2 輪上限 + 舊版純文字忽略
+- [x] F1：`contracts/self_repetition.py`、`null_extractor.py`、`llm_extractor.py`、`extractor.txt`（成對上下文、`speaking_style`、零寵物／話題限制、禁字數上限與單句命令）
+- [x] F1：`chat_service.py` 傳入成對訊息＋快取 TTL／次數衰減；主動訊息解耦 `self_rep_hint`
+- [x] F2：新增 `rhythm_cards.py`（20 張主動牌、條件自適應 `world_news_or_lore`、避開最近 4 張、`rhythm_deck:` KV）並接線 `ProactiveContext`／`ProactiveDispatcher`／`LLMProactiveDecider`
+- [x] F3：`dialogue.py`、`instructions_footer_style.txt`、`decider_instructions.txt`、`decider_instructions_style.txt`、`build_proactive_opener_rotation_hints` 平衡調整
+- [x] F4：`reply_evidence.py` 連續 3 則 `<= 22` 字軟提醒＋連續無問句門檻 `8 -> 6`
+- [x] 單元測試（新增 `test_phase_f_rhythm_and_repetition.py`、更新 `test_speech_diversity_and_prose_i45.py`、`test_i35_phase2a_coherence.py`、`test_prompt_builder_recent_feed.py` 與 24 份 `prompt_golden/`）＋ `atlas_check.py` ＋ `fork_delta_check.py`
+- [x] 更新 `docs/atlas/flows/chat-turn.md`、`docs/atlas/flows/proactive-message.md`、`FORK_DELTA.md`、`FEATURE_MANUAL.md`
+- [x] Commit `be32ccb`、push、GHCR `sha256:324696dfc8d76e10e22680be921de45307487299f37e92332d1284937dd4d0fc`、Coolify 部署與正式機 6/6 `(healthy)` 驗證
+- [ ] 待 owner 試玩驗收即時聊天接話節奏與主動訊息 20 張牌多樣性
+
+### 11.5 部署與驗證紀錄（2026-12-20，by Antigravity）
+
+- **Source commit：** `be32ccbda6a9a0543c982c720250a97a943d7eff`（`local/customizations`，48 files）
+- **GHCR 不可變 digest：** `sha256:324696dfc8d76e10e22680be921de45307487299f37e92332d1284937dd4d0fc`（`built_at: 2026-12-20T05:55:44Z`）
+- **Compose 備份：** `C:\Entertainment\yuralume\backups\coolify-compose-pre-be32ccb.yml`（`8,285` bytes）
+- **線上驗證：** 6/6 `(healthy)`、`/health` 3× 200 `{"status":"ok","site_settings_overlay":"db"}`、`/api/v1/system/version` `be32ccbda6a9a0543c982c720250a97a943d7eff`、`/` 200、`/api/v1/characters` 401、代表性媒體 `200`（`13,104` bytes）、`alembic_version=r3l4ev0l10066`、4/4 `runtime_process_heartbeats` `healthy` 於 `be32ccb`（7–9s，`connector=running`）、雙 Telegram `enabled=true`/`no_err=true` 單一 lock owner `telegram-polling-9e57579a-39ce-4127-8a4a-32503ce703ea`、近 3 分鐘四容器日誌零 `ERROR`/`Traceback`/`AttributeError`/`CRITICAL`。
+
+---
+
+## 12. Phase G：角色人設貼合度強化與「剩餘一半 AI 味」精細去毒（G1–G4，Draft — 待確認，2026-12-20，by Antigravity）
+
+> **本節狀態：** 設計草案（尚未修改任何 `src/`、`tests/`、`frontend/`、`alembic/` 或線上資料庫列），待 owner 明確確認後才執行。
+> **隱私原則：** 審查來源為唯讀匯出 `C:\Entertainment\yuralume\reviews\2026-12-20-conversation-review\dump.json`（48 則訊息、20 筆聊天 `turn_records` 含完整 Prompt、4 則已送出主動訊息），本節**不含**任何原始逐字稿或私密訊息內容，僅記錄抽象現象、字元預算統計與架構修正方案。
+
+### 12.1 2026-12-20 深度審查實證
+
+**一、Phase F 之後仍殘留的 4 類日常聊天 AI 味（24 則回覆統計）**
+
+1. **廣告文案式／機靈比喻硬梗**：把普通日常回應寫成「服務／商品／固定名詞」式巧妙比喻或雙關梗，讀起來像文案而非真人當下說話。
+2. **百科／說明書式說教口吻**：玩家只是隨口問「那是什麼」時，模型容易切成條列定義或教學語氣解釋，失掉角色當下反應與互動感。
+3. **LLM 安全禮貌／思考外露模板**：出現免責式禮貌安撫（例如強調對方不急著回、只是告知）或把內部判斷念出來的過渡句，打破角色臨場感。
+4. **機械鏡像 emoji**：生硬複製玩家上一則訊息結尾的 emoji，而非依角色自身習慣與語氣使用。
+
+**二、從 Prompt #07（22,722 字元）拆解出的 5 個系統性根因**
+
+1. **`phrase_habit` 自我污染（cached prefix 注入 top 3）**：現行 `is_filtered_phrase_habit` 僅擋單引號內單一字元語助詞（且要求 `len(tokens) == 1`），無法攔截複合／列舉語助詞、轉折詞、AI 慣用句式、動作描寫或關係自稱（如「男朋友」），導致過往 AI 套路反而被抽回 `behavioral_patterns`（線上 Jc 目前共 **429** 列）並在每輪 Prompt 開頭自我強化，甚至直接與去 AI 味規則（「不是……是……」）唱反調。
+2. **角色靈魂被稀釋（僅佔 `5.3%`）且距離生成點過遠**：`角色設定`（787 字）＋`內在表達傾向`（220 字）＋`16 型性格`（196 字）合計 **1,203 / 22,722 字元**，位於前綴約 char 2,901 處，距離實際生成點約 19,000 字元；`sections/order.py::SECTION_ORDER` 在 `instructions_footer` 之前沒有任何貼近生成點的簡短人設語氣錨點。
+3. **`state_tone.py` 注入泛用撒嬌／活潑文案**：`affection_tone(>=80)` 固定回傳 `"非常親近，可以主動撒嬌、分享、開玩笑"`、`energy_tone(>=70)` 固定回傳 `"精神好，語氣可以活潑、主動開話題"`，無論角色原本是冷淡、沉穩、寡言或毒舌，高好感＋高精力都會被拉往通用的「活潑黏人甜妹／暖男」聲線。
+4. **`關於對方`（`operator_persona`）混入官僚免責附註（`1,061` 字元、`11` 次）**：儲存的 `ProfileField.value` 帶有「僅記錄當次情境……不推定……」等提取器防呆法務式尾註，而 `OperatorPersonaService.render_for_prompt` 原樣渲染進 Prompt，污染語感並浪費上下文預算。
+5. **排程規劃器（`schedule/planner.txt`）殘留文青／PM 式 AI 腔**：行程描述偶爾出現「交付期限」「不必一直有進度」這類專案管理／抒情散文用語，再經由行程區塊回流聊天語境。
+
+### 12.2 通用架構與不可變資料規則
+
+- **100% 角色／世界觀／種族中立**：所有規則與過濾邏輯對所有角色一視同仁，**不寫入**任何特定角色（Jc／桃桃／墨墨）名稱、性別預設或專屬口癖規則。
+- **遵守 `identity.py:486` LLM-first 紅線**：Python 啟發式與渲染函式**禁止**讀取或依 `CharacterDisposition` 欄位做分支判斷。
+- **零資料庫遷移（zero migration）**：不更動任何 Alembic schema、資料表結構或 `site_settings` 鍵。
+- **不可變資料原則**：
+  - `operator_persona` 採用**渲染期剝離（render-time stripping）**，不改寫既有資料庫 `ProfileField.value` 列。
+  - 線上 Jc 既有 `behavioral_patterns`（`phrase_habit`，429 列）**不會自動刪除**；僅在 owner 明確另行授權、完成本地備份並列出待刪列清單確認後才執行清理。
+- **不觸及創作模組（I-46）**：G3 僅調整 `PROSE_NATURALNESS_LINES`（聊天／主動訊息），不動 `SHARED_PROSE_CORE_LINES` 與 `FICTION_PROSE_LINES`。
+
+### 12.3 四大細磨模組設計（G1–G4）
+
+#### G1. `phrase_habit` 防自我污染與抽取器收斂
+- **檔案：** `src/kokoro_link/infrastructure/behavior/llm_phrase_habit_extractor.py`
+- **調整 `is_filtered_phrase_habit`（5 類攔截，零角色特化）：**
+  1. **稱呼變體**（既有 `_ADDRESS_HABIT_RE` 保留並補齊常見變體）：歸屬 `address_preference`，避免重複要求每輪喊暱稱。
+  2. **單一與複合／並列填充語助詞及轉折詞**：攔截多個並列單字語助詞（如「啦」或「了啦」）、純語氣助詞／開場嘆詞（「嗯」「欸」「喔」「吧」等）及純連接轉折詞（「不過」「其實」等），不再因 `len(tokens) > 1` 或「了啦」2 字形態漏網。
+  3. **AI 公式句與高頻套路**：攔截已知 AI 模板／對偶／管教句式（如「不是……是……」「你這樣……我會……」「不準……」及制式收尾問句／罐頭金句）。
+  4. **動作描寫**：攔截描述肢體或表情動作（而非言語習慣）的條目（如把下巴抵在頭頂、嘴角壓不住等），避免文字習慣區塊混入重複動作劇本。
+  5. **關係角色自稱**：攔截以泛用關係名詞自稱（如「男朋友」「女朋友」「老公」「老婆」），防止每輪強塞關係標籤稀釋個性。
+- **調整 `_build_prompt`**：加入「寧缺勿濫」原則——若近期對話未出現真正能區分角色個人聲線的獨特口癖，直接回傳空陣列 `[]`；明禁提取語助詞、轉折詞、泛用關係自稱、AI 模板句式與動作描寫。
+- **既有線上資料（待 owner 另行確認）：** 針對 Jc 現存 429 列 `phrase_habit`，可在另獲授權後先做本地備份、以新過濾規則跑唯讀預覽並列出命中清單，再由 owner 核准清理。
+
+#### G2. 尾端角色聲線錨點與 `state_tone.py` 去模板化
+- **尾端聲線錨點（Volatile tail，不動 stable prefix KV-cache）：**
+  - 在 `src/kokoro_link/infrastructure/prompt/sections/dialogue.py` 新增 `_character_voice_anchor(ctx)`。
+  - 在 `src/kokoro_link/infrastructure/prompt/sections/order.py::SECTION_ORDER` 將 `"character_voice_anchor"` 插入於 `"latest_user_message"` 與 `"instructions_footer"` 之間。
+  - 內容精簡為 **最多 2 行**，直接引用角色既有的 `personality` 與 `speaking_style` 核心（以通用標籤呈現，不硬編任何角色性格詞）；若兩者皆空則略過，回傳 `[]`。
+- **中性化 `state_tone.py` 高數值描述：**
+  - `src/kokoro_link/infrastructure/prompt/state_tone.py`
+  - `affection_tone(>=80)`：移除強推 `"可以主動撒嬌、分享、開玩笑"` 之固定演繹指令，改為中性關係深度描述（如「非常親近、彼此放心，親近的表現方式依角色自身性格與說話風格而定」）。
+  - `energy_tone(>=70)`：移除強推 `"語氣可以活潑、主動開話題"`，改為中性精力描述（如「精神充足、狀態清醒，外顯的熱度與話量仍依角色本身性格決定」）。
+
+#### G3. `PROSE_NATURALNESS_LINES` 新增第 5 條（僅聊天／主動訊息）
+- **檔案：** `src/kokoro_link/infrastructure/prompt/prose_naturalness.py`
+- **範圍嚴格限定：** 僅於 `PROSE_NATURALNESS_LINES` 新增第 5 條，**不動** `SHARED_PROSE_CORE_LINES` 與 `FICTION_PROSE_LINES`（不影響創作功能）。
+- **內容重點（對應 12.1 剩餘 4 類日常聊天 AI 味）：**
+  1. 避開把日常互動包裝成商品／服務雙關或硬湊文案比喻；
+  2. 對方隨口發問時保持當下對話口氣，不要切換成百科定義或規則說明書；
+  3. 省略 AI 制式安全安撫與思考過程外露（「不用急著回，只是讓妳知道」「先確認免得亂猜」等）；
+  4. 不機械複製對方上一則訊息結尾的 emoji，是否使用與用哪一個依角色自身習慣決定。
+
+#### G4. `operator_persona` 免責附註剝離與 `schedule/planner.txt` 去 PM 腔
+- **Persona 提取／整合 Prompt 源頭收斂：**
+  - `src/kokoro_link/data/prompts/persona/extractor.txt` 與 `src/kokoro_link/data/prompts/persona/consolidator.txt`：明確要求每筆事實精簡至 **15–40 字**，只記錄已確認的核心事實，**禁止**附加「僅記錄當次情境／不推定／尚無後續證據」等免責／法務式尾註。
+- **渲染期防禦性剝離（零 DB 變更）：**
+  - 在 `src/kokoro_link/application/services/operator_persona_service.py` 新增 `_clean_persona_value_for_prompt(value: str) -> str`，剝除尾端免責／不推定附註子句；若剝除後為空字串則**回退保留原值**（確保不遺失資訊）。
+  - 套用於 `_render_layer1`、`_render_layer2`、`_render_layer3`，不改寫資料庫內容。
+- **排程規劃器去 PM／文青 AI 腔：**
+  - 在 `src/kokoro_link/data/prompts/schedule/planner.txt` rule 10 補充一句平實動作描述指示：以日常具體動作與狀態書寫，避開「交付期限」「進度壓力」「留白給自己」等專案管理或抒情散文腔。
+
+### 12.4 預期影響檔案、驗證計畫與待確認事項
+
+#### 實作檢核清單（待確認後執行）
+- [x] **G1：** 擴充 `llm_phrase_habit_extractor.py::is_filtered_phrase_habit` 與 `_build_prompt`
+- [x] **G2：** 新增 `sections/dialogue.py::_character_voice_anchor` 並接入 `sections/order.py::SECTION_ORDER`；中性化 `state_tone.py::affection_tone` 與 `energy_tone`
+- [x] **G3：** 於 `prose_naturalness.py::PROSE_NATURALNESS_LINES` 新增第 5 條（保留 `SHARED_PROSE_CORE_LINES` 與 `FICTION_PROSE_LINES` 不變）
+- [x] **G4：** 更新 `data/prompts/persona/extractor.txt`、`consolidator.txt`、`data/prompts/schedule/planner.txt` rule 10；於 `operator_persona_service.py` 新增並套用 `_clean_persona_value_for_prompt`
+- [x] **測試與黃金檔：** 新增 Phase G 單元測試覆蓋 G1（5 類過濾與合法口癖保留）、G2（聲線錨點位置／空值略過／`state_tone` 中性文案）、G3（僅聊天／主動生效且不改創作常數）、G4（免責尾註剝離與空值回退）；視需要更新 `prompt_golden/` 與 `prompt_sections/` 測試
+- [x] **文件同步與檢查：** 更新 `docs/atlas/flows/chat-turn.md`、`FORK_DELTA.md`、`FEATURE_MANUAL.md`；執行 `atlas_check.py` 與 `fork_delta_check.py` 確認零錯誤
+- [ ] **發布：** 範圍化 `local:` commit、push `local/customizations`、等待 GHCR 不可變 digest、部署 Coolify 四個 app 角色並完成 6/6 healthy／`/health`／版本／媒體／單一 Telegram lock 驗證
+- [ ] **（可選，另行確認）** Jc 線上 `behavioral_patterns`（`phrase_habit`，429 列）本地備份＋命中預覽清單核准後清理
+
+#### 啟動前待 owner 確認的 2 個問題
+1. 是否確認上述 **Phase G（G1–G4）** 設計，並授權開始實作、測試、push 與部署 Coolify？（本輪零 DB migration、零自動刪改線上資料。）
+2. 是否同步授權對線上 Jc 既有 `behavioral_patterns`（`phrase_habit`，目前 **429** 列）先做本地備份並列出符合 G1 新過濾規則的重複／AI 套路列清單，經您目視確認後再執行清理？

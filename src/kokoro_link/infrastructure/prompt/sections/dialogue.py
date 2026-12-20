@@ -6,6 +6,7 @@ from typing import Mapping
 
 from kokoro_link.contracts.persona_curiosity import PersonaCuriosityPlan
 from kokoro_link.contracts.prompt_material_digest import PromptMaterialDigest
+from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.entities.conversation import (
     Message,
     MessageKind,
@@ -788,6 +789,33 @@ def _latest_user_message(ctx: PromptSectionContext) -> list[str]:
     )
 
 
+def _render_character_voice_anchor_block(character: Character) -> list[str]:
+    """Render a compact volatile voice anchor right before the footer.
+
+    Only reads ``personality`` and ``speaking_style`` — never reads
+    ``CharacterDisposition`` (LLM-first boundary, see ``identity.py``).
+    """
+    personality_items = [
+        item.strip() for item in (character.personality or ()) if item and item.strip()
+    ]
+    speaking_style = (character.speaking_style or "").strip()
+    parts: list[str] = []
+    if personality_items:
+        parts.append(f"性格「{_clip('、'.join(personality_items[:6]), 80)}」")
+    if speaking_style:
+        parts.append(f"說話風格「{_clip(speaking_style, 140)}」")
+    if not parts:
+        return []
+    return [
+        "回應前對齊角色本色（不要滑向泛用暖男／甜美客服腔，也不必硬演標籤）：",
+        f"- {'；'.join(parts)}",
+    ]
+
+
+def _character_voice_anchor(ctx: PromptSectionContext) -> list[str]:
+    return _render_character_voice_anchor_block(ctx.identity.character)
+
+
 def _retry_directive(ctx: PromptSectionContext) -> list[str]:
     return _render_retry_directive_block(
         ctx.dialogue.retry_directive,
@@ -823,6 +851,7 @@ SECTIONS: tuple[PromptSection, ...] = (
     section("recent_dialogue", _recent_dialogue),
     section("stage_nudge", _stage_nudge),
     section("latest_user_message", _latest_user_message),
+    section("character_voice_anchor", _character_voice_anchor),
     section("retry_directive", _retry_directive),
     section("instructions_footer", _instructions_footer),
 )

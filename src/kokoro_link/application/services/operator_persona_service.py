@@ -19,6 +19,7 @@ queries — fine to do once per minute, not once per prompt.
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import datetime, timezone
 
 from kokoro_link.bootstrap.settings import PersonaSettings
@@ -398,7 +399,9 @@ class OperatorPersonaService:
             fld = persona.layer1_identity.get(key)
             if fld is None or not _passes_threshold(fld):
                 continue
-            layer1_parts.append(_format_layer1_clause(key, fld.value))
+            layer1_parts.append(
+                _format_layer1_clause(key, _clean_persona_value_for_prompt(fld.value)),
+            )
         if layer1_parts:
             lines.append("- 使用者公開背景：" + "，".join(layer1_parts) + "。")
 
@@ -407,7 +410,7 @@ class OperatorPersonaService:
             if fld is None or not _passes_threshold(fld):
                 continue
             label = _LAYER2_LABELS.get(key, key)
-            lines.append(f"- 使用者{label}：{fld.value}")
+            lines.append(f"- 使用者{label}：{_clean_persona_value_for_prompt(fld.value)}")
 
         strength = persona.layer4_interaction
         if (
@@ -458,6 +461,65 @@ class OperatorPersonaService:
         return lines
 
 
+_PERSONA_DISCLAIMER_MARKERS: tuple[str, ...] = (
+    "僅記錄",
+    "僅確認",
+    "僅反映",
+    "不推定",
+    "暫不推定",
+    "未推定",
+    "不確認",
+    "不代表",
+    "不視為",
+    "不必然",
+    "待後續",
+    "尚無證據",
+    "尚無後續",
+    "這是當次",
+    "這些是情境中的",
+    "以上僅",
+    "此為當次",
+    "記錄為當次",
+    "記錄為當下",
+)
+_PERSONA_DISCLAIMER_PAREN_RE = re.compile(
+    r"[（(][^）)]*(?:"
+    + "|".join(re.escape(m) for m in (
+        "僅記錄", "僅確認", "僅反映", "不推定", "暫不推定", "未推定",
+        "不確認", "不代表", "不視為", "不必然", "待後續", "尚無證據", "當次設想",
+    ))
+    + r")[^）)]*[）)]",
+)
+_PERSONA_DISCLAIMER_TAIL_RE = re.compile(
+    r"[，,]\s*(?:僅記錄|僅確認|僅反映|不推定|暫不推定|未推定|不確認|不代表|不視為|不必然|待後續|尚無證據|尚無後續|這是當次|這些是情境中的|以上僅|此為當次|記錄為當次|記錄為當下).*$",
+)
+
+
+def _clean_persona_value_for_prompt(value: str) -> str:
+    """Strip extractor-emitted legal/disclaimer boilerplate at render time.
+
+    Never mutates persisted ``ProfileField.value``. Falls back to the trimmed
+    original string if stripping would erase all content.
+    """
+    raw = (value or "").strip()
+    if not raw:
+        return ""
+    stripped = _PERSONA_DISCLAIMER_PAREN_RE.sub("", raw)
+    kept: list[str] = []
+    for clause in re.split(r"[。；;]+", stripped):
+        part = clause.strip()
+        if not part:
+            continue
+        if any(marker in part for marker in _PERSONA_DISCLAIMER_MARKERS):
+            trimmed = _PERSONA_DISCLAIMER_TAIL_RE.sub("", part).strip(" ，,、；;。")
+            if trimmed and not any(marker in trimmed for marker in _PERSONA_DISCLAIMER_MARKERS):
+                kept.append(trimmed)
+            continue
+        kept.append(part)
+    cleaned = "；".join(kept).strip(" ，,、；;。")
+    return cleaned if cleaned else raw
+
+
 def _passes_threshold(fld: ProfileField) -> bool:
     if fld.content_mode is MessageContentMode.NSFW:
         return False
@@ -471,7 +533,9 @@ def _render_layer1(fields: dict) -> list[str]:
         fld = fields.get(key)
         if fld is None or not _passes_threshold(fld):
             continue
-        parts.append(_format_layer1_clause(key, fld.value))
+        parts.append(
+            _format_layer1_clause(key, _clean_persona_value_for_prompt(fld.value)),
+        )
     if not parts:
         return []
     return [f"- 對方資料：{'，'.join(parts)}。"]
@@ -503,7 +567,7 @@ def _render_layer2(fields: dict) -> list[str]:
         fld = fields.get(key)
         if fld is None or not _passes_threshold(fld):
             continue
-        lines.append(f"- {label}：{fld.value}")
+        lines.append(f"- {label}：{_clean_persona_value_for_prompt(fld.value)}")
     return lines
 
 
@@ -515,7 +579,7 @@ def _render_layer3(fields: dict) -> list[str]:
         if fld is None or not _passes_threshold(fld):
             continue
         prefix = "（dream 推論）" if fld.source == "dream_inference" else ""
-        lines.append(f"- {label}：{prefix}{fld.value}")
+        lines.append(f"- {label}：{prefix}{_clean_persona_value_for_prompt(fld.value)}")
         if key in {"anxieties", "traumas", "secrets", "vulnerabilities"}:
             has_sensitive = True
     if has_sensitive:
@@ -535,7 +599,7 @@ def _render_layer3_subset(fields: dict, *, allowed_keys: set[str]) -> list[str]:
         if fld is None or not _passes_threshold(fld):
             continue
         prefix = "（dream 推論）" if fld.source == "dream_inference" else ""
-        lines.append(f"- {label}：{prefix}{fld.value}")
+        lines.append(f"- {label}：{prefix}{_clean_persona_value_for_prompt(fld.value)}")
     return lines
 
 

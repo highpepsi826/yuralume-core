@@ -206,7 +206,7 @@ def test_nsfw_state_behavior_end_to_end_on_the_builder() -> None:
 
 # --- PF-12: the state block reads this turn's relationship mode ---------
 
-_PLAYFUL_AFFECTION = "可以主動撒嬌、分享、開玩笑"
+_PLAYFUL_AFFECTION = "彼此放心；親近的表現方式依角色自身性格與說話風格而定"
 _CONFLICT_TENSION = "本輪語氣以上方語域為準"
 
 
@@ -227,7 +227,7 @@ def test_no_turn_profile_keeps_the_current_state_block() -> None:
     )
     assert explicit_none == without
     text = "\n".join(without)
-    assert f"好感度 100/100：非常親近，{_PLAYFUL_AFFECTION}" in text
+    assert f"好感度 100/100：非常親近、{_PLAYFUL_AFFECTION}" in text
     assert _CONFLICT_TENSION not in text
 
 
@@ -252,7 +252,7 @@ def test_non_conflict_modes_keep_the_current_state_block(mode: str) -> None:
         boundaries=[],
         turn_profile=_turn_profile(mode),
     ))
-    assert f"好感度 100/100：非常親近，{_PLAYFUL_AFFECTION}" in text
+    assert f"好感度 100/100：非常親近、{_PLAYFUL_AFFECTION}" in text
     assert _CONFLICT_TENSION not in text
 
 
@@ -313,7 +313,7 @@ def test_conflict_mode_prints_all_four_state_rows_as_bare_numbers(mode: str) -> 
     assert _CONFLICT_TENSION in text
     # No state_tone.py quote leaks into a conflict turn.
     for phrase in (
-        "非常親近，可以主動撒嬌、分享、開玩笑",
+        "非常親近、彼此放心；親近的表現方式依角色自身性格與說話風格而定",
         "有一定信任，能坦率交流，但私密話題仍會挑對象",
         "狀態輕鬆，不需表現疲態",
         "普通，平穩回應即可",
@@ -334,7 +334,7 @@ def test_non_conflict_state_block_stays_byte_identical(mode: str | None) -> None
     )
     assert rows == [
         _CURRENT_STATE_HEADER,
-        "- 好感度 100/100：非常親近，可以主動撒嬌、分享、開玩笑",
+        "- 好感度 100/100：非常親近、彼此放心；親近的表現方式依角色自身性格與說話風格而定",
         "- 信任度 71/100：有一定信任，能坦率交流，但私密話題仍會挑對象",
         "- 疲勞度 31/100：狀態輕鬆，不需表現疲態",
         "- 精力 48/100：普通，平穩回應即可",

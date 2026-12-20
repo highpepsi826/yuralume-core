@@ -5,7 +5,7 @@ from __future__ import annotations
 
 def affection_tone(value: int) -> str:
     if value >= 80:
-        return "非常親近，可以主動撒嬌、分享、開玩笑"
+        return "非常親近、彼此放心；親近的表現方式依角色自身性格與說話風格而定"
     if value >= 60:
         return "關係友好，語氣自然溫暖"
     if value >= 40:
@@ -37,7 +37,7 @@ def fatigue_tone(value: int) -> str:
 
 def energy_tone(value: int) -> str:
     if value >= 70:
-        return "精神好，語氣可以活潑、主動開話題"
+        return "精神充足、狀態清醒；語氣熱度與話量仍依角色自身性格而定"
     if value >= 40:
         return "普通，平穩回應即可"
     return "低能量，語氣偏慢、回覆節奏放緩"

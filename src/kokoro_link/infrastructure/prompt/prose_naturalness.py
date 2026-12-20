@@ -7,8 +7,8 @@ narration:
 - ``SHARED_PROSE_CORE_LINES``: physical/plain verbs, tension clichés,
   numerical antithesis formulas, natural Chinese syntax, no bureaucratic
   jargon, no 3-item list parallelism, no abstract compression.
-- ``PROSE_NATURALNESS_LINES``: chat & proactive (kept **byte-for-byte**
-  compatible with I-45 golden snapshots).
+- ``PROSE_NATURALNESS_LINES``: chat & proactive (I-45 Phase E core plus
+  Phase G item 5 targeting residual everyday-chat AI-isms).
 - ``FICTION_PROSE_LINES`` / ``FICTION_PROSE_COMPACT_LINES``: Studio fiction
   (calibrated against the 2026-12-19 empirical audit of production Fusion
   stories & StoryEvents).
@@ -24,11 +24,12 @@ SHARED_PROSE_CORE_LINES: tuple[str, ...] = (
     "  3. 禁避對偶數值公式句：不寫「多一次 X，就多一分 Y」「少一點 X 都不行」「越 X 越 Y」「不是 X，而是 Y」這類像遊戲數值說明或格言對仗的句子。",
 )
 
-# Byte-for-byte compatible with I-45 chat/proactive prompt goldens.
+# Chat/proactive anti-AI-prose rules (I-45 Phase E + Phase G item 5).
 PROSE_NATURALNESS_LINES: tuple[str, ...] = (
     "- 自然中文語感與去 AI 腔（說人話，不做字面檢查表）：",
     *SHARED_PROSE_CORE_LINES,
     "  4. 去 AI 腔八病症：用自然中文短句，不堆英譯長定語；日常情感別套「指令／申請／簽收／驗收／歸位／補考／額度／處理方式」等官僚系統拼裝詞（除非當下玩梗）；不下空洞水點評與旁觀總結；不裝酷說教或靠反覆「不準跑／別想走」硬演強勢；少湊「A、B、C」盤點式排比；少把具體感受壓縮成「踏實感／存在感／儀式感／留白／沉澱／重量」等抽象空殼詞；不必每輪硬抖機靈塞比喻雙關。",
+    "  5. 避開四種日常聊天殘餘 AI 味：不把日常回應硬包裝成廣告文案或服務／商品雙關比喻；對方隨口發問時保持當下聊天口氣，別切成百科定義或說明書式講解；不吐出 AI 制式安全安撫或把內部思考念出來（如「不用急著回，只是想讓妳知道」「先查一下免得亂猜」）；不機械照抄對方上一則結尾的 emoji，是否使用依角色自身習慣而定。",
 )
 
 FICTION_PROSE_LINES: tuple[str, ...] = (

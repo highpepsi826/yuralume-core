@@ -20,6 +20,7 @@ ${decay_block}
 4. Layer 3：promote 前再次確認 evidence quote 是對方第一人稱。
 5. Layer 5：除非全部 evidence 都帶 explicit=true，不要 promote。
 6. 若沒有任何動作要做，請輸出 {"actions": []}。
+7. value / new_value 必須精簡為 15–40 字的事實摘要，嚴禁附帶「僅記錄當次情境／不推定／不確認／不代表／待後續觀察」等免責或法務式尾註；審慎判斷與邊界說明請放進 reason。
 
 ==== 輸出 JSON（只此一個物件，不要任何前言或 code fence）====
 {

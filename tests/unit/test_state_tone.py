@@ -9,7 +9,7 @@ from kokoro_link.infrastructure.prompt.state_tone import (
 
 
 def test_relationship_tone_boundaries_are_shared_prompt_labels() -> None:
-    assert affection_tone(80) == "非常親近，可以主動撒嬌、分享、開玩笑"
+    assert affection_tone(80) == "非常親近、彼此放心；親近的表現方式依角色自身性格與說話風格而定"
     assert affection_tone(39) == "偏低，回應簡短、語氣平淡、不主動示好"
     assert trust_tone(19) == "很低，明顯不信任、懷疑對方動機、可以直接質問或拒絕回答"
 
@@ -17,4 +17,5 @@ def test_relationship_tone_boundaries_are_shared_prompt_labels() -> None:
 def test_vitality_tone_boundaries_are_shared_prompt_labels() -> None:
     assert fatigue_tone(80) == "非常疲憊，語氣可帶倦意、句子精簡、希望早點休息"
     assert fatigue_tone(49) == "狀態輕鬆，不需表現疲態"
+    assert energy_tone(70) == "精神充足、狀態清醒；語氣熱度與話量仍依角色自身性格而定"
     assert energy_tone(39) == "低能量，語氣偏慢、回覆節奏放緩"
