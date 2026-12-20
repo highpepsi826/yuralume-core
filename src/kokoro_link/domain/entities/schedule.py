@@ -368,6 +368,88 @@ def has_live_operator_commitment(activity: ScheduleActivity) -> bool:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class OvernightSharedCarryover:
+    """Verified overnight physical co-presence fact carried into the next day."""
+
+    display_name: str
+    location: str | None = None
+    source_description: str = ""
+
+
+ONLINE_ONLY_LOCATION_TOKENS: tuple[str, ...] = (
+    "線上聊天",
+    "线上聊天",
+    "online chat",
+    "online",
+    "texting",
+    "手機聊天",
+    "手机聊天",
+    "視訊",
+    "語音通話",
+    "video call",
+    "phone call",
+    "オンライン",
+)
+
+_OVERNIGHT_SLEEP_OR_STAY_TOKENS: tuple[str, ...] = (
+    "睡眠",
+    "安眠",
+    "就寢",
+    "入睡",
+    "過夜",
+    "留宿",
+    "同睡",
+    "共眠",
+    "sleep",
+    "asleep",
+    "overnight",
+    "stay over",
+    "sleepover",
+    "就寝",
+    "泊まり",
+)
+
+_MORNING_WAKEUP_CONTINUATION_TOKENS: tuple[str, ...] = (
+    "起床",
+    "醒來",
+    "早餐",
+    "早飯",
+    "晨間",
+    "盥洗",
+    "wake",
+    "morning",
+    "breakfast",
+    "朝食",
+)
+
+
+def is_online_only_activity(activity: ScheduleActivity) -> bool:
+    """``True`` when an activity represents remote online/voice chat."""
+    location = (getattr(activity, "location", None) or "").strip().lower()
+    category = (getattr(activity, "category", None) or "").strip().lower()
+    for token in ONLINE_ONLY_LOCATION_TOKENS:
+        if token in location:
+            return True
+    return category in {"互動聊天", "线上聊天", "線上聊天", "online chat"}
+
+
+def is_overnight_sleep_or_stay_activity(activity: ScheduleActivity) -> bool:
+    """``True`` when a physical activity depicts sleep or an overnight stay."""
+    if is_online_only_activity(activity):
+        return False
+    text = f"{activity.category or ''}\n{activity.description or ''}".lower()
+    return any(token in text for token in _OVERNIGHT_SLEEP_OR_STAY_TOKENS)
+
+
+def is_morning_wakeup_continuation_activity(activity: ScheduleActivity) -> bool:
+    """``True`` when a physical activity is morning wake-up/breakfast continuation."""
+    if is_online_only_activity(activity):
+        return False
+    text = f"{activity.category or ''}\n{activity.description or ''}".lower()
+    return any(token in text for token in _MORNING_WAKEUP_CONTINUATION_TOKENS)
+
+
 def is_confirmed_shared_with_operator(activity: ScheduleActivity) -> bool:
     """``True`` only when the operator has explicitly confirmed a shared plan."""
     return any(

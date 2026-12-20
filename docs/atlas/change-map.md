@@ -345,7 +345,7 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 （I-19 Part 2）；`modify` 仍只限今日。細節見 #6「I-19 之後的約定流程」。
 （查證於 I-19 的 source 改動，2026-11-22）
 
-**過夜／共同活動證據盲區與跨日排程缺口（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-22`（`derive_shared_activity_evidence` 區間訊息證據＋`operator_confirmed_shared` 無反證判 `VERIFIED`）已於 Phase 1 修正；`PF-23`（`chat_service.py::_maybe_apply_idle_drift` 扣除睡眠與共同活動區間、`schedule_service.py::_build_overnight_carryover_note` 與 `llm_planner.py::_build_prompt` 跨日延續過夜地點／共處）已於 Phase 2 修正（見 [flows/chat-turn.md](flows/chat-turn.md)）。`I-21`／`F-37`（2026-12-20）另補齊 `stage` 同場回合的 `StageCopresenceContext` 即時對齊提示與 `is_confirmed_shared_with_operator` 共用判定（修正 `operator_wish` 誤擋讓路／寫回）。
+**過夜／共同活動證據盲區與跨日排程缺口（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-22`（`derive_shared_activity_evidence` 區間訊息證據＋`operator_confirmed_shared` 無反證判 `VERIFIED`）已於 Phase 1 修正；`PF-23`（`chat_service.py::_maybe_apply_idle_drift` 扣除睡眠與共同活動區間、`schedule_service.py::_build_overnight_carryover_note` 與 `llm_planner.py::_build_prompt` 跨日延續過夜地點／共處）已於 Phase 2 修正（見 [flows/chat-turn.md](flows/chat-turn.md)）。`I-21`／`F-37`（2026-12-20）另補齊 `stage` 同場回合的 `StageCopresenceContext` 即時對齊提示與 `is_confirmed_shared_with_operator` 共用判定（修正 `operator_wish` 誤擋讓路／寫回）；`F-38`（2026-12-21）再補齊隔日過夜承接連續晨間前綴與預先生成明日同步、同日連續共處區間 `<= 4h` 防漏橋接（`_MAX_ADJUSTMENTS=6`），以及側邊欄與後台行程新增／編輯「和我一起」手動勾選框。
 
 **必跑測試：** `tests/unit/test_schedule_service.py`（16）、`_calendar`(8)、
 `_cross_instance`(7)、`_future_commitment`(5)、`_weather_refresh`(7)、

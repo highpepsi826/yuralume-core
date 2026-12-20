@@ -859,3 +859,22 @@ warm／neutral 增量；其餘模式行為不變。
 | tests | `tests/unit/test_stage_schedule_writeback.py`、`tests/unit/test_stage_proactive_messaging.py`、`tests/unit/test_prompt_builder_schedule.py` |
 
 **相關 reference：** `COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md`
+
+---
+
+### F-38 — 連續共處區間覆蓋、隔日過夜承接與行程「和我一起」手動勾選（I-21）
+
+**類型：** feature / bugfix / frontend
+**狀態：** KEEP
+
+補完跨日過夜與同日連續留宿的結構化 `operator_confirmed_shared` 旗標一致性，並開放 UI 手動勾選（`CONTINUOUS_SHARED_STAY_AND_OVERNIGHT_CARRYOVER_REFERENCE.md`，零 migration）：（1）**Part 1（隔日過夜承接）**：`src/kokoro_link/domain/entities/schedule.py` 新增共用 `OvernightSharedCarryover`、`is_online_only_activity`、`is_overnight_sleep_or_stay_activity` 與 `is_morning_wakeup_continuation_activity`（`proactive_dispatcher.py` 改為重用）；`schedule_service.py::_detect_overnight_shared_carryover` 傳遞結構化過夜事實給 `llm_planner.py::LLMSchedulePlanner`，`_coerce_operator_involvement` 仍嚴禁一般時段自產 `operator_confirmed_shared`，僅由 `_apply_overnight_carryover_involvement` 放行 `00:00` 起的連續晨間前綴（`_drop_unconfirmed_future_operator_events` 放行已確認共同段）；`_sync_next_day_overnight_carryover` 在明日排程已預先生成且非手動編輯時同步補標未記憶化晨間段；（2）**Part 2（同日連續共處橋接）**：`src/kokoro_link/data/prompts/post_turn/processor.txt` 新增連續共處／留宿區間規則並將 `src/kokoro_link/infrastructure/post_turn/llm_processor.py::_MAX_ADJUSTMENTS` 升至 `6`；`schedule_service.py::_bridge_continuous_shared_stay` 在 `not manual` 時自動將相鄰兩筆實體 `operator_confirmed_shared` 活動（間隔 `<= 4h`、同地點或晚間 `17:00+` 延伸過夜、中段無通勤／上班／上課／開會且未記憶化）的中段補標為 `operator_confirmed_shared`；（3）**Part 3（手動勾選）**：`src/kokoro_link/contracts/post_turn.py` 新增 `clear_operator_involvement`、`src/kokoro_link/application/dto/schedule.py` 與 `src/kokoro_link/api/routes/schedule.py` 支援 `shared_with_operator`；`frontend/src/utils/api/schedule.ts`、`frontend/src/components/PlayerScheduleCard.vue`、`frontend/src/components/SchedulePanel.vue` 與三語系 locales 加入「和我一起」勾選框。
+
+| 層 | 檔案 |
+|---|---|
+| domain / contracts | `src/kokoro_link/domain/entities/schedule.py`、`src/kokoro_link/contracts/schedule_planner.py`、`src/kokoro_link/contracts/post_turn.py` |
+| application / api | `src/kokoro_link/application/dto/schedule.py`、`src/kokoro_link/application/services/schedule_service.py`、`src/kokoro_link/application/services/proactive_dispatcher.py`、`src/kokoro_link/api/routes/schedule.py` |
+| infrastructure / prompts | `src/kokoro_link/infrastructure/schedule/llm_planner.py`、`src/kokoro_link/infrastructure/post_turn/llm_processor.py`、`src/kokoro_link/data/prompts/post_turn/processor.txt` |
+| frontend / i18n | `frontend/src/utils/api/schedule.ts`、`frontend/src/components/PlayerScheduleCard.vue`、`frontend/src/components/SchedulePanel.vue`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts` |
+| tests | `tests/unit/test_continuous_shared_stay_and_carryover.py`、`tests/unit/test_post_turn_schedule_adjustments.py` |
+
+**相關 reference：** `CONTINUOUS_SHARED_STAY_AND_OVERNIGHT_CARRYOVER_REFERENCE.md`

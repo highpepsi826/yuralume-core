@@ -1497,6 +1497,7 @@ export const messages = {
       category: '類型',
       description: '角色在做什麼',
       location: '地點（選填）',
+      sharedWithOperator: '和我一起',
     },
     placeholders: {
       category: '工作、休息、練習、散步…',
@@ -3908,6 +3909,7 @@ export const messages = {
       description: '描述',
       location: '地點（選填）',
       busyScore: '忙碌度 {score}',
+      sharedWithOperator: '和我一起',
     },
     placeholders: {
       category: 'work / rest / 觀星 …',

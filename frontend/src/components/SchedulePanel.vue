@@ -75,6 +75,7 @@ interface AddForm {
   category: string
   location: string
   busy_score: number
+  shared_with_operator: boolean
 }
 
 interface EditForm extends AddForm {}
@@ -87,6 +88,7 @@ function blankAddForm(): AddForm {
     category: '',
     location: '',
     busy_score: 0.5,
+    shared_with_operator: false,
   }
 }
 
@@ -175,6 +177,7 @@ async function submitAdd() {
     category: addForm.value.category.trim(),
     location: addForm.value.location.trim() || null,
     busy_score: addForm.value.busy_score,
+    shared_with_operator: addForm.value.shared_with_operator,
   }
   if (!payload.description) {
     errorMsg.value = t('schedulePanel.validation.descriptionRequired')
@@ -216,6 +219,7 @@ function beginEdit(activity: ScheduleActivity) {
     category: activity.category,
     location: activity.location ?? '',
     busy_score: activity.busy_score,
+    shared_with_operator: isSharedWithOperator(activity),
   }
 }
 
@@ -232,6 +236,7 @@ async function submitEdit(activity: ScheduleActivity) {
     category: editForm.value.category.trim() || undefined,
     location: editForm.value.location.trim() || null,
     busy_score: editForm.value.busy_score,
+    shared_with_operator: editForm.value.shared_with_operator,
   }
   busyId.value = activity.id
   errorMsg.value = null
@@ -414,6 +419,10 @@ function characterParticipants(activity: ScheduleActivity): string[] {
                   class="field-range"
                 />
               </label>
+              <label class="field-checkbox">
+                <input v-model="editForm.shared_with_operator" type="checkbox" />
+                <span>{{ t('schedulePanel.fields.sharedWithOperator') }}</span>
+              </label>
               <div class="form-actions">
                 <button class="chip-btn" @click="cancelEdit">{{ t('common.actions.cancel') }}</button>
                 <button
@@ -470,6 +479,10 @@ function characterParticipants(activity: ScheduleActivity): string[] {
               class="field-range"
             />
           </label>
+          <label class="field-checkbox">
+            <input v-model="addForm.shared_with_operator" type="checkbox" />
+            <span>{{ t('schedulePanel.fields.sharedWithOperator') }}</span>
+          </label>
           <div class="form-actions">
             <button class="chip-btn" @click="closeAddForm">{{ t('common.actions.cancel') }}</button>
             <button
@@ -492,6 +505,24 @@ function characterParticipants(activity: ScheduleActivity): string[] {
 </template>
 
 <style scoped>
+.field-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.field-checkbox input[type='checkbox'] {
+  width: 0.95rem;
+  height: 0.95rem;
+  margin: 0;
+  accent-color: var(--accent, currentColor);
+  cursor: pointer;
+}
+
 .schedule-panel {
   display: flex;
   flex-direction: column;

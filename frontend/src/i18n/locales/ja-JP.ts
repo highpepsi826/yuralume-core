@@ -1496,6 +1496,7 @@ export const messages: MessageSchema = {
       category: 'カテゴリ',
       description: 'このキャラクターがしていること',
       location: '場所（任意）',
+      sharedWithOperator: '一緒に過ごす',
     },
     placeholders: {
       category: '仕事、休憩、練習、散歩…',
@@ -3931,6 +3932,7 @@ export const messages: MessageSchema = {
       description: '説明',
       location: '場所（任意）',
       busyScore: '忙しさ（{score}）',
+      sharedWithOperator: '一緒に過ごす',
     },
     placeholders: {
       category: 'work / rest / 星空観察 …',

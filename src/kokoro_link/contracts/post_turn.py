@@ -64,6 +64,8 @@ class ScheduleAdjustment:
     operator_involvement: str | None = None
     """Structured operator participation state for shared schedule items."""
     operator_display_name: str | None = None
+    clear_operator_involvement: bool = False
+    """When ``True``, remove any operator involvement ref while preserving other participants."""
     reason: str | None = None  # optional natural-language justification
     target_date_iso: str | None = None
     """ISO date (``YYYY-MM-DD``) the adjustment applies to. ``None`` =

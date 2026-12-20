@@ -106,6 +106,7 @@ class CreateScheduleActivityRequest(BaseModel):
     category: str = Field(..., min_length=1)
     location: str | None = None
     busy_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    shared_with_operator: bool = False
 
     @field_validator("start", "end")
     @classmethod
@@ -130,6 +131,7 @@ class UpdateScheduleActivityRequest(BaseModel):
     category: str | None = Field(default=None, min_length=1)
     location: str | None = None
     busy_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    shared_with_operator: bool | None = None
 
     @field_validator("start", "end")
     @classmethod

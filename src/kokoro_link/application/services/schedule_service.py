@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import logging
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
@@ -62,12 +63,18 @@ from kokoro_link.domain.entities.operator_profile import OperatorProfile
 from kokoro_link.domain.entities.schedule import (
     DailySchedule,
     OPERATOR_ANY_INVOLVEMENT_ROLES,
+    OPERATOR_CONFIRMED_SHARED_ROLE,
     OPERATOR_INVITE_PENDING_ROLE,
     OPERATOR_INVOLVEMENT_ROLES,
+    OvernightSharedCarryover,
     ScheduleActivity,
     expire_operator_commitment,
     has_expired_operator_commitment,
     has_live_operator_commitment,
+    is_confirmed_shared_with_operator,
+    is_morning_wakeup_continuation_activity,
+    is_online_only_activity,
+    is_overnight_sleep_or_stay_activity,
 )
 from kokoro_link.domain.services.recent_activity_digest import (
     RecentDayActivities,
@@ -105,6 +112,28 @@ _STAGE_CONVERSATION_SOURCES: tuple[str, ...] = (
 _OVERNIGHT_SLEEP_CATEGORIES: frozenset[str] = frozenset({
     "sleep", "asleep", "睡眠", "安眠", "就寢",
 })
+
+MAX_CONTINUOUS_STAY_BRIDGE_GAP = timedelta(hours=4)
+
+_SEPARATE_OBLIGATION_CATEGORY_TOKENS: tuple[str, ...] = (
+    "通勤",
+    "上班",
+    "辦公",
+    "办公",
+    "上課",
+    "上课",
+    "開會",
+    "开会",
+    "出差",
+    "commute",
+    "work",
+    "office",
+    "class",
+    "meeting",
+    "出勤",
+    "授業",
+    "会議",
+)
 
 _DEFAULT_UPCOMING_LIMIT = 3
 # How far back we still consider an activity "just finished" — the point
@@ -463,7 +492,7 @@ class ScheduleService:
         summary = await self._summarize_recent_dialogue(
             character, local_tz=local_tz,
         )
-        overnight_note = await self._build_overnight_carryover_note(
+        overnight_note, overnight_carryover = await self._build_overnight_carryover_context(
             character, target=target, local_tz=local_tz,
         )
         combined_summary = "\n\n".join(
@@ -491,34 +520,37 @@ class ScheduleService:
         operator_persona_lines = await self._load_operator_persona_lines(
             character,
         )
+        plan_kwargs: dict[str, object] = {
+            "character": character,
+            "date_": target,
+            "local_tz": local_tz,
+            "recent_dialogue_summary": combined_summary,
+            "today_beat": today_beat,
+            "upcoming_beats": upcoming,
+            "calendar_context": calendar_context,
+            "weather_context": weather_context,
+            "operator_relationship_context": (
+                "\n".join(render_relationship_context_lines(
+                    relationship_seed, relationship_state,
+                ))
+            ),
+            "operator_persona_lines": tuple(operator_persona_lines),
+            "schedule_involvement_policy": (
+                relationship_seed.schedule_involvement_policy
+                if relationship_seed is not None else "none"
+            ),
+            "pre_committed_activities": pre_commitments,
+            "expired_operator_commitments": expired_commitments,
+            "recent_activity_digest": recent_activities,
+            "recent_story_events": recent_story_events,
+            "recurring_patterns": recurring_patterns,
+            "operator_primary_language": _operator_language(operator),
+            "operator_reference_names": _operator_reference_names(operator),
+        }
+        if _planner_accepts_kwarg(self._planner.plan_day, "overnight_shared_carryover"):
+            plan_kwargs["overnight_shared_carryover"] = overnight_carryover
         try:
-            schedule = await self._planner.plan_day(
-                character=character,
-                date_=target,
-                local_tz=local_tz,
-                recent_dialogue_summary=combined_summary,
-                today_beat=today_beat,
-                upcoming_beats=upcoming,
-                calendar_context=calendar_context,
-                weather_context=weather_context,
-                operator_relationship_context=(
-                    "\n".join(render_relationship_context_lines(
-                        relationship_seed, relationship_state,
-                    ))
-                ),
-                operator_persona_lines=tuple(operator_persona_lines),
-                schedule_involvement_policy=(
-                    relationship_seed.schedule_involvement_policy
-                    if relationship_seed is not None else "none"
-                ),
-                pre_committed_activities=pre_commitments,
-                expired_operator_commitments=expired_commitments,
-                recent_activity_digest=recent_activities,
-                recent_story_events=recent_story_events,
-                recurring_patterns=recurring_patterns,
-                operator_primary_language=_operator_language(operator),
-                operator_reference_names=_operator_reference_names(operator),
-            )
+            schedule = await self._planner.plan_day(**plan_kwargs)  # type: ignore[arg-type]
         except Exception:
             # Fail closed on cost for this civil day. Re-running from every
             # chat/poll/tick turned one transient upstream failure into an
@@ -776,7 +808,7 @@ class ScheduleService:
         summary = await self._summarize_recent_dialogue(
             character, local_tz=local_tz,
         )
-        overnight_note = await self._build_overnight_carryover_note(
+        overnight_note, overnight_carryover = await self._build_overnight_carryover_context(
             character, target=target, local_tz=local_tz,
         )
         combined_summary = "\n\n".join(
@@ -813,33 +845,36 @@ class ScheduleService:
         operator_persona_lines = await self._load_operator_persona_lines(
             character,
         )
-        schedule = await self._planner.plan_day(
-            character=character,
-            date_=target,
-            local_tz=local_tz,
-            recent_dialogue_summary=combined_summary,
-            today_beat=today_beat,
-            upcoming_beats=upcoming,
-            calendar_context=calendar_context,
-            weather_context=weather_context,
-            operator_relationship_context="\n".join(
+        regen_kwargs: dict[str, object] = {
+            "character": character,
+            "date_": target,
+            "local_tz": local_tz,
+            "recent_dialogue_summary": combined_summary,
+            "today_beat": today_beat,
+            "upcoming_beats": upcoming,
+            "calendar_context": calendar_context,
+            "weather_context": weather_context,
+            "operator_relationship_context": "\n".join(
                 render_relationship_context_lines(
                     relationship_seed, relationship_state,
                 ),
             ),
-            operator_persona_lines=tuple(operator_persona_lines),
-            schedule_involvement_policy=(
+            "operator_persona_lines": tuple(operator_persona_lines),
+            "schedule_involvement_policy": (
                 relationship_seed.schedule_involvement_policy
                 if relationship_seed is not None else "none"
             ),
-            pre_committed_activities=pre_commitments,
-            expired_operator_commitments=expired_commitments,
-            recent_activity_digest=recent_activities,
-            recent_story_events=recent_story_events,
-            recurring_patterns=recurring_patterns,
-            operator_primary_language=_operator_language(operator),
-            operator_reference_names=_operator_reference_names(operator),
-        )
+            "pre_committed_activities": pre_commitments,
+            "expired_operator_commitments": expired_commitments,
+            "recent_activity_digest": recent_activities,
+            "recent_story_events": recent_story_events,
+            "recurring_patterns": recurring_patterns,
+            "operator_primary_language": _operator_language(operator),
+            "operator_reference_names": _operator_reference_names(operator),
+        }
+        if _planner_accepts_kwarg(self._planner.plan_day, "overnight_shared_carryover"):
+            regen_kwargs["overnight_shared_carryover"] = overnight_carryover
+        schedule = await self._planner.plan_day(**regen_kwargs)  # type: ignore[arg-type]
         await self._repository.save(schedule)
         return schedule
 
@@ -852,6 +887,18 @@ class ScheduleService:
         target: date,
         local_tz: tzinfo,
     ) -> str:
+        note, _carryover = await self._build_overnight_carryover_context(
+            character, target=target, local_tz=local_tz,
+        )
+        return note
+
+    async def _build_overnight_carryover_context(
+        self,
+        character: Character,
+        *,
+        target: date,
+        local_tz: tzinfo,
+    ) -> tuple[str, OvernightSharedCarryover | None]:
         """Surface previous-night shared stay / sleep location and late stage facts."""
         facts: list[str] = []
         prev_date = target - timedelta(days=1)
@@ -863,6 +910,9 @@ class ScheduleService:
                 character.id, prev_date,
             )
             prev_schedule = None
+        carryover = _detect_overnight_shared_carryover(
+            prev_schedule, target=target, local_tz=local_tz,
+        )
         if prev_schedule is not None:
             for activity in prev_schedule.activities:
                 end_local = activity.end_at.astimezone(local_tz)
@@ -872,12 +922,8 @@ class ScheduleService:
                 )
                 if not ends_late:
                     continue
-                is_confirmed_shared = any(
-                    ref.actor_kind == "operator"
-                    and ref.role == "operator_confirmed_shared"
-                    for ref in activity.participant_refs
-                )
-                is_sleep = (
+                is_confirmed_shared = is_confirmed_shared_with_operator(activity)
+                is_sleep = is_overnight_sleep_or_stay_activity(activity) or (
                     (activity.category or "").strip().lower()
                     in _OVERNIGHT_SLEEP_CATEGORIES
                 )
@@ -925,12 +971,19 @@ class ScheduleService:
                     "仍有面對面共處對話紀錄（若當晚為留宿／同睡情境，請延續共處與該地點）。"
                 )
         if not facts:
-            return ""
-        return (
+            return "", carryover
+        note_lines = [
             "前一晚過夜延續事實（規劃 00:00 睡眠與隔早起床時必須承接，"
-            "不可擅自改回單人或不同住處）：\n"
-            + "\n".join(facts)
-        )
+            "不可擅自改回單人或不同住處）：",
+            *facts,
+        ]
+        if carryover is not None:
+            note_lines.append(
+                "（例外標記：前一晚已經真實對話確認實體過夜，因此隔日 00:00 睡眠與緊接在同一地點的"
+                "早上起床／早餐共處段，請將 operator_involvement 設為 \"operator_confirmed_shared\"；"
+                "雙方分開或開始各自工作後的時段請改回 null。）"
+            )
+        return "\n".join(note_lines), carryover
 
     # -- recent-day activity input (CF5) ---------------------------------- #
 
@@ -1103,6 +1156,13 @@ class ScheduleService:
             return default
         lang = getattr(operator, "primary_language", "") or ""
         return lang.strip() or default
+
+    async def resolve_operator_display_name(self, character: Character) -> str:
+        """Return the operator's display name for structured schedule refs."""
+        profile = await self._resolve_operator_profile(character)
+        if profile is None:
+            return "使用者"
+        return (profile.display_name or "使用者").strip() or "使用者"
 
     async def _resolve_operator_profile(self, character) -> OperatorProfile | None:  # noqa: ANN001
         service = self._operator_profile_service
@@ -1838,6 +1898,7 @@ class ScheduleService:
 
         current_activities: list[ScheduleActivity] = list(schedule.activities)
         mutated = False
+        newly_confirmed_ids: set[str] = set()
 
         for adj in adjustments:
             action = adj.action
@@ -1866,6 +1927,8 @@ class ScheduleService:
                 if changed:
                     current_activities = updated_acts
                     mutated = True
+                    if adj.operator_involvement == OPERATOR_CONFIRMED_SHARED_ROLE:
+                        newly_confirmed_ids.add(adj.activity_id)
                 continue
 
             if action == "add":
@@ -1876,18 +1939,101 @@ class ScheduleService:
                     continue
                 current_activities.append(new_activity)
                 mutated = True
+                if is_confirmed_shared_with_operator(new_activity):
+                    newly_confirmed_ids.add(new_activity.id)
 
         if not mutated:
             return None
 
         current_activities = _resolve_overlaps(current_activities)
+        if not manual and newly_confirmed_ids:
+            current_activities = _bridge_continuous_shared_stay(
+                current_activities,
+                newly_confirmed_ids=newly_confirmed_ids,
+                local_tz=local_tz,
+            )
         updated_schedule = schedule.with_activities(current_activities)
         if manual:
             # Operator took ownership of this day — freeze it against the
             # same-day weather re-plan (see _is_stale_current_day_plan).
             updated_schedule = updated_schedule.with_manual_adjustment()
         await self._repository.save(updated_schedule)
+        if not manual and newly_confirmed_ids:
+            await self._sync_next_day_overnight_carryover(
+                character_id=character_id,
+                source_schedule=updated_schedule,
+                newly_confirmed_ids=newly_confirmed_ids,
+                local_tz=local_tz,
+            )
         return updated_schedule
+
+    async def _sync_next_day_overnight_carryover(
+        self,
+        *,
+        character_id: str,
+        source_schedule: DailySchedule,
+        newly_confirmed_ids: set[str],
+        local_tz: tzinfo,
+    ) -> None:
+        """If an automatic adjustment confirms a physical overnight stay on
+        ``source_schedule.date``, carry ``operator_confirmed_shared`` onto an
+        already-planned, un-edited, un-memorialized next-day 00:00 morning prefix."""
+        next_date = source_schedule.date + timedelta(days=1)
+        carryover = _detect_overnight_shared_carryover(
+            source_schedule,
+            target=next_date,
+            local_tz=local_tz,
+            only_ids=newly_confirmed_ids,
+        )
+        if carryover is None:
+            return
+        next_schedule = await self._repository.get(character_id, next_date)
+        if (
+            next_schedule is None
+            or not next_schedule.is_planned
+            or next_schedule.manually_adjusted
+            or not next_schedule.activities
+        ):
+            return
+        day_start = datetime.combine(next_date, time(0, 0), tzinfo=local_tz)
+        updated = list(next_schedule.activities)
+        changed = False
+        prev_end: datetime | None = None
+        for idx, act in enumerate(updated):
+            if act.memorialized or is_online_only_activity(act):
+                break
+            end_local = act.end_at.astimezone(local_tz)
+            if idx == 0:
+                if act.start_at > day_start + timedelta(minutes=30):
+                    break
+                if not is_overnight_sleep_or_stay_activity(act):
+                    break
+            else:
+                if prev_end is None or act.start_at > prev_end + timedelta(minutes=5):
+                    break
+                if end_local.hour > 12 or (end_local.hour == 12 and end_local.minute > 0):
+                    break
+                if not is_morning_wakeup_continuation_activity(act):
+                    break
+                if (
+                    carryover.location
+                    and act.location
+                    and not _locations_compatible_for_stay(carryover.location, act.location)
+                ):
+                    break
+            if not is_confirmed_shared_with_operator(act):
+                updated[idx] = replace(
+                    act,
+                    participant_refs=_with_operator_involvement(
+                        act.participant_refs,
+                        role=OPERATOR_CONFIRMED_SHARED_ROLE,
+                        display_name=carryover.display_name,
+                    ),
+                )
+                changed = True
+            prev_end = act.end_at
+        if changed:
+            await self._repository.save(next_schedule.with_activities(updated))
 
 
 def _apply_modify(
@@ -1926,11 +2072,14 @@ def _apply_modify(
         new_category = adj.category or activity.category
         new_location = adj.location if adj.location is not None else activity.location
         new_busy = adj.busy_score if adj.busy_score is not None else activity.busy_score
-        participant_refs = _with_operator_involvement(
-            activity.participant_refs,
-            role=adj.operator_involvement,
-            display_name=adj.operator_display_name,
-        )
+        if adj.clear_operator_involvement:
+            participant_refs = _strip_operator_involvement(activity.participant_refs)
+        else:
+            participant_refs = _with_operator_involvement(
+                activity.participant_refs,
+                role=adj.operator_involvement,
+                display_name=adj.operator_display_name,
+            )
         out.append(
             replace(
                 activity,
@@ -2042,6 +2191,165 @@ def _expire_past_commitments(
     if not changed:
         return None, tuple(expired)
     return schedule.with_activities(updated), tuple(expired)
+
+
+def _planner_accepts_kwarg(fn: object, name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    if name in sig.parameters:
+        return True
+    return any(
+        param.kind is inspect.Parameter.VAR_KEYWORD
+        for param in sig.parameters.values()
+    )
+
+
+def _strip_operator_involvement(
+    existing: tuple[ParticipantRef, ...],
+) -> tuple[ParticipantRef, ...]:
+    return tuple(
+        ref
+        for ref in existing
+        if not (
+            ref.actor_kind == "operator"
+            and ref.role in OPERATOR_ANY_INVOLVEMENT_ROLES
+        )
+    )
+
+
+def _confirmed_operator_display_name(
+    activity: ScheduleActivity,
+    fallback: str = "使用者",
+) -> str:
+    for ref in activity.participant_refs:
+        if (
+            ref.actor_kind == "operator"
+            and ref.role == OPERATOR_CONFIRMED_SHARED_ROLE
+            and (ref.display_name or "").strip()
+        ):
+            return ref.display_name.strip()
+    return fallback
+
+
+def _locations_compatible_for_stay(loc_a: str | None, loc_b: str | None) -> bool:
+    a = (loc_a or "").strip().lower()
+    b = (loc_b or "").strip().lower()
+    if not a or not b:
+        return False
+    return a == b or a in b or b in a
+
+
+def _is_separate_obligation_block(activity: ScheduleActivity) -> bool:
+    category = (activity.category or "").strip().lower()
+    return any(token in category for token in _SEPARATE_OBLIGATION_CATEGORY_TOKENS)
+
+
+def _detect_overnight_shared_carryover(
+    prev_schedule: DailySchedule | None,
+    *,
+    target: date,
+    local_tz: tzinfo,
+    only_ids: set[str] | None = None,
+) -> OvernightSharedCarryover | None:
+    """Return structured carryover when ``prev_schedule`` has a verified
+    physical ``operator_confirmed_shared`` overnight stay."""
+    if prev_schedule is None or not prev_schedule.activities:
+        return None
+    prev_date = target - timedelta(days=1)
+    best: ScheduleActivity | None = None
+    for activity in prev_schedule.activities:
+        if only_ids is not None and activity.id not in only_ids:
+            continue
+        if is_online_only_activity(activity):
+            continue
+        if not is_confirmed_shared_with_operator(activity):
+            continue
+        end_local = activity.end_at.astimezone(local_tz)
+        crosses_midnight = end_local.date() >= target
+        ends_near_midnight = (
+            end_local.date() == prev_date
+            and (end_local.hour > 23 or (end_local.hour == 23 and end_local.minute >= 30))
+        )
+        late_sleep_stay = (
+            end_local.date() == prev_date
+            and end_local.hour >= 21
+            and is_overnight_sleep_or_stay_activity(activity)
+        )
+        if not (crosses_midnight or ends_near_midnight or late_sleep_stay):
+            continue
+        if best is None or activity.end_at >= best.end_at:
+            best = activity
+    if best is None:
+        return None
+    return OvernightSharedCarryover(
+        display_name=_confirmed_operator_display_name(best),
+        location=(best.location or "").strip() or None,
+        source_description=(best.description or "").strip(),
+    )
+
+
+def _bridge_continuous_shared_stay(
+    activities: list[ScheduleActivity],
+    *,
+    newly_confirmed_ids: set[str],
+    local_tz: tzinfo,
+) -> list[ScheduleActivity]:
+    """Fill un-memorialized solo gaps between two adjacent physical
+    ``operator_confirmed_shared`` blocks that belong to the same continuous stay."""
+    if not activities or not newly_confirmed_ids:
+        return activities
+    ordered = sorted(activities, key=lambda a: a.start_at)
+    shared_indices = [
+        idx
+        for idx, act in enumerate(ordered)
+        if is_confirmed_shared_with_operator(act) and not is_online_only_activity(act)
+    ]
+    if len(shared_indices) < 2:
+        return ordered
+    out = list(ordered)
+    for idx_a, idx_b in zip(shared_indices, shared_indices[1:]):
+        act_a = out[idx_a]
+        act_b = out[idx_b]
+        if act_a.id not in newly_confirmed_ids and act_b.id not in newly_confirmed_ids:
+            continue
+        gap = act_b.start_at - act_a.end_at
+        if gap <= timedelta(0) or gap > MAX_CONTINUOUS_STAY_BRIDGE_GAP:
+            continue
+        middle_indices = list(range(idx_a + 1, idx_b))
+        if not middle_indices:
+            continue
+        same_venue = _locations_compatible_for_stay(act_a.location, act_b.location)
+        end_a_local = act_a.end_at.astimezone(local_tz)
+        end_b_local = act_b.end_at.astimezone(local_tz)
+        evening_to_overnight = (
+            end_a_local.hour >= 17
+            and (
+                is_overnight_sleep_or_stay_activity(act_b)
+                or end_b_local.hour >= 23
+            )
+        )
+        if not (same_venue or evening_to_overnight):
+            continue
+        if any(_is_separate_obligation_block(out[m_idx]) for m_idx in middle_indices):
+            continue
+        display_name = _confirmed_operator_display_name(
+            act_b, fallback=_confirmed_operator_display_name(act_a),
+        )
+        for m_idx in middle_indices:
+            mid = out[m_idx]
+            if mid.memorialized or is_confirmed_shared_with_operator(mid):
+                continue
+            out[m_idx] = replace(
+                mid,
+                participant_refs=_with_operator_involvement(
+                    mid.participant_refs,
+                    role=OPERATOR_CONFIRMED_SHARED_ROLE,
+                    display_name=display_name,
+                ),
+            )
+    return out
 
 
 def _with_operator_involvement(

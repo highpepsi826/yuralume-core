@@ -26,6 +26,7 @@ from kokoro_link.application.dto.schedule import (
 from kokoro_link.bootstrap.container import ServiceContainer
 from kokoro_link.contracts.post_turn import ScheduleAdjustment
 from kokoro_link.domain.entities.character import Character
+from kokoro_link.domain.entities.schedule import OPERATOR_CONFIRMED_SHARED_ROLE
 
 router = APIRouter(tags=["schedule"])
 
@@ -98,6 +99,13 @@ async def add_schedule_activity(
     schedule_service = container.schedule_service
     target = _parse_date(date, await schedule_service.today_for_character(character))
     await schedule_service.ensure_schedule(character, date_=target)
+    operator_involvement: str | None = None
+    operator_display_name: str | None = None
+    if payload.shared_with_operator:
+        operator_involvement = OPERATOR_CONFIRMED_SHARED_ROLE
+        operator_display_name = await schedule_service.resolve_operator_display_name(
+            character,
+        )
     adjustment = ScheduleAdjustment(
         action="add",
         start=payload.start,
@@ -106,6 +114,8 @@ async def add_schedule_activity(
         category=payload.category,
         location=payload.location,
         busy_score=payload.busy_score,
+        operator_involvement=operator_involvement,
+        operator_display_name=operator_display_name,
     )
     result = await schedule_service.apply_adjustments(
         character_id=character_id,
@@ -141,6 +151,16 @@ async def update_schedule_activity(
     reflects current state so the UI can re-sync."""
     schedule_service = container.schedule_service
     target = _parse_date(date, await schedule_service.today_for_character(character))
+    operator_involvement: str | None = None
+    operator_display_name: str | None = None
+    clear_operator_involvement = False
+    if payload.shared_with_operator is True:
+        operator_involvement = OPERATOR_CONFIRMED_SHARED_ROLE
+        operator_display_name = await schedule_service.resolve_operator_display_name(
+            character,
+        )
+    elif payload.shared_with_operator is False:
+        clear_operator_involvement = True
     adjustment = ScheduleAdjustment(
         action="modify",
         activity_id=activity_id,
@@ -150,6 +170,9 @@ async def update_schedule_activity(
         category=payload.category,
         location=payload.location,
         busy_score=payload.busy_score,
+        operator_involvement=operator_involvement,
+        operator_display_name=operator_display_name,
+        clear_operator_involvement=clear_operator_involvement,
     )
     result = await schedule_service.apply_adjustments(
         character_id=character_id,

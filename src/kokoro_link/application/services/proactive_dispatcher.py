@@ -209,7 +209,10 @@ from kokoro_link.domain.entities.messaging_account import (
     INTERACTION_MODE_STAGE,
     MessagingAccount,
 )
-from kokoro_link.domain.entities.schedule import is_confirmed_shared_with_operator
+from kokoro_link.domain.entities.schedule import (
+    is_confirmed_shared_with_operator,
+    is_online_only_activity,
+)
 from kokoro_link.domain.entities.operator_profile import (
     DEFAULT_OPERATOR_ID,
     OperatorProfile,
@@ -4502,12 +4505,7 @@ _MESSAGING_CONVERSATION_SOURCES: tuple[str, ...] = (
 
 def _is_online_only_activity(activity: ScheduleActivity) -> bool:
     """True when a shared schedule activity represents remote online chat."""
-    location = (getattr(activity, "location", None) or "").strip().lower()
-    category = (getattr(activity, "category", None) or "").strip().lower()
-    for token in _ONLINE_ONLY_LOCATION_TOKENS:
-        if token in location:
-            return True
-    return category in {"互動聊天", "线上聊天", "線上聊天", "online chat"}
+    return is_online_only_activity(activity)
 
 
 def _callable_accepts_kwarg(fn: object, name: str) -> bool:

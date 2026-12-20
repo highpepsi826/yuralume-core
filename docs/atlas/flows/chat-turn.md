@@ -44,6 +44,8 @@ sources:
   - src/kokoro_link/infrastructure/state/llm_current_intent_reviewer.py
   - src/kokoro_link/data/prompts/state/current_intent_reconcile.txt
   - src/kokoro_link/api/routes/chat.py
+  - src/kokoro_link/api/routes/schedule.py
+  - src/kokoro_link/application/dto/schedule.py
   - src/kokoro_link/application/services/chat_stream_relay.py
   - src/kokoro_link/application/services/chat_turn_lease.py
   - src/kokoro_link/infrastructure/persistence/sa_conversation_repository.py
@@ -227,6 +229,17 @@ symbols:
   - src/kokoro_link/application/services/relationship_milestone_service.py::RelationshipMilestoneService
   - src/kokoro_link/infrastructure/schedule/llm_aftermath.py::_CLAIM_RULES
   - src/kokoro_link/infrastructure/schedule/llm_planner.py::LLMSchedulePlanner
+  - src/kokoro_link/application/services/schedule_service.py::_build_overnight_carryover_note
+  - src/kokoro_link/infrastructure/schedule/llm_planner.py::_coerce_operator_involvement
+  - src/kokoro_link/infrastructure/schedule/llm_planner.py::_merge_pre_commitments
+  - src/kokoro_link/domain/entities/schedule.py::is_online_only_activity
+  - src/kokoro_link/domain/entities/schedule.py::is_overnight_sleep_or_stay_activity
+  - src/kokoro_link/domain/entities/schedule.py::is_morning_wakeup_continuation_activity
+  - src/kokoro_link/domain/entities/schedule.py::OvernightSharedCarryover
+  - src/kokoro_link/infrastructure/schedule/llm_planner.py::_apply_overnight_carryover_involvement
+  - src/kokoro_link/application/services/schedule_service.py::_detect_overnight_shared_carryover
+  - src/kokoro_link/application/services/schedule_service.py::_sync_next_day_overnight_carryover
+  - src/kokoro_link/application/services/schedule_service.py::_bridge_continuous_shared_stay
   - src/kokoro_link/infrastructure/memory/ranker.py::rank_hybrid
   - src/kokoro_link/application/services/feed_candidates.py::FeedCandidateCollector
   - src/kokoro_link/application/services/behavioral_pattern_service.py::_observe_phrase_habits
@@ -873,7 +886,10 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
 ## 上下文連貫性結構查證（查證於 7f4a64f，2026-12-19，by Antigravity）
 
 - **共同活動證據盲區（`PF-22`，Phase 1 已修於 2026-12-19，by Antigravity）**：`shared_activity_evidence.py::derive_shared_activity_evidence` 原僅以單一 `CharacterState.last_active_at` 判定 `[activity.start_at, activity.end_at)`，導致過夜睡眠與事後發訊（`ONLY_AFTER`）必判 `UNVERIFIED`。現已擴充 `has_user_message_in_window`（`ScheduleMemorializer` 與 `feed_candidates.py::FeedCandidateCollector._collect_schedule` 查詢跨通道 `messages` 區間證據）與 `assume_confirmed_shared_occurred=True`（`operator_confirmed_shared` 無反證即判 `VERIFIED`，配合 `llm_aftermath.py` 一致文案；`pending`/`expired`/`wish` 維持 `SOLO_ONLY`）。`operator_invite_expired` 在 `_SOLO_ONLY_ROLES` 中仍不核對實際對話。
-- **`idle_drift` 與跨日排程（`PF-23`，Phase 2 已修於 2026-12-19，by Antigravity）**：`chat_service.py::_maybe_apply_idle_drift` 現透過 `_adjust_idle_minutes_for_schedule`／`_effective_idle_minutes_excluding_sleep_and_shared` 扣除覆蓋的睡眠／休息與 `operator_confirmed_shared` 區間（超過 48h 的長離線維持原值）；`schedule_service.py::_build_overnight_carryover_note` 與 `schedule/llm_planner.py::_build_prompt` 已承接前一晚 `>= 21:00` 或跨日的共同活動／睡眠地點與深夜 `stage` 同場紀錄。
+- **`idle_drift` 與跨日排程（`PF-23`，Phase 2 已修於 2026-12-19；`F-38` 強化於 2026-12-21，by Antigravity）**：`chat_service.py::_maybe_apply_idle_drift` 現透過 `_adjust_idle_minutes_for_schedule`／`_effective_idle_minutes_excluding_sleep_and_shared` 扣除覆蓋的睡眠／休息與 `operator_confirmed_shared` 區間（超過 48h 的長離線維持原值）；`schedule_service.py::_build_overnight_carryover_note` 與 `schedule/llm_planner.py::_build_prompt` 承接前一晚 `>= 21:00` 或跨日的共同活動／睡眠地點與深夜 `stage` 同場紀錄。原 `_coerce_operator_involvement` 會洗掉 `operator_confirmed_shared` 的隔日過夜承接缺口已由 `F-38` 補齊：
+  - **隔日過夜承接（Part 1）**：`schedule_service.py::_detect_overnight_shared_carryover` 偵測前一晚真實確認之實體過夜段（跨午夜、`23:30–23:59` 結束，或 `21:00+` 睡眠／留宿且排除 `is_online_only_activity`），透過 `OvernightSharedCarryover` 傳入 `LLMSchedulePlanner.plan_day`；`_coerce_operator_involvement` 仍嚴禁一般時段自產 `operator_confirmed_shared`，僅由 `_apply_overnight_carryover_involvement` 針對 `00:00` 起的連續晨間前綴（`start_local.hour < 12`：睡眠段＋緊鄰且具共處描述的起床／早餐段）補標 `operator_confirmed_shared`，且 `_drop_unconfirmed_future_operator_events` 放行已確認共同段；若明日行程已預先生成（`is_planned=True`、`not manually_adjusted`），`_sync_next_day_overnight_carryover` 會同步補標其未記憶化的 `00:00` 睡眠與緊鄰晨間段。
+  - **同日連續共處區間覆蓋（Part 2）**：`data/prompts/post_turn/processor.txt` 加入連續共處／留宿區間指引並將 `_MAX_ADJUSTMENTS` 調升至 `6`；`_apply_adjustments_for_date`（`not manual`）另於 `_resolve_overlaps` 後執行 `_bridge_continuous_shared_stay`，當相鄰兩筆實體 `operator_confirmed_shared` 活動間隔 `<= 4h` 且符合同地點或晚間 `17:00+` 延伸至過夜／`23:00+` 時（排除 `is_online_only_activity` 端點與中段通勤／上班／上課／開會，不阻擋寵物 `companion_names`），自動將中段未記憶化區塊升級為 `operator_confirmed_shared`（完整納入 `TurnUndoService` 還原）。
+  - **手動 UI 切換（Part 3）**：`POST`/`PATCH /api/v1/characters/{character_id}/schedule/activities` 支援 `shared_with_operator`（`ScheduleAdjustment.clear_operator_involvement` 顯式清除 operator ref 並保留其他角色／NPC 參與者），玩家側邊欄 `PlayerScheduleCard.vue` 與後台 `SchedulePanel.vue` 新增／編輯表單皆提供「和我一起」勾選框（`manual=True`，不觸發自動橋接／跨日同步且維持 `memorialized` 保護）。
 - **`prompt_material_digest` 時區與未來節拍（`PF-24`，Phase 1 已修於 2026-12-19，by Antigravity）**：`chat_service.py::_digest_emotion_lines` 與 `_digest_feed_lines` 現已依 `_operator_timezone(operator)` 轉為本地時區後再 `.isoformat(timespec="minutes")`；`_digest_story_arc_lines` 已移除未來 `upcoming_arc_beats`，僅保留 `arc.title` 與 `arc.premise`。
 - **`self_repetition` 審稿員重構、TTL／次數衰減與主動訊息解耦（`I-45` Phase F 已實作，2026-12-20，by Antigravity）**：針對 `1e5690a` 查證之單側視野與無衰減問題，現已改為 `chat_service.py::_do_repetition_check` 傳入成對 `recent_messages` 與角色 `speaking_style` 給 `LLMSelfRepetitionExtractor.extract`；`data/prompts/self_repetition/extractor.txt` 已移除寵物／話題限制並明禁字數上限與強制單句；`self_repetition_store.py` 改存 JSON（`45 分鐘 TTL` ＋ `remaining_uses=2`，舊版純文字自動忽略）；聊天側 `_render_self_repetition_hint_block` 標示「回應本輪訊息／圖片／打趣永遠優先」；**即時聊天維持不抽卡**。主動訊息側已完全解耦聊天室 `self_rep_hint`（見 `proactive-message.md`）。
 - **互動熱度表截斷與里程碑迴圈（`PF-25`，Phase 1 已修於 2026-12-19，by Antigravity）**：`interaction_strength_calculator.py::InteractionStrengthCalculator` 現已改查 `MessageRow`（join `ConversationRow`，`role='user'`），不再受 `sa_turn_journal_repository.py::SaTurnJournalRepository.prune_for_conversation(keep=5)` 截斷影響；`relationship_milestone_service.py::RelationshipMilestoneService._latest_band` 現掃描最近 50 筆 `RELATIONSHIP_MILESTONE` 直到找到最新含 `band:` tag 之列。

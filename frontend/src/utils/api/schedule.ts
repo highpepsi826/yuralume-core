@@ -54,6 +54,7 @@ export interface AddScheduleActivityPayload {
   category: string
   location?: string | null
   busy_score?: number | null
+  shared_with_operator?: boolean
 }
 
 export interface UpdateScheduleActivityPayload {
@@ -63,6 +64,7 @@ export interface UpdateScheduleActivityPayload {
   category?: string
   location?: string | null
   busy_score?: number | null
+  shared_with_operator?: boolean
 }
 
 export async function addScheduleActivity(

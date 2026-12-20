@@ -88,7 +88,7 @@ _ALLOWED_KINDS = {kind.value for kind in CANONICAL_KINDS}
 
 _DELTA_CLAMP = 20  # max absolute value for a single-turn delta
 
-_MAX_ADJUSTMENTS = 4
+_MAX_ADJUSTMENTS = 6
 _MAX_DESC_CHARS = 120
 _MAX_CATEGORY_CHARS = 40
 _MAX_LOCATION_CHARS = 80

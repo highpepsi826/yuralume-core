@@ -44,6 +44,7 @@ interface ActivityForm {
   description: string
   category: string
   location: string
+  shared_with_operator: boolean
 }
 
 function blankActivityForm(): ActivityForm {
@@ -53,6 +54,7 @@ function blankActivityForm(): ActivityForm {
     description: '',
     category: '',
     location: '',
+    shared_with_operator: false,
   }
 }
 
@@ -185,6 +187,7 @@ function beginEdit(activity: ScheduleActivity) {
     description: activity.description,
     category: activity.category,
     location: activity.location ?? '',
+    shared_with_operator: isSharedWithOperator(activity),
   }
 }
 
@@ -212,6 +215,7 @@ async function submitAdd() {
     description: addForm.value.description.trim(),
     category: addForm.value.category.trim(),
     location: addForm.value.location.trim() || null,
+    shared_with_operator: addForm.value.shared_with_operator,
   }
   adding.value = true
   errorMsg.value = null
@@ -237,6 +241,7 @@ async function submitEdit(activity: ScheduleActivity) {
     description: editForm.value.description.trim(),
     category: editForm.value.category.trim(),
     location: editForm.value.location.trim() || null,
+    shared_with_operator: editForm.value.shared_with_operator,
   }
   busyId.value = activity.id
   errorMsg.value = null
@@ -435,6 +440,10 @@ function extractError(err: unknown): string | null {
                 :placeholder="t('playerSchedule.placeholders.location')"
               />
             </label>
+            <label class="field-checkbox">
+              <input v-model="editForm.shared_with_operator" type="checkbox" />
+              <span>{{ t('playerSchedule.fields.sharedWithOperator') }}</span>
+            </label>
             <div class="form-actions">
               <button type="button" class="chip-btn" @click="cancelEdit">
                 {{ t('common.actions.cancel') }}
@@ -489,6 +498,10 @@ function extractError(err: unknown): string | null {
             :placeholder="t('playerSchedule.placeholders.location')"
           />
         </label>
+        <label class="field-checkbox">
+          <input v-model="addForm.shared_with_operator" type="checkbox" />
+          <span>{{ t('playerSchedule.fields.sharedWithOperator') }}</span>
+        </label>
         <div class="form-actions">
           <button type="button" class="chip-btn" @click="closeAddForm">
             {{ t('common.actions.cancel') }}
@@ -521,6 +534,24 @@ function extractError(err: unknown): string | null {
   background: var(--card-bg);
   border: var(--card-border);
   border-radius: var(--card-radius);
+}
+
+.field-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.field-checkbox input[type='checkbox'] {
+  width: 0.95rem;
+  height: 0.95rem;
+  margin: 0;
+  accent-color: var(--accent, currentColor);
+  cursor: pointer;
 }
 .card-head {
   display: flex;

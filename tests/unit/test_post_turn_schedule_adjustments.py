@@ -164,5 +164,5 @@ async def test_caps_at_max_adjustments() -> None:
         character=_character(), conversation_id="conv-1",
         user_message="x", assistant_message="y",
     )
-    # _MAX_ADJUSTMENTS is 4
-    assert len(result.schedule_adjustments) == 4
+    # _MAX_ADJUSTMENTS is 6 (raised from 4 for continuous shared-stay coverage)
+    assert len(result.schedule_adjustments) == 6

@@ -41,8 +41,13 @@ from kokoro_link.domain.entities.schedule import (
     OPERATOR_INVITE_EXPIRED_ROLE,
     OPERATOR_INVITE_PENDING_ROLE,
     OPERATOR_WISH_ROLE,
+    OvernightSharedCarryover,
     ScenePrivacy,
     ScheduleActivity,
+    is_confirmed_shared_with_operator,
+    is_morning_wakeup_continuation_activity,
+    is_online_only_activity,
+    is_overnight_sleep_or_stay_activity,
 )
 from kokoro_link.domain.services.recent_activity_digest import (
     RecentDayActivities,
@@ -200,6 +205,7 @@ class LLMSchedulePlanner(SchedulePlannerPort):
         recurring_patterns: tuple[BehavioralPattern, ...] = (),
         operator_primary_language: str = "zh-TW",
         operator_reference_names: tuple[str, ...] = (),
+        overnight_shared_carryover: OvernightSharedCarryover | None = None,
     ) -> DailySchedule:
         future_beats = tuple(
             beat
@@ -271,6 +277,8 @@ class LLMSchedulePlanner(SchedulePlannerPort):
             local_tz=local_tz,
             beat_slot_id=_beat_slot_id(today_beat, target_date=date_),
             operator_primary_language=operator_primary_language,
+            overnight_shared_carryover=overnight_shared_carryover,
+            operator_reference_names=operator_reference_names,
         )
         if future_beats:
             activities = _drop_early_future_event_venue_activities(
@@ -1044,6 +1052,7 @@ class _PlannedBlock:
     scene_privacy: ScenePrivacy | None
     meeting_affordance: MeetingAffordance | None
     is_beat_slot: bool
+    raw_confirmed_shared: bool = False
 
 
 def _build_activities(
@@ -1053,6 +1062,8 @@ def _build_activities(
     local_tz: tzinfo,
     beat_slot_id: str | None = None,
     operator_primary_language: str = "zh-TW",
+    overnight_shared_carryover: OvernightSharedCarryover | None = None,
+    operator_reference_names: tuple[str, ...] = (),
 ) -> list[ScheduleActivity]:
     """Coerce planner entries into activities for ``date_``.
 
@@ -1085,9 +1096,13 @@ def _build_activities(
         location = _coerce_text(entry.get("location"), limit=_MAX_LOCATION_CHARS)
         busy = _coerce_busy(entry.get("busy_score"))
         companions = _coerce_companion_names(entry.get("companion_names"))
-        operator_involvement = _coerce_operator_involvement(
-            entry.get("operator_involvement"),
+        raw_involvement = entry.get("operator_involvement")
+        raw_confirmed_shared = (
+            isinstance(raw_involvement, str)
+            and raw_involvement.strip().lower()
+            in {OPERATOR_CONFIRMED_SHARED_ROLE, "confirmed_shared"}
         )
+        operator_involvement = _coerce_operator_involvement(raw_involvement)
         if operator_involvement == OPERATOR_WISH_ROLE and _claims_outbound_invitation(
             description,
         ):
@@ -1112,6 +1127,7 @@ def _build_activities(
                 scene_privacy=scene_privacy,
                 meeting_affordance=meeting_affordance,
                 is_beat_slot=_coerce_beat_ref(entry.get("beat_ref")),
+                raw_confirmed_shared=raw_confirmed_shared,
             ),
         )
 
@@ -1132,6 +1148,7 @@ def _build_activities(
 
     beat_slot_claimed = False
     activities: list[ScheduleActivity] = []
+    raw_confirmed_flags: list[bool] = []
     for block in trimmed:
         stamp = block.is_beat_slot and beat_slot_id is not None and not beat_slot_claimed
         if stamp:
@@ -1153,7 +1170,106 @@ def _build_activities(
                 source_beat_id=beat_slot_id if stamp else None,
             ),
         )
+        raw_confirmed_flags.append(block.raw_confirmed_shared)
+    if overnight_shared_carryover is not None:
+        activities = _apply_overnight_carryover_involvement(
+            activities,
+            raw_confirmed_flags=raw_confirmed_flags,
+            carryover=overnight_shared_carryover,
+            day_start=day_start,
+            local_tz=local_tz,
+            operator_reference_names=operator_reference_names,
+        )
     return activities
+
+
+def _with_confirmed_operator_ref(
+    existing: tuple[ParticipantRef, ...],
+    *,
+    display_name: str,
+) -> tuple[ParticipantRef, ...]:
+    kept = tuple(ref for ref in existing if ref.actor_kind != "operator")
+    resolved_name = (display_name or "使用者").strip() or "使用者"
+    return kept + (
+        ParticipantRef(
+            actor_kind="operator",
+            actor_id=None,
+            display_name=resolved_name,
+            role=OPERATOR_CONFIRMED_SHARED_ROLE,
+        ),
+    )
+
+
+def _mentions_operator_in_morning_continuation(
+    activity: ScheduleActivity,
+    *,
+    operator_reference_names: tuple[str, ...],
+) -> bool:
+    if _claims_direct_operator_presence(
+        activity, operator_reference_names=operator_reference_names,
+    ):
+        return True
+    desc = (activity.description or "").casefold()
+    if not desc:
+        return False
+    references = _operator_reference_terms(operator_reference_names)
+    return any(
+        re.search(rf"(?:與|跟|和|同|陪)\s*{re.escape(ref)}", desc)
+        or (ref in desc and any(tok in desc for tok in ("同一張床", "一起", "醒來", "起床", "早餐")))
+        for ref in references
+    )
+
+
+def _apply_overnight_carryover_involvement(
+    activities: list[ScheduleActivity],
+    *,
+    raw_confirmed_flags: list[bool],
+    carryover: OvernightSharedCarryover,
+    day_start: datetime,
+    local_tz: tzinfo,
+    operator_reference_names: tuple[str, ...],
+) -> list[ScheduleActivity]:
+    """Promote only the contiguous 00:00 morning prefix when previous night had
+    a verified physical overnight stay. All later blocks keep the strict
+    anti-fabrication rule unchanged."""
+    if not activities:
+        return activities
+    out = list(activities)
+    prev_end: datetime | None = None
+    for idx, act in enumerate(out):
+        if is_online_only_activity(act):
+            break
+        start_local = act.start_at.astimezone(local_tz)
+        if start_local.hour >= 12:
+            break
+        raw_flag = raw_confirmed_flags[idx] if idx < len(raw_confirmed_flags) else False
+        if idx == 0:
+            starts_at_midnight = act.start_at <= day_start + timedelta(minutes=30)
+            if not starts_at_midnight:
+                break
+            qualifies = is_overnight_sleep_or_stay_activity(act) or raw_flag
+        else:
+            contiguous = (
+                prev_end is not None and act.start_at <= prev_end + timedelta(minutes=5)
+            )
+            if not contiguous:
+                break
+            qualifies = raw_flag or (
+                is_morning_wakeup_continuation_activity(act)
+                and _mentions_operator_in_morning_continuation(
+                    act, operator_reference_names=operator_reference_names,
+                )
+            )
+        if not qualifies:
+            break
+        out[idx] = dataclass_replace(
+            act,
+            participant_refs=_with_confirmed_operator_ref(
+                act.participant_refs, display_name=carryover.display_name,
+            ),
+        )
+        prev_end = act.end_at
+    return out
 
 
 def _coerce_beat_ref(raw: Any) -> bool:
@@ -1343,7 +1459,8 @@ def _drop_unconfirmed_future_operator_events(
         activity
         for activity in activities
         if (
-            not _claims_direct_operator_presence(
+            is_confirmed_shared_with_operator(activity)
+            or not _claims_direct_operator_presence(
                 activity,
                 operator_reference_names=operator_reference_names,
             )

@@ -1498,6 +1498,7 @@ export const messages: MessageSchema = {
       category: 'Type',
       description: 'What this character is doing',
       location: 'Location (optional)',
+      sharedWithOperator: 'Together with me',
     },
     placeholders: {
       category: 'Work, rest, practice, walk…',
@@ -3909,6 +3910,7 @@ export const messages: MessageSchema = {
       description: 'Description',
       location: 'Location (optional)',
       busyScore: 'Busy score {score}',
+      sharedWithOperator: 'Together with me',
     },
     placeholders: {
       category: 'work / rest / stargazing …',

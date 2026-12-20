@@ -12,7 +12,11 @@ from typing import Protocol
 
 from kokoro_link.domain.entities.behavioral_pattern import BehavioralPattern
 from kokoro_link.domain.entities.character import Character
-from kokoro_link.domain.entities.schedule import DailySchedule, ScheduleActivity
+from kokoro_link.domain.entities.schedule import (
+    DailySchedule,
+    OvernightSharedCarryover,
+    ScheduleActivity,
+)
 from kokoro_link.domain.entities.story_arc import StoryArcBeat
 from kokoro_link.domain.entities.story_event import StoryEvent
 from kokoro_link.domain.services.recent_activity_digest import (
@@ -43,6 +47,7 @@ class SchedulePlannerPort(Protocol):
         recurring_patterns: tuple[BehavioralPattern, ...] = (),
         operator_primary_language: str = "zh-TW",
         operator_reference_names: tuple[str, ...] = (),
+        overnight_shared_carryover: OvernightSharedCarryover | None = None,
     ) -> DailySchedule:
         """Return a planned day for ``character`` on ``date_``.
 

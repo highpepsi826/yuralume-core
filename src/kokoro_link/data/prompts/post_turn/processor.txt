@@ -134,6 +134,7 @@ schedule_adjustments 欄位：
 - start / end 為 HH:MM 24 小時制（角色所在時區）。
 - operator_involvement 僅在活動涉及使用者參與狀態時填：使用者明確答應共同活動 → "operator_confirmed_shared"；角色只是想邀請、尚未答應 → "operator_invite_pending"；只是想到對方或準備話題、未邀請 → "operator_wish"。若無使用者參與，給 null 或省略。
 - operator_display_name 可填使用者在對話中可識別的簡短稱呼；不確定就給 null。
+- **連續共處／留宿區間（start → end）**：若雙方談定同一趟連續的見面、約會或留宿（例：「吃晚飯並留宿」「下午見面一路待到晚上」），請把起迄點之間尚未記憶化的獨處時段**一併**用 modify 設為 "operator_confirmed_shared"（並視需要改寫成兩人共處內容、移除「傳訊給對方」之類的獨處草稿），或以連續共處活動覆蓋該區間；**不可只在頭尾兩段標記而留中段獨處**。若對話明確說好中間會分開、各自外出或各自回家再會合，則維持獨處。
 - 若使用者對**今日行程清單裡**某個尚未確認的邀請明確答應，請對該 activity_id 輸出 modify 並把 operator_involvement 升級為 "operator_confirmed_shared"；若明確婉拒，請輸出 remove，或 modify 成 "operator_wish"（角色自己保留念頭但不當成共同安排）。
 - **跨日的共同約定：確認狀態必須在 add 那一筆就一次寫對**。上方「今日行程」只列出今天的活動；
   未來日子的活動不在清單裡，你拿不到它的 activity_id，**因此沒有辦法事後用 modify 去把它升級**。
