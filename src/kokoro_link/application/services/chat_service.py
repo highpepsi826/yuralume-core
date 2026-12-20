@@ -270,6 +270,8 @@ from kokoro_link.contracts.llm import (
     combine_system_and_user_prompt,
 )
 from kokoro_link.application.services.self_repetition_store import (
+    DEFAULT_HINT_MAX_USES,
+    DEFAULT_HINT_TTL_SECONDS,
     read_shared_self_repetition_hint,
     write_shared_self_repetition_hint,
 )
@@ -1321,13 +1323,10 @@ class ChatService:
         self._self_repetition_extractor = self_repetition_extractor
         self._self_repetition_interval = max(1, self_repetition_interval)
         self._behavioral_patterns = behavioral_pattern_repository
-        # Per-character cross-channel hint cache:
-        # ``character_id -> ((conversation_id, turn_index), hint_text)``.
-        # Lost on restart and not shared across instances — acceptable because
-        # the extractor reruns every ``_self_repetition_interval`` turns across
-        # all channels for the character.
+        # Per-character cross-channel hint cache (I-45 Phase F):
+        # ``character_id -> (dedup_key, hint_text, created_at_epoch, remaining_uses)``
         self._self_repetition_cache: dict[
-            str, tuple[tuple[str, int], str]
+            str, tuple[tuple[str, int], str, float, int]
         ] = {}
         self._self_repetition_turn_counts: dict[str, int] = {}
         self._self_repetition_seen_turns: set[tuple[str, int]] = set()
@@ -9427,28 +9426,63 @@ class ChatService:
         return await reviewer.review(**kwargs)
 
     def _read_self_repetition_hint(self, character_id: str) -> str | None:
-        """Return the cached anti-repetition hint for this character.
-
-        Keyed by ``character_id`` so syntax/cadence habits detected on one
-        channel (e.g. Telegram) guide replies on another (e.g. Web). Returns
-        ``None`` when no extraction has run yet or the cache was cleared.
-        """
+        """Return the cached anti-repetition hint when fresh and unexhausted."""
         entry = self._self_repetition_cache.get(character_id)
         if entry is None:
             return None
-        _, hint = entry
-        return hint or None
+        _, hint, created_epoch, remaining = entry
+        if not hint or remaining <= 0:
+            return None
+        now_epoch = self._resolve_now().timestamp()
+        if (now_epoch - created_epoch) > DEFAULT_HINT_TTL_SECONDS:
+            return None
+        return hint
 
     async def _load_self_repetition_hint(self, character_id: str) -> str | None:
-        """Read hint from in-process cache, falling back to shared KV store (I-45 C2)."""
-        cached = self._read_self_repetition_hint(character_id)
-        if cached is not None:
-            return cached
+        """Read hint with TTL + 2-use decay (I-45 Phase F)."""
+        now = self._resolve_now()
+        now_epoch = now.timestamp()
+        entry = self._self_repetition_cache.get(character_id)
+        if entry is not None:
+            dedup_key, hint, created_epoch, remaining = entry
+            if (
+                hint
+                and remaining > 0
+                and (now_epoch - created_epoch) <= DEFAULT_HINT_TTL_SECONDS
+            ):
+                next_remaining = remaining - 1
+                self._self_repetition_cache[character_id] = (
+                    dedup_key, hint, created_epoch, next_remaining,
+                )
+                # Keep shared KV remaining_uses in sync across workers.
+                if next_remaining > 0:
+                    await write_shared_self_repetition_hint(
+                        self._runtime_settings_repository,
+                        character_id,
+                        hint,
+                        now=datetime.fromtimestamp(created_epoch, tz=timezone.utc),
+                        max_uses=next_remaining,
+                    )
+                else:
+                    await write_shared_self_repetition_hint(
+                        self._runtime_settings_repository,
+                        character_id,
+                        "",
+                        now=now,
+                    )
+                return hint
+            if not hint and dedup_key != ("", 0):
+                return None
         shared = await read_shared_self_repetition_hint(
-            self._runtime_settings_repository, character_id,
+            self._runtime_settings_repository,
+            character_id,
+            now=now,
+            consume=True,
         )
         if shared:
-            self._self_repetition_cache[character_id] = (("", 0), shared)
+            self._self_repetition_cache[character_id] = (
+                ("", 0), shared, now_epoch, DEFAULT_HINT_MAX_USES - 1,
+            )
         return shared
 
     def _maybe_schedule_repetition_check(
@@ -9514,36 +9548,52 @@ class ChatService:
                 if conversation is None:
                     return
                 messages = list(conversation.messages)
-            assistant_msgs = [
+            chat_msgs = [
                 m for m in messages
-                if m.role is MessageRole.ASSISTANT
-                and m.kind is MessageKind.CHAT
-                and m.content.strip()
+                if m.kind is MessageKind.CHAT and m.content.strip()
             ]
-            assistant_msgs = sanitize_messages_for_tolerance(
-                assistant_msgs,
+            chat_msgs = sanitize_messages_for_tolerance(
+                chat_msgs,
                 content_tolerance=CONTENT_TOLERANCE_FRONTIER,
             )
+            assistant_msgs = [
+                m for m in chat_msgs
+                if m.role is MessageRole.ASSISTANT
+            ]
             if not assistant_msgs:
                 return
             window = assistant_msgs[-_SELF_REPETITION_WINDOW:]
-            hint = await self._self_repetition_extractor.extract(
-                character=character,
-                recent_assistant_messages=window,
-            )
+            paired_window = chat_msgs[-(_SELF_REPETITION_WINDOW * 2):]
+            if _accepts_keyword(self._self_repetition_extractor.extract, "recent_messages"):
+                hint = await self._self_repetition_extractor.extract(
+                    character=character,
+                    recent_assistant_messages=window,
+                    recent_messages=paired_window,
+                )
+            else:
+                hint = await self._self_repetition_extractor.extract(
+                    character=character,
+                    recent_assistant_messages=window,
+                )
         except Exception:
             _LOGGER.exception("self-repetition check crashed")
             return
         # Store even an empty hint; ``_self_repetition_seen_turns`` and
         # the interval counter prevent redundant extraction until the next stride.
+        now = self._resolve_now()
+        cleaned_hint = (hint or "").strip()
         self._self_repetition_cache[character_id] = (
             (conversation_id, turn_index),
-            hint or "",
+            cleaned_hint,
+            now.timestamp(),
+            DEFAULT_HINT_MAX_USES if cleaned_hint else 0,
         )
         await write_shared_self_repetition_hint(
             self._runtime_settings_repository,
             character_id,
-            hint,
+            cleaned_hint,
+            now=now,
+            max_uses=DEFAULT_HINT_MAX_USES,
         )
 
     async def _track(

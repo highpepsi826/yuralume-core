@@ -179,11 +179,26 @@ def _cadence_evidence_lines(
                 f"最近連續 3 則都以「{addr}」起手；本輪不要先喊稱呼，直接開口接話。",
             )
 
-    # I-45 C1.5: zero-question texting drift (report-mode monologues)
-    if is_texting and count >= 8 and question_total == 0:
+    # I-45 C1.5 / Phase F: zero-question texting drift (threshold 8 -> 6, neutral wording)
+    if is_texting and count >= 6 and question_total == 0:
         notes.append(
-            "近期文字聊天連續 8 則皆無問句收尾（偏單向報備）；視語境可自然偶爾對對方好奇反問。",
+            f"近期文字聊天連續 {count} 則皆無問句收尾；若符合角色性格且對方仍在互動，可視語境偶爾自然對對方表現好奇。",
         )
+
+    # I-45 Phase F: soft balance note when texting replies become clipped dead-ends
+    if is_texting and len(flat_lines) >= 3:
+        tail3_raw = assistant_lines[-3:]
+        tail3_flat = flat_lines[-3:]
+        tail3_q = question_flags[-3:]
+        if (
+            all(len(line) <= 22 for line in tail3_flat)
+            and all(_paragraph_count(raw) == 1 for raw in tail3_raw)
+            and not any(tail3_q)
+        ):
+            notes.append(
+                "最近連續 3 則文字回覆偏短且無問句或延伸；若角色設定並非冷淡省話型且對方仍在主動聊，"
+                "本輪可依角色性格多給一點具體反應或留出延續空間。",
+            )
 
     return tuple(notes)
 
@@ -264,16 +279,8 @@ def build_proactive_opener_rotation_hints(
             "這則改用乾淨的逗號與句號，不要使用省略號「……」。",
         )
 
-    if len(recent) >= 3 and len(hints) < 2:
-        lengths = [len(m) for m in recent]
-        mean_len = statistics.fmean(lengths)
-        if mean_len >= 30.0:
-            cv = statistics.pstdev(lengths) / mean_len
-            if cv < 0.18:
-                hints.append(
-                    f"最近 3 則字數過於齊一（約 {round(mean_len)} 字）；這則刻意寫成 15–25 字碎片短句，或拉長到 75–95 字自然傾訴。",
-                )
-
+    # I-45 Phase F: length/angle variety is now driven positively by the
+    # 20-card proactive Roll-Card deck rather than pushing 15-25 char fragments.
     return tuple(hints[:2])
 
 

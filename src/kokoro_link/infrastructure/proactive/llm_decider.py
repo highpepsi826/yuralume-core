@@ -642,11 +642,8 @@ def _build_prompt(context: ProactiveContext) -> str:
         )
         sections.append("\n".join(tool_lines))
 
-    if (context.self_repetition_hint or "").strip():
-        sections.append(
-            "你近期跨通道發言中已被偵測到的重複傾向（本則主動訊息請主動避開）：\n"
-            + context.self_repetition_hint.strip(),
-        )
+    if (context.rhythm_card_line or "").strip():
+        sections.append(context.rhythm_card_line.strip())
 
     if context.opener_rotation_hints:
         rot_lines = ["本次主動訊息的開場與節奏輪換建議："]

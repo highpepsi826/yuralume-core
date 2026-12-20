@@ -24,7 +24,7 @@ from kokoro_link.contracts.active_llm import ActiveLLMProviderPort
 from kokoro_link.contracts.llm import ChatModelPort
 from kokoro_link.contracts.self_repetition import SelfRepetitionExtractorPort
 from kokoro_link.domain.entities.character import Character
-from kokoro_link.domain.entities.conversation import Message
+from kokoro_link.domain.entities.conversation import Message, MessageRole
 from kokoro_link.infrastructure.prompts import get_default_loader
 
 
@@ -41,6 +41,10 @@ _HINT_MAX_CHARS = 600
 """Cap on the returned hint. The chat prompt has a strict context
 budget; an over-long hint would push out memory / history rails. The
 extractor is told to stay terse — this cap is the backstop."""
+
+
+_MAX_PAIRED_MESSAGES = 16
+"""Cap on paired user+assistant turns handed to the reviewer."""
 
 
 class LLMSelfRepetitionExtractor(SelfRepetitionExtractorPort):
@@ -60,6 +64,7 @@ class LLMSelfRepetitionExtractor(SelfRepetitionExtractorPort):
         *,
         character: Character,
         recent_assistant_messages: Sequence[Message],
+        recent_messages: Sequence[Message] | None = None,
     ) -> str:
         if not recent_assistant_messages:
             return ""
@@ -68,7 +73,9 @@ class LLMSelfRepetitionExtractor(SelfRepetitionExtractorPort):
 
         prompt = _build_prompt(
             character_name=character.name,
+            speaking_style=(getattr(character, "speaking_style", "") or "").strip(),
             assistant_messages=recent_assistant_messages,
+            recent_messages=recent_messages,
         )
         try:
             raw = await self._resolver.generate(prompt, character=character)
@@ -97,16 +104,26 @@ class LLMSelfRepetitionExtractor(SelfRepetitionExtractorPort):
 def _build_prompt(
     *,
     character_name: str,
+    speaking_style: str = "",
     assistant_messages: Sequence[Message],
+    recent_messages: Sequence[Message] | None = None,
 ) -> str:
     lines: list[str] = []
-    for idx, msg in enumerate(assistant_messages, start=1):
-        text = msg.content.strip().replace("\n", " ")
-        lines.append(f"{idx}. {_sample_turn_text(text)}")
+    if recent_messages:
+        paired = [m for m in recent_messages if (m.content or "").strip()][-_MAX_PAIRED_MESSAGES:]
+        for idx, msg in enumerate(paired, start=1):
+            label = "使用者" if msg.role is MessageRole.USER else "角色"
+            text = msg.content.strip().replace("\n", " ")
+            lines.append(f"{idx}. {label}：{_sample_turn_text(text)}")
+    else:
+        for idx, msg in enumerate(assistant_messages, start=1):
+            text = msg.content.strip().replace("\n", " ")
+            lines.append(f"{idx}. 角色：{_sample_turn_text(text)}")
     transcript = "\n".join(lines) or "（無內容）"
     return get_default_loader().render(
         "self_repetition/extractor",
         character_name=character_name,
+        speaking_style=speaking_style or "（未特別指定）",
         transcript=transcript,
     )
 

@@ -114,7 +114,7 @@ def test_i42_layer1_footer_style_and_self_lines_guide_syntax_variance_and_e1() -
     assert "不是…而是…" in style
     assert "長短句" in style
     assert "錯開開場方式與收尾形態" in style
-    assert "小岔題" in style
+    assert "小吐槽" in style
 
     char = _character()
     conv = Conversation.start(character_id=char.id)
@@ -138,6 +138,7 @@ async def test_i42_layer2_cross_channel_repetition_check_every_3_turns() -> None
     rendered_extractor = get_default_loader().render(
         "self_repetition/extractor",
         character_name="Airi",
+        speaking_style="自然口語",
         transcript="1. 測試內容",
     )
     assert "句子結構與修辭骨架重複" in rendered_extractor

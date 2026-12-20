@@ -222,8 +222,10 @@ from kokoro_link.domain.value_objects.content_flow import (
     CONTENT_TOLERANCE_FRONTIER,
     sanitize_messages_for_tolerance,
 )
-from kokoro_link.application.services.self_repetition_store import (
-    read_shared_self_repetition_hint,
+from kokoro_link.infrastructure.diversity.rhythm_cards import (
+    read_recent_proactive_card_ids,
+    record_proactive_card_id,
+    select_proactive_rhythm_card,
 )
 from kokoro_link.infrastructure.diversity.reply_evidence import (
     _cadence_evidence_lines,
@@ -625,6 +627,7 @@ class ProactiveDispatcher:
         self._embedder = embedder
         self._player_persona_note_repository = player_persona_note_repository
         self._prompt_customization_service = prompt_customization_service
+        self._recent_proactive_cards: dict[str, tuple[str, ...]] = {}
         self._relationship_seed_repository = relationship_seed_repository
         self._relationship_evolution_repository = relationship_evolution_repository
         self._persona_curiosity_service = persona_curiosity_service
@@ -1196,11 +1199,20 @@ class ProactiveDispatcher:
             if resolved_player is not None and not resolved_player.is_fallback
             else (getattr(operator, "display_name", "") or "")
         )
-        self_repetition_hint = (
-            await read_shared_self_repetition_hint(
-                self._runtime_settings_repository, character.id,
-            )
-            or ""
+        # I-45 Phase F: decouple proactive from chat-side self_repetition_hint
+        # and draw one world-/species-agnostic proactive rhythm Roll-Card.
+        recent_card_ids = await read_recent_proactive_card_ids(
+            self._runtime_settings_repository, character.id,
+        )
+        if not recent_card_ids:
+            recent_card_ids = self._recent_proactive_cards.get(character.id, ())
+        rhythm_card, rhythm_card_line = select_proactive_rhythm_card(
+            recent_card_ids=recent_card_ids,
+            world_awareness_enabled=bool(
+                getattr(character, "world_awareness_enabled", False),
+            ),
+            world_frame=str(getattr(character, "world_frame", "modern") or "modern"),
+            has_world_event_seed=bool(seed.title),
         )
         opener_rotation_hints = build_proactive_opener_rotation_hints(
             tuple(
@@ -1303,7 +1315,9 @@ class ProactiveDispatcher:
             conflict_response_style=getattr(
                 character, "conflict_response_style", "auto",
             ),
-            self_repetition_hint=self_repetition_hint,
+            self_repetition_hint="",
+            rhythm_card_id=rhythm_card.id,
+            rhythm_card_line=rhythm_card_line,
             opener_rotation_hints=opener_rotation_hints,
             used_story_event_ids_today=used_story_event_ids_today,
         )
@@ -1698,6 +1712,14 @@ class ProactiveDispatcher:
             context.due_open_loops, when=when,
         )
 
+        if context.rhythm_card_id:
+            updated_cards = await record_proactive_card_id(
+                self._runtime_settings_repository,
+                character_id,
+                context.rhythm_card_id,
+            )
+            self._recent_proactive_cards[character_id] = updated_cards
+
         return await self._log(
             character_id=character_id,
             trigger=trigger,
@@ -1707,6 +1729,7 @@ class ProactiveDispatcher:
             message=decision.message,
             metadata={
                 "persona_curiosity": persona_curiosity_metadata,
+                "rhythm_card_id": context.rhythm_card_id or None,
                 "used_story_event_ids": list(
                     _match_referenced_story_event_ids(
                         decision.message or "",

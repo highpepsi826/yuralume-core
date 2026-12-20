@@ -275,8 +275,8 @@ def test_cadence_evidence_new_signals() -> None:
     addr_open = ["桃桃，早安。", "桃桃，吃飯了。", "桃桃，休息一下。"]
     assert any("「桃桃」起手" in n for n in _cadence_evidence_lines(addr_open, operator_address="桃桃"))
 
-    zero_q = [f"陳述句第{i}句，沒有問號。" for i in range(8)]
-    assert any("連續 8 則皆無問句" in n for n in _cadence_evidence_lines(zero_q, is_texting=True))
+    zero_q = [f"陳述句第{i}句，沒有問號。" for i in range(6)]
+    assert any("連續 6 則皆無問句" in n for n in _cadence_evidence_lines(zero_q, is_texting=True))
 
 
 @pytest.mark.asyncio
@@ -296,7 +296,9 @@ async def test_shared_self_repetition_hint_store_roundtrip() -> None:
     repo = _FakeRepo()
     assert await read_shared_self_repetition_hint(repo, "char-1") is None
     await write_shared_self_repetition_hint(repo, "char-1", "少用兩段報備。")
-    assert await read_shared_self_repetition_hint(repo, "char-1") == "少用兩段報備。"
+    assert await read_shared_self_repetition_hint(repo, "char-1", consume=True) == "少用兩段報備。"
+    assert await read_shared_self_repetition_hint(repo, "char-1", consume=True) == "少用兩段報備。"
+    assert await read_shared_self_repetition_hint(repo, "char-1", consume=True) is None
 
 
 # ---- Phase D: SamplingOverrides, adapters & retry bump ----

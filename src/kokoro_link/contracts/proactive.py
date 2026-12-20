@@ -229,7 +229,11 @@ class ProactiveContext:
     legacy callers that haven't been ported keep their behaviour."""
     local_tz: tzinfo = timezone.utc
     self_repetition_hint: str = ""
-    """I-45 B1: cross-channel self-repetition hint shared from chat."""
+    """Legacy field (decoupled from chat in I-45 Phase F; kept empty on proactive)."""
+    rhythm_card_id: str = ""
+    """I-45 Phase F: drawn proactive Roll-Card identifier for no-repeat tracking."""
+    rhythm_card_line: str = ""
+    """I-45 Phase F: formatted proactive Roll-Card inspiration block."""
     opener_rotation_hints: tuple[str, ...] = ()
     """I-45 B2: deterministic positive-framing shape suggestions."""
     used_story_event_ids_today: tuple[str, ...] = ()

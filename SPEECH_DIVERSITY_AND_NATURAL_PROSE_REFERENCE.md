@@ -1,6 +1,6 @@
 # 角色說話多樣性與自然語感修正設計（I-45）
 
-- **Status:** Approved — In Implementation（2026-12-19 owner 確認：`Q1=A`、`Q2=管理端 UI 滑桿`、`Q3=A`、`Q4=A`、`Q5=不做模型對照，直接採用 §5 Phase D3 之 Jc speaking_style 改寫文案`）
+- **Status:** Phase A–E Deployed & Verified（commit `1736f24`，GHCR `sha256:02bd0e4443a598e75bc797248b2dc4267fd549b9a69e5e7e0170c2f43404498e`，zero migration，2026-12-19）；**Phase F Approved & In Implementation（2026-12-20，by Antigravity）**
 - **Backlog ID:** `I-45`
 - **Owner Authorization（2026-12-19）：**
   1. 範圍全做（Phase A + B + C + D + E 全部納入本次設計）。
@@ -297,7 +297,7 @@
 
 ---
 
-## 9. 實作檢核清單（Ordered Checklist — 尚未開始）
+## 9. 實作檢核清單（Ordered Checklist）
 
 - [x] 確認 §10 `Q1`–`Q5` 並將本檔 `Status` 改為 `Approved`（`Q1=A`、`Q2=管理端 UI 滑桿`、`Q3=A`、`Q4=A`、`Q5=不做對照、採用 Jc speaking_style 改寫`）
 - [x] Phase A1：`phrase_habit` 正規化去重、過濾與高頻冷卻（＋單元測試）
@@ -309,9 +309,17 @@
 - [x] Phase D1–D2：`SamplingOverrides` 契約＋適配器＋`site.llm_sampling` 熱更新設定群組＋Admin UI 滑桿＋重試自動昇溫
 - [x] 更新 `prompt_golden/` snapshots、執行全目標回歸測試、前端 `vue-tsc` + `vite build`
 - [x] 同步更新 `docs/atlas/`、`FORK_DELTA.md`、`FEATURE_MANUAL.md`、`IDEAS_BACKLOG.md`
-- [ ] Commit、push `local/customizations`、確認 GHCR 不可變 digest、部署 Coolify 四應用角色並驗證 6/6 healthy
-- [ ] 經二次列清單核對後，清理線上 Jc 重複／泛用 `phrase_habit` 資料列
-- [ ] 執行 1–2 天實測指標對照（`deepseek-v4-pro` vs `gpt-6.1-sol`）與回報 owner
+- [x] Commit、push `local/customizations`、確認 GHCR 不可變 digest、部署 Coolify 四應用角色並驗證 6/6 healthy
+- [x] 經二次列清單核對與本機 JSON 備份後，清理線上 Jc 48 列純裸「啦」（15）／泛用「桃桃」（33）`phrase_habit` 資料列（`473 -> 425`）並更新 Jc `speaking_style`
+- [ ] 待 owner 試玩驗收與確認 Admin UI 滑桿（依 `Q5` 不做 `deepseek-v4-pro` vs `gpt-6.1-sol` 模型對照；驗收後將 `I-45` 標記 `done` 並封存）
+
+### 9.1 部署與驗證紀錄（2026-12-19，by Antigravity）
+
+- **Source commit：** `1736f2488a18ebb8eb471fcd93f459a1f64d6c62`（`local/customizations`，含 index 既有的 2 份文件封存 `git mv`）
+- **GHCR 不可變 digest：** `sha256:02bd0e4443a598e75bc797248b2dc4267fd549b9a69e5e7e0170c2f43404498e`（`app:sha-1736f24` 與 `app:local` 一致）
+- **Compose 備份：** `C:\Entertainment\yuralume\backups\coolify-compose-pre-1736f24.yml`（`8,285` bytes）；僅更新 `app`／`coordinator`／`worker`／`connector` 四應用角色，`postgresql` 與 `storage` 映像、volumes、secrets 維持不變
+- **線上驗證：** Coolify 6/6 `(healthy)`、`/health` 3× `200 {"status":"ok","site_settings_overlay":"db"}`、`/api/v1/system/version` `1736f2488a18...`、`/` `200`、`/api/v1/characters` `401`、代表性媒體 `200 image/png`（`2,374,390` bytes）、`alembic_version=r3l4ev0l10066`、4/4 `runtime_process_heartbeats` `healthy`（`1736f2488a18`）、雙 Telegram polling `enabled=t`/`no_err=t`、單一 lock owner `telegram-polling-47fa1131-8f06-4728-b5be-908df7200872`、近 5 分鐘四應用容器日誌無 error／traceback
+- **Jc 生產資料更新（已授權）：** 已先備份至本機非 repo 檔 `C:\Entertainment\yuralume\reviews\2026-12-19-coherence\jc-phrase-habit-cleanup-backup.json`；交易式刪除 48 列純裸「啦」（15）與泛用「桃桃」（33）`phrase_habit`（`473 -> 425`，讀回目標 ID 剩餘 `0`），並更新 Jc `speaking_style` 為 §5 Phase D3 核准文案（讀回一致）
 
 ---
 
@@ -338,3 +346,68 @@
 ### Q5：上線後的驗證順序與 Jc 角色卡 `speaking_style` 微調
 - 是否先用 **`deepseek-v4-pro`** 跑完整 Phase A–E 兩天確認改善幅度，再視結果對照 **`gpt-6.1-sol`**？
 - 是否採用 §5 Phase D3 建議的 Jc `speaking_style` 改寫文案（或你想再自行微調語氣）？
+
+---
+
+## 11. Phase F：對話活人感、反重複校準與主動訊息 20 張節奏抽牌（Approved，2026-12-20，by Antigravity）
+
+> **原則聲明：** 本節設計嚴格遵守「**不寫死任何單一角色名稱／寵物／愛好／人格模板**」、「**不限制任何話題（含寵物）**」、「**即時聊天不抽卡**」與 `identity.py:486` 的 **LLM-first 紅線**。所有設計維持 **zero DB migration**。
+
+### 11.1 實測證據與問題定義（2026-12-20）
+
+- **資料源：** `C:\Entertainment\yuralume\reviews\2026-12-20-conversation-review\dump.json`（`2026-12-19 23:35` 至 `2026-12-20 12:37`，唯讀抽取；僅記彙總統計與抽象模式，不貼原始對話逐字稿）。
+- **樣本：** 48 則跨通道訊息、20 輪 `chat` `turn_records`（含完整 assembled prompt）、4 則已送出主動訊息。
+- **正面成效：** 去 AI 味明確見效——角色省略號 `……` 歸零，官僚拼裝詞、反物理擬人動詞與遊戲數值對偶公式句幾乎消失。
+- **新增退化（「對話殺手」現象）：** 自 `12-20 09:35` 起逐步縮水成 9–17 字單句句點、略過圖片與打趣；主動訊息退化成 13 字無關聯純狀態廣播。
+- **四條根因（結構現況已同步記於 [chat-turn.md](docs/atlas/flows/chat-turn.md)）：**
+  1. `self_repetition` 審稿員僅看角色單側訊息（未看使用者說了什麼、未看 `speaking_style`），套用範例輸出「20/25 字內單句／不提寵物／不問句」，且純文字無 TTL／次數衰減並跨通道污染主動訊息。
+  2. 主動訊息後段短句指令（跨通道 `self_rep_hint` 與 `build_proactive_opener_rotation_hints` 鼓勵「15–25 字碎片短句」）壓過前段反句點原則。
+  3. 聊天 Prompt 多處疊加鼓勵「短短一句 10–25 字、可以只接一點、不必問句」，缺少「回應本輪訊息／圖片／打趣高於反重複提示」的優先序。
+  4. `reply_evidence.py` 缺乏「連續過短句點」反向觀測（連續無問句門檻高達 8 則）。
+
+### 11.2 通用架構原則
+
+1. **角色／世界觀／種族中立：** 不寫死任何角色名、寵物名、興趣或現代人類專屬詞彙，異世界／非人角色也能自然演繹。
+2. **嚴守 `identity.py:486` LLM-first 紅線：** Python 啟發式邏輯**禁止**讀取 `disposition` 個別欄位做 `if/else` 分支。
+3. **職責分工（owner 2026-12-20 拍板）：** **主動訊息**採 20 張 Roll-Card 抽牌製造多元變化；**即時聊天不抽卡**，完全依玩家當下聊天情況＋角色設定即時自然反應。
+4. **零話題／寵物限制：** 徹底移除 `extractor.txt` 中關於「同一話題／固定配角（如寵物）／不提寵物」的限制。
+
+### 11.3 Phase F 四大模組設計（零 DB migration）
+
+#### F1. `self_repetition` 審稿員重構＋TTL／次數衰減＋主動訊息解耦
+- `SelfRepetitionExtractorPort.extract` 與 `LLMSelfRepetitionExtractor.extract` 新增可選 `recent_messages`（成對 `使用者 / 角色` 片段）並傳入 `${speaking_style}`。
+- 重寫 `data/prompts/self_repetition/extractor.txt`：徹底移除寵物／話題限制與「25 字單句」範例；明文禁止字數上限、強制單句／禁第二段、全面禁用表情或問句、封殺使用者剛提起的主題；聚焦修辭骨架／固定起手與收尾套路／AI 腔語病，無明顯病症即回 `無`。
+- `self_repetition_store.py` 沿用 `self_rep_hint:` KV 鍵改存 JSON `{"hint", "created_at_epoch", "remaining_uses"}`：最多生效 **2 輪聊天** 或 **45 分鐘 TTL**，舊版純文字自動視為過期忽略。
+- 主動訊息徹底與聊天室 `self_rep_hint` 解耦。
+
+#### F2. 主動訊息 20 張世界觀／種族中立 Roll-Card 牌組（`rhythm_cards.py`）
+- 新增 `src/kokoro_link/infrastructure/diversity/rhythm_cards.py`（零 migration；最近 4 張抽過之牌 ID 透過 `app_runtime_settings` 前綴 `rhythm_deck:` 失敗容錯共享，於 volatile 區注入，不影響 KV-cache 前綴）。
+- 5 大類共 **20 張**（避開最近 **4** 張）：
+  - **A. 眼前當下與環境感官（4 張）**：`moment_and_gap`、`sensory_scene`、`mid_activity_twist`、`quiet_pause_thought`
+  - **B. 外界資訊與世界見聞（3 張）**：`world_news_or_lore`（條件自適應：`world_awareness_enabled && has_world_event_seed` → 真實新聞觀點；`world_frame != "modern"` → 貼合世界觀的輕量傳聞／見聞，不改寫主線／不捏造永久 NPC；現代角關閉新聞或無新聞種子時自動跳過）、`interest_or_craft_tidbit`、`ambient_observation`
+  - **C. 輕快互動與玩心（4 張）**：`crisp_hook`、`playful_tease`、`passing_odd_thought`、`light_vent`
+  - **D. 雙向好奇與共同連結（5 張）**：`memory_callback`、`specific_curiosity`、`small_opinion_ask`、`small_invitation`、`reminded_of_you`
+  - **E. 溫度、延伸與自由呼吸（4 張）**：`extended_share`、`quiet_presence`、`candid_glimpse`、`free_flow`
+- **統一軟護欄：** `不限話題；完全依角色自身的世界觀、種族／身份、性格、說話風格與當下狀態自然演繹；若當下有更迫切的情緒、行程或劇情動機，以真實情境優先，不硬套牌面。`
+- **即時聊天不抽卡**（保留純即時反應）。
+
+#### F3. 聊天與主動訊息 Prompt 平衡
+- `sections/dialogue.py` 與 `chat/instructions_footer_style.txt`：移除把「10–25 字單句」當預設的暗示，明示篇幅與熱度由「角色自身設定＋當下精力＋對方本輪訊息熱度」決定；`_render_self_repetition_hint_block` 加上最高優先序：**回應對方本輪訊息（含圖片、打趣與情緒）永遠優先於反重複提示**。
+- `proactive/decider_instructions.txt` 與 `decider_instructions_style.txt`：移除「15–30 字碎片念頭」引導，保留精簡的反純狀態廣播句點原則，長短與切角變化交由 20 張主動節奏牌。
+- `reply_evidence.py::build_proactive_opener_rotation_hints`：移除 `cv < 0.18` 逼寫「15–25 字碎片短句」指令，保留 3 條輕量防跳針觀測（同稱呼起手、`……`、問句／二選一）。
+
+#### F4. `reply_evidence.py` 平衡反向觀測（角色中立）
+- 文字聊天最近連續 **3 則**皆 `<= 22` 字、單段、無問句時注入軟提醒（明確尊重冷淡省話型角色設定）。
+- 連續無問句觀測門檻由 **8 則**微調為 **6 則**，語氣改為角色中立。
+
+### 11.4 實作檢核清單（Phase F）
+
+- [ ] F1：`self_repetition_store.py` JSON + 45 分鐘 TTL + 2 輪上限 + 舊版純文字忽略
+- [ ] F1：`contracts/self_repetition.py`、`null_extractor.py`、`llm_extractor.py`、`extractor.txt`（成對上下文、`speaking_style`、零寵物／話題限制、禁字數上限與單句命令）
+- [ ] F1：`chat_service.py` 傳入成對訊息＋快取 TTL／次數衰減；主動訊息解耦 `self_rep_hint`
+- [ ] F2：新增 `rhythm_cards.py`（20 張主動牌、條件自適應 `world_news_or_lore`、避開最近 4 張、`rhythm_deck:` KV）並接線 `ProactiveContext`／`ProactiveDispatcher`／`LLMProactiveDecider`
+- [ ] F3：`dialogue.py`、`instructions_footer_style.txt`、`decider_instructions.txt`、`decider_instructions_style.txt`、`build_proactive_opener_rotation_hints` 平衡調整
+- [ ] F4：`reply_evidence.py` 連續 3 則 `<= 22` 字軟提醒＋連續無問句門檻 `8 -> 6`
+- [ ] 單元測試（新增 `test_phase_f_rhythm_and_repetition.py`、更新 `test_speech_diversity_and_prose_i45.py` 與 `prompt_golden/`）＋ `atlas_check.py` ＋ `fork_delta_check.py`
+- [ ] 更新 `docs/atlas/flows/chat-turn.md`、`docs/atlas/flows/proactive-message.md`、`FORK_DELTA.md`、`FEATURE_MANUAL.md`
+- [ ] Commit、push、GHCR digest、Coolify 部署與正式機驗證

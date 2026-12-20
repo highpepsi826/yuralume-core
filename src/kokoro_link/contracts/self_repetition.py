@@ -43,9 +43,14 @@ class SelfRepetitionExtractorPort(Protocol):
         *,
         character: Character,
         recent_assistant_messages: Sequence[Message],
+        recent_messages: Sequence[Message] | None = None,
     ) -> str:
         """Return a short anti-repetition hint, or empty string when
         the LLM judges there's nothing worth flagging.
+
+        ``recent_messages`` optionally provides paired user+assistant turns
+        so the reviewer can tell whether the character is repeating its own
+        template versus naturally answering the player's current topic.
 
         Implementations should fail-soft: any exception or unparseable
         output → return empty string so the caller can simply skip the

@@ -79,6 +79,8 @@ sources:
   - src/kokoro_link/infrastructure/prompt/sections/order.py
   - src/kokoro_link/infrastructure/prompt/prose_naturalness.py
   - src/kokoro_link/application/services/self_repetition_store.py
+  - src/kokoro_link/infrastructure/self_repetition/llm_extractor.py
+  - src/kokoro_link/infrastructure/diversity/rhythm_cards.py
   - src/kokoro_link/contracts/llm.py
   - src/kokoro_link/application/services/auto_consolidation_trigger.py
   - src/kokoro_link/application/services/memory_consolidation_service.py
@@ -113,6 +115,11 @@ symbols:
   - src/kokoro_link/infrastructure/diversity/reply_evidence.py::build_reply_diversity_evidence
   - src/kokoro_link/infrastructure/prompt/weather_freshness.py::render_weather_fact_lines
   - src/kokoro_link/application/services/chat_service.py::_maybe_schedule_repetition_check
+  - src/kokoro_link/application/services/chat_service.py::_do_repetition_check
+  - src/kokoro_link/infrastructure/self_repetition/llm_extractor.py::LLMSelfRepetitionExtractor
+  - src/kokoro_link/application/services/self_repetition_store.py::write_shared_self_repetition_hint
+  - src/kokoro_link/application/services/self_repetition_store.py::read_shared_self_repetition_hint
+  - src/kokoro_link/infrastructure/diversity/rhythm_cards.py::select_proactive_rhythm_card
   - src/kokoro_link/application/services/chat_service.py::_reply_quality_risk_score
   - src/kokoro_link/application/services/dialogue_checkpoint/window.py::PROMPT_RAW_TAIL_MESSAGES
   - src/kokoro_link/bootstrap/settings.py::MINIMUM_DIALOGUE_WINDOW_MESSAGES
@@ -823,6 +830,7 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
 - **共同活動證據盲區（`PF-22`，Phase 1 已修於 2026-12-19，by Antigravity）**：`shared_activity_evidence.py::derive_shared_activity_evidence` 原僅以單一 `CharacterState.last_active_at` 判定 `[activity.start_at, activity.end_at)`，導致過夜睡眠與事後發訊（`ONLY_AFTER`）必判 `UNVERIFIED`。現已擴充 `has_user_message_in_window`（`ScheduleMemorializer` 與 `feed_candidates.py::FeedCandidateCollector._collect_schedule` 查詢跨通道 `messages` 區間證據）與 `assume_confirmed_shared_occurred=True`（`operator_confirmed_shared` 無反證即判 `VERIFIED`，配合 `llm_aftermath.py` 一致文案；`pending`/`expired`/`wish` 維持 `SOLO_ONLY`）。`operator_invite_expired` 在 `_SOLO_ONLY_ROLES` 中仍不核對實際對話。
 - **`idle_drift` 與跨日排程（`PF-23`，Phase 2 已修於 2026-12-19，by Antigravity）**：`chat_service.py::_maybe_apply_idle_drift` 現透過 `_adjust_idle_minutes_for_schedule`／`_effective_idle_minutes_excluding_sleep_and_shared` 扣除覆蓋的睡眠／休息與 `operator_confirmed_shared` 區間（超過 48h 的長離線維持原值）；`schedule_service.py::_build_overnight_carryover_note` 與 `schedule/llm_planner.py::_build_prompt` 已承接前一晚 `>= 21:00` 或跨日的共同活動／睡眠地點與深夜 `stage` 同場紀錄。
 - **`prompt_material_digest` 時區與未來節拍（`PF-24`，Phase 1 已修於 2026-12-19，by Antigravity）**：`chat_service.py::_digest_emotion_lines` 與 `_digest_feed_lines` 現已依 `_operator_timezone(operator)` 轉為本地時區後再 `.isoformat(timespec="minutes")`；`_digest_story_arc_lines` 已移除未來 `upcoming_arc_beats`，僅保留 `arc.title` 與 `arc.premise`。
+- **`self_repetition` 審稿員重構、TTL／次數衰減與主動訊息解耦（`I-45` Phase F 已實作，2026-12-20，by Antigravity）**：針對 `1e5690a` 查證之單側視野與無衰減問題，現已改為 `chat_service.py::_do_repetition_check` 傳入成對 `recent_messages` 與角色 `speaking_style` 給 `LLMSelfRepetitionExtractor.extract`；`data/prompts/self_repetition/extractor.txt` 已移除寵物／話題限制並明禁字數上限與強制單句；`self_repetition_store.py` 改存 JSON（`45 分鐘 TTL` ＋ `remaining_uses=2`，舊版純文字自動忽略）；聊天側 `_render_self_repetition_hint_block` 標示「回應本輪訊息／圖片／打趣永遠優先」；**即時聊天維持不抽卡**。主動訊息側已完全解耦聊天室 `self_rep_hint`（見 `proactive-message.md`）。
 - **互動熱度表截斷與里程碑迴圈（`PF-25`，Phase 1 已修於 2026-12-19，by Antigravity）**：`interaction_strength_calculator.py::InteractionStrengthCalculator` 現已改查 `MessageRow`（join `ConversationRow`，`role='user'`），不再受 `sa_turn_journal_repository.py::SaTurnJournalRepository.prune_for_conversation(keep=5)` 截斷影響；`relationship_milestone_service.py::RelationshipMilestoneService._latest_band` 現掃描最近 50 筆 `RELATIONSHIP_MILESTONE` 直到找到最新含 `band:` tag 之列。
 - **視角規則、品質守門與記憶排序（`PF-27`，Phase 3 已修於 2026-12-19，by Antigravity）**：`dialogue.py::_render_response_format_instruction` stage 分支已明確要求 `*...*` 動作／感官描寫使用第一人稱「我」（`messaging` 分支不變）；`novelty_gate/gate.txt` 已加入直接問句與親密情感延續豁免，且 `chat_service.py::_reply_quality_risk_score` 將非衝突語域下的 `emotional_intensity` 權重調為 `0.70`；`infrastructure/memory/ranker.py::rank_hybrid` 支援 `reserved_recent_slots=2`（24h、`salience >= 0.70`），配合 `_MEMORY_PROMPT_TOP_K=10` 保留原 8 格語意贏家＋2 格近 24h 高顯著度保底。
 

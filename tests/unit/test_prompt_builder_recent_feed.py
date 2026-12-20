@@ -178,7 +178,7 @@ def test_recent_feed_block_stays_before_self_repetition_rails() -> None:
     )
 
     assert prompt.index("你最近在動態牆") < prompt.index("你最近 5 輪自己的回覆結構指紋")
-    assert prompt.index("你最近在動態牆") < prompt.index("你近期回覆中已被偵測到的重複傾向")
+    assert prompt.index("你最近在動態牆") < prompt.index("你近期發言中已被偵測到的文體重複傾向")
 
 
 def test_recent_feed_block_marks_material_as_fact_reference_not_style_sample() -> None:

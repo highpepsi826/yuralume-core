@@ -40,6 +40,7 @@ symbols:
   - src/kokoro_link/infrastructure/proactive/llm_decider.py::_build_prompt
   - src/kokoro_link/application/services/proactive_dispatcher.py::_proactive_gate_context
   - src/kokoro_link/infrastructure/diversity/reply_evidence.py::build_proactive_opener_rotation_hints
+  - src/kokoro_link/infrastructure/diversity/rhythm_cards.py::select_proactive_rhythm_card
 ---
 
 # 流程：主動訊息
@@ -175,11 +176,11 @@ hosted overlay 不需要新增同步的佔位。
 - **Phase 2 已修（`PF-26`，2026-12-19，by Antigravity）：** `HeuristicProactiveGate` 維持 10 分鐘冷卻不變；`ProactiveDispatcher` 已補入 `_effective_idle_minutes`（併查最新落庫訊息）、`_recent_stage_activity`（60 分鐘內於 `_summarize_recent_dialogue` 注入 `【同場互動狀態】`）、送出前 `_pre_delivery_freshness_block_reason` 二次新鮮度檢查（中止競態推播並記 `GATE_BLOCKED`）及 `has_recent_sent_attempt_in_window`。
 - `PendingFollowUpDispatcher._should_skip_duplicate_morning_promise` 於清晨 05:00–11:59 檢查同窗已發過早安主動訊息且無媒體義務時，直接取消重複的 `SCHEDULED_PROMISE`。
 
-## 主動訊息反重複、輪換與語感實況（`I-45`／`F-34` 已實作，2026-12-19，by Antigravity）
+## 主動訊息反重複、20 張節奏抽牌與語感實況（`I-45`／`F-34` Phase F，2026-12-20，by Antigravity）
 
-- `infrastructure/proactive/llm_decider.py::_build_prompt` 現已共用 `PROSE_NATURALNESS_LINES`、接收 `self_repetition_hint` 與 `reply_evidence.py::build_proactive_opener_rotation_hints` 正向輪換建議，並過濾 `used_story_event_ids_today`；`data/prompts/proactive/decider_instructions_style.txt` 與 `decider_instructions.txt` 已鬆綁 40–80 字窄幅與二選一問句傾向。
-- `application/services/proactive_dispatcher.py::_proactive_gate_context` 現已傳入共享 `self_repetition_hint`（不再硬編空字串），`_proactive_diversity_evidence_async` 計算 cadence 與 embedding 自相似（embedder 可用時），並於 `SENT` attempt metadata 記錄 `used_story_event_ids`（搭配 bigram fallback 識別舊列）。
-- `LLMProactiveDecider` 透過 `site_settings_holder.llm_sampling` 套用聊天／主動共用採樣參數，品質重試（`is_quality_retry=True`）自動昇溫。
+- **解耦聊天 `self_rep_hint`**：`ProactiveDispatcher` 與 `LLMProactiveDecider._build_prompt` 已不再注入聊天室 `self_repetition_hint`，避免聊天的局部文體修補指令壓縮主動訊息。
+- **20 張世界觀／種族中立 Roll-Card 牌組**：`infrastructure/diversity/rhythm_cards.py::select_proactive_rhythm_card` 分 5 大類共 20 張牌（避開最近 4 張，經 `app_runtime_settings` 獨立前綴 `rhythm_deck:` 失敗容錯共享；不碰 `CharacterDisposition` 欄位）；其中 `world_news_or_lore` 條件自適應：`world_awareness_enabled && has_world_event_seed` → 真實新聞觀點、`world_frame != "modern"` → 輕量架空見聞／傳聞（不改寫主線／不捏造永久 NPC）、現代角關閉新聞或無新聞種子則排除。
+- **其餘既有機制**：`LLMProactiveDecider._build_prompt` 共用 `PROSE_NATURALNESS_LINES` 與 `reply_evidence.py::build_proactive_opener_rotation_hints`（已移除 `15–25 字碎片短句` 等長縮短指令，僅留稱呼起手／`……`／問句二選一），並過濾 `used_story_event_ids_today`；`LLMProactiveDecider` 透過 `site_settings_holder.llm_sampling` 套用聊天／主動共用採樣參數，品質重試（`is_quality_retry=True`）自動昇溫。
 
 ## 相關
 

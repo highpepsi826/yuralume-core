@@ -21,5 +21,6 @@ class NullSelfRepetitionExtractor(SelfRepetitionExtractorPort):
         *,
         character: Character,
         recent_assistant_messages: Sequence[Message],
+        recent_messages: Sequence[Message] | None = None,
     ) -> str:
         return ""
