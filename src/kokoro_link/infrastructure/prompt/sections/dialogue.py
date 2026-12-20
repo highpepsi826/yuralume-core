@@ -26,6 +26,9 @@ from kokoro_link.domain.value_objects.presence_frame import (
 from kokoro_link.infrastructure.localization.fallback_texts import (
     localized_fallback_text,
 )
+from kokoro_link.infrastructure.prompt.character_identity import (
+    render_character_voice_anchor_lines,
+)
 from kokoro_link.infrastructure.prompt.open_loops import (
     render_open_loops_lines,
 )
@@ -790,26 +793,8 @@ def _latest_user_message(ctx: PromptSectionContext) -> list[str]:
 
 
 def _render_character_voice_anchor_block(character: Character) -> list[str]:
-    """Render a compact volatile voice anchor right before the footer.
-
-    Only reads ``personality`` and ``speaking_style`` — never reads
-    ``CharacterDisposition`` (LLM-first boundary, see ``identity.py``).
-    """
-    personality_items = [
-        item.strip() for item in (character.personality or ()) if item and item.strip()
-    ]
-    speaking_style = (character.speaking_style or "").strip()
-    parts: list[str] = []
-    if personality_items:
-        parts.append(f"性格「{_clip('、'.join(personality_items[:6]), 80)}」")
-    if speaking_style:
-        parts.append(f"說話風格「{_clip(speaking_style, 140)}」")
-    if not parts:
-        return []
-    return [
-        "回應前對齊角色本色（不要滑向泛用暖男／甜美客服腔，也不必硬演標籤）：",
-        f"- {'；'.join(parts)}",
-    ]
+    """Render a compact volatile voice anchor right before the footer."""
+    return render_character_voice_anchor_lines(character)
 
 
 def _character_voice_anchor(ctx: PromptSectionContext) -> list[str]:

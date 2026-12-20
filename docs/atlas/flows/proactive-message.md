@@ -15,6 +15,7 @@ sources:
   - src/kokoro_link/infrastructure/diversity/reply_evidence.py
   - src/kokoro_link/contracts/proactive.py
   - src/kokoro_link/infrastructure/prompt/current_intent.py
+  - src/kokoro_link/infrastructure/prompt/character_identity.py
   - src/kokoro_link/application/services/current_intent_reconciler.py
   - src/kokoro_link/application/services/chat_service.py
   - src/kokoro_link/application/services/proactive_delivery/local_adapter.py
@@ -41,6 +42,7 @@ symbols:
   - src/kokoro_link/application/services/proactive_dispatcher.py::_proactive_gate_context
   - src/kokoro_link/infrastructure/diversity/reply_evidence.py::build_proactive_opener_rotation_hints
   - src/kokoro_link/infrastructure/diversity/rhythm_cards.py::select_proactive_rhythm_card
+  - src/kokoro_link/infrastructure/prompt/character_identity.py::render_character_voice_anchor_lines
 ---
 
 # 流程：主動訊息
@@ -180,7 +182,7 @@ hosted overlay 不需要新增同步的佔位。
 
 - **解耦聊天 `self_rep_hint`**：`ProactiveDispatcher` 與 `LLMProactiveDecider._build_prompt` 已不再注入聊天室 `self_repetition_hint`，避免聊天的局部文體修補指令壓縮主動訊息。
 - **20 張世界觀／種族中立 Roll-Card 牌組**：`infrastructure/diversity/rhythm_cards.py::select_proactive_rhythm_card` 分 5 大類共 20 張牌（避開最近 4 張，經 `app_runtime_settings` 獨立前綴 `rhythm_deck:` 失敗容錯共享；不碰 `CharacterDisposition` 欄位）；其中 `world_news_or_lore` 條件自適應：`world_awareness_enabled && has_world_event_seed` → 真實新聞觀點、`world_frame != "modern"` → 輕量架空見聞／傳聞（不改寫主線／不捏造永久 NPC）、現代角關閉新聞或無新聞種子則排除。
-- **其餘既有機制**：`LLMProactiveDecider._build_prompt` 共用 `PROSE_NATURALNESS_LINES` 與 `reply_evidence.py::build_proactive_opener_rotation_hints`（已移除 `15–25 字碎片短句` 等長縮短指令，僅留稱呼起手／`……`／問句二選一），並過濾 `used_story_event_ids_today`；`LLMProactiveDecider` 透過 `site_settings_holder.llm_sampling` 套用聊天／主動共用採樣參數，品質重試（`is_quality_retry=True`）自動昇溫。
+- **其餘既有機制**：`LLMProactiveDecider._build_prompt` 共用 `PROSE_NATURALNESS_LINES`（含 Phase G 第 5 條：文青「卻像／彷彿」反差比喻與「感嘆＋比喻＋你會不會…」三段式約束）與 `reply_evidence.py::build_proactive_opener_rotation_hints`（已移除 `15–25 字碎片短句` 等長縮短指令，僅留稱呼起手／`……`／問句二選一），並在 `decider_instructions` 之前插入共用 2 行尾端聲線錨點 `character_identity.py::render_character_voice_anchor_lines`（僅讀 `personality`＋`speaking_style`，2026-12-20，by Antigravity）；另過濾 `used_story_event_ids_today`，`LLMProactiveDecider` 透過 `site_settings_holder.llm_sampling` 套用聊天／主動共用採樣參數，品質重試（`is_quality_retry=True`）自動昇溫。
 
 ## 相關
 

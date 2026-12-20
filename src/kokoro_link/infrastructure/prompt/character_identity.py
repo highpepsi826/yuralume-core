@@ -12,6 +12,38 @@ from __future__ import annotations
 from kokoro_link.domain.entities.character import Character
 
 _MAX_IDENTITY_CHARS = 160
+_MAX_VOICE_PERSONALITY_CHARS = 80
+_MAX_VOICE_STYLE_CHARS = 140
+
+
+def render_character_voice_anchor_lines(character: Character) -> list[str]:
+    """Return a compact 2-line voice anchor for chat & proactive generation tails.
+
+    Reads only ``personality`` and ``speaking_style`` — never reads
+    ``CharacterDisposition`` (LLM-first boundary, see ``sections/identity.py``).
+    """
+
+    personality_items = [
+        item.strip() for item in (character.personality or ()) if item and item.strip()
+    ]
+    speaking_style = (character.speaking_style or "").strip()
+    parts: list[str] = []
+    if personality_items:
+        joined = "、".join(personality_items[:6])
+        if len(joined) > _MAX_VOICE_PERSONALITY_CHARS:
+            joined = joined[:_MAX_VOICE_PERSONALITY_CHARS].rstrip() + "..."
+        parts.append(f"性格「{joined}」")
+    if speaking_style:
+        style = speaking_style
+        if len(style) > _MAX_VOICE_STYLE_CHARS:
+            style = style[:_MAX_VOICE_STYLE_CHARS].rstrip() + "..."
+        parts.append(f"說話風格「{style}」")
+    if not parts:
+        return []
+    return [
+        "回應前對齊角色本色（不要滑向泛用暖男／甜美客服腔，也不必硬演標籤）：",
+        f"- {'；'.join(parts)}",
+    ]
 
 
 def render_character_identity_lines(character: Character) -> list[str]:

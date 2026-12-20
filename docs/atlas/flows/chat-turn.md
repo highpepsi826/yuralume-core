@@ -79,6 +79,7 @@ sources:
   - src/kokoro_link/infrastructure/prompt/sections/order.py
   - src/kokoro_link/infrastructure/prompt/prose_naturalness.py
   - src/kokoro_link/infrastructure/prompt/state_tone.py
+  - src/kokoro_link/infrastructure/prompt/character_identity.py
   - src/kokoro_link/application/services/self_repetition_store.py
   - src/kokoro_link/infrastructure/self_repetition/llm_extractor.py
   - src/kokoro_link/infrastructure/diversity/rhythm_cards.py
@@ -228,6 +229,7 @@ symbols:
   - src/kokoro_link/application/services/operator_persona_service.py::OperatorPersonaService
   - src/kokoro_link/application/services/operator_persona_service.py::_clean_persona_value_for_prompt
   - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_character_voice_anchor
+  - src/kokoro_link/infrastructure/prompt/character_identity.py::render_character_voice_anchor_lines
   - src/kokoro_link/infrastructure/behavior/llm_phrase_habit_extractor.py::is_filtered_phrase_habit
 ---
 
@@ -840,7 +842,7 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
 - **`self_repetition` 審稿員重構、TTL／次數衰減與主動訊息解耦（`I-45` Phase F 已實作，2026-12-20，by Antigravity）**：針對 `1e5690a` 查證之單側視野與無衰減問題，現已改為 `chat_service.py::_do_repetition_check` 傳入成對 `recent_messages` 與角色 `speaking_style` 給 `LLMSelfRepetitionExtractor.extract`；`data/prompts/self_repetition/extractor.txt` 已移除寵物／話題限制並明禁字數上限與強制單句；`self_repetition_store.py` 改存 JSON（`45 分鐘 TTL` ＋ `remaining_uses=2`，舊版純文字自動忽略）；聊天側 `_render_self_repetition_hint_block` 標示「回應本輪訊息／圖片／打趣永遠優先」；**即時聊天維持不抽卡**。主動訊息側已完全解耦聊天室 `self_rep_hint`（見 `proactive-message.md`）。
 - **互動熱度表截斷與里程碑迴圈（`PF-25`，Phase 1 已修於 2026-12-19，by Antigravity）**：`interaction_strength_calculator.py::InteractionStrengthCalculator` 現已改查 `MessageRow`（join `ConversationRow`，`role='user'`），不再受 `sa_turn_journal_repository.py::SaTurnJournalRepository.prune_for_conversation(keep=5)` 截斷影響；`relationship_milestone_service.py::RelationshipMilestoneService._latest_band` 現掃描最近 50 筆 `RELATIONSHIP_MILESTONE` 直到找到最新含 `band:` tag 之列。
 - **視角規則、品質守門與記憶排序（`PF-27`，Phase 3 已修於 2026-12-19，by Antigravity）**：`dialogue.py::_render_response_format_instruction` stage 分支已明確要求 `*...*` 動作／感官描寫使用第一人稱「我」（`messaging` 分支不變）；`novelty_gate/gate.txt` 已加入直接問句與親密情感延續豁免，且 `chat_service.py::_reply_quality_risk_score` 將非衝突語域下的 `emotional_intensity` 權重調為 `0.70`；`infrastructure/memory/ranker.py::rank_hybrid` 支援 `reserved_recent_slots=2`（24h、`salience >= 0.70`），配合 `_MEMORY_PROMPT_TOP_K=10` 保留原 8 格語意贏家＋2 格近 24h 高顯著度保底。
-- **人設錨點、狀態語氣、`phrase_habit` 過濾與 `operator_persona` 渲染期剝離（`I-45` Phase G 已實作，2026-12-20，by Antigravity）**：`sections/order.py::SECTION_ORDER` 於 `latest_user_message` 與 `instructions_footer` 之間新增 volatile 區塊 `character_voice_anchor`（`dialogue.py::_character_voice_anchor`，僅讀 `personality` 與 `speaking_style`，不觸及 `CharacterDisposition` 且不動 stable prefix）；`state_tone.py::affection_tone(>=80)` 與 `energy_tone(>=70)` 已去模板化改回角色中立描述；`llm_phrase_habit_extractor.py::is_filtered_phrase_habit` 已擴充為 5 類防自我污染過濾並收斂 `_build_prompt`（寧缺勿濫、移除動作小癖好），且 `chat_service.py::_load_phrase_habit_lines` 預讀上限調為 `25`；`PROSE_NATURALNESS_LINES` 新增第 5 條（僅聊天／主動，不動創作層）；`OperatorPersonaService` 透過 `_clean_persona_value_for_prompt` 於渲染期剝離尾端免責附註（不改寫資料庫、空值回退原值），同步收斂 `persona/extractor.txt`、`consolidator.txt` 與 `schedule/planner.txt` rule 10。
+- **人設錨點、狀態語氣、`phrase_habit` 過濾與 `operator_persona` 渲染期剝離（`I-45` Phase G 已實作，2026-12-20，by Antigravity）**：`sections/order.py::SECTION_ORDER` 於 `latest_user_message` 與 `instructions_footer` 之間新增 volatile 區塊 `character_voice_anchor`（`dialogue.py::_character_voice_anchor` 委派共用 `character_identity.py::render_character_voice_anchor_lines`，僅讀 `personality` 與 `speaking_style`，不觸及 `CharacterDisposition` 且不動 stable prefix）；`state_tone.py::affection_tone(>=80)` 與 `energy_tone(>=70)` 已去模板化改回角色中立描述；`llm_phrase_habit_extractor.py::is_filtered_phrase_habit` 已擴充為 5 類防自我污染過濾並收斂 `_build_prompt`（寧缺勿濫、移除動作小癖好），且 `chat_service.py::_load_phrase_habit_lines` 預讀上限調為 `25`；`PROSE_NATURALNESS_LINES` 新增第 5 條（僅聊天／主動，含文青「卻像／彷彿」反差比喻與「感嘆＋比喻＋你會不會…」三段式約束，不動創作層）；`OperatorPersonaService` 透過 `_clean_persona_value_for_prompt` 於渲染期剝離尾端免責附註（不改寫資料庫、空值回退原值），同步收斂 `persona/extractor.txt`、`consolidator.txt` 與 `schedule/planner.txt` rule 10。
 
 ### 自動記憶整併移轉至 `worker` 排程與 `pgvector` HNSW 增量聚類（PF-28 已修，2026-12-20，by Antigravity）
 

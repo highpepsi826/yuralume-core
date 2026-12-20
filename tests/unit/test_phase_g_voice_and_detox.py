@@ -14,14 +14,19 @@ from kokoro_link.application.services.operator_persona_service import (
     _clean_persona_value_for_prompt,
 )
 from kokoro_link.bootstrap.settings import PersonaSettings
+from kokoro_link.contracts.proactive import ProactiveContext
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.value_objects.character_state import CharacterState
+from kokoro_link.domain.value_objects.proactive_trigger import ProactiveTrigger
 from kokoro_link.domain.entities.conversation import MessageContentMode
 from kokoro_link.domain.entities.operator_persona import OperatorPersona
 from kokoro_link.domain.value_objects.profile_field import EvidenceRef, ProfileField
 from kokoro_link.infrastructure.behavior.llm_phrase_habit_extractor import (
     _build_prompt,
     is_filtered_phrase_habit,
+)
+from kokoro_link.infrastructure.proactive.llm_decider import (
+    _build_prompt as build_proactive_prompt,
 )
 from kokoro_link.infrastructure.prompt.prose_naturalness import (
     FICTION_PROSE_COMPACT_LINES,
@@ -154,6 +159,8 @@ def test_g3_prose_naturalness_rule_5_is_chat_only() -> None:
     assert len(PROSE_NATURALNESS_LINES) == 2 + len(SHARED_PROSE_CORE_LINES) + 1
     rule5 = PROSE_NATURALNESS_LINES[-1]
     assert rule5.startswith("  5.")
+    assert "卻像／彷彿" in rule5
+    assert "你會不會" in rule5
     assert "廣告文案" in rule5
     assert "百科定義" in rule5
     assert "emoji" in rule5
@@ -161,10 +168,64 @@ def test_g3_prose_naturalness_rule_5_is_chat_only() -> None:
     fiction_text = "\n".join(FICTION_PROSE_LINES)
     compact_text = "\n".join(FICTION_PROSE_COMPACT_LINES)
     shared_text = "\n".join(SHARED_PROSE_CORE_LINES)
-    for needle in ("廣告文案", "百科定義", "免得亂猜"):
+    for needle in ("廣告文案", "百科定義", "免得亂猜", "卻像／彷彿", "你會不會"):
         assert needle not in fiction_text
         assert needle not in compact_text
         assert needle not in shared_text
+
+
+def test_g2_proactive_prompt_includes_tail_voice_anchor_before_instructions() -> None:
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
+    char = Character.create(
+        name="Aria",
+        summary="Test",
+        personality=["冷靜", "寡言"],
+        interests=[],
+        boundaries=[],
+        state=CharacterState(emotion="neutral", affection=50, trust=50, fatigue=10, energy=80),
+        speaking_style="短句直說，不用文青反差比喻。",
+    )
+    ctx = ProactiveContext(
+        character=char,
+        trigger=ProactiveTrigger.TICK,
+        now=now,
+        current_activity=None,
+        upcoming_activities=[],
+        schedule=None,
+        idle_minutes=30.0,
+        sent_today=0,
+        last_proactive_at=None,
+    )
+    prompt = build_proactive_prompt(ctx)
+    anchor_pos = prompt.index("回應前對齊角色本色")
+    assert "冷靜、寡言" in prompt[anchor_pos:]
+    assert "短句直說，不用文青反差比喻。" in prompt[anchor_pos:]
+    assert "卻像／彷彿" in prompt
+    assert prompt.index("卻像／彷彿") < anchor_pos
+
+    blank_char = Character.create(
+        name="Blank",
+        summary="Test",
+        personality=[],
+        interests=[],
+        boundaries=[],
+        state=CharacterState(emotion="neutral", affection=50, trust=50, fatigue=10, energy=80),
+        speaking_style="",
+    )
+    blank_prompt = build_proactive_prompt(
+        ProactiveContext(
+            character=blank_char,
+            trigger=ProactiveTrigger.TICK,
+            now=now,
+            current_activity=None,
+            upcoming_activities=[],
+            schedule=None,
+            idle_minutes=30.0,
+            sent_today=0,
+            last_proactive_at=None,
+        ),
+    )
+    assert "回應前對齊角色本色" not in blank_prompt
 
 
 # ---- G4: persona disclaimer stripping & prompt templates -------------------

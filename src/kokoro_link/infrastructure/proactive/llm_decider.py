@@ -43,6 +43,7 @@ from kokoro_link.domain.value_objects.tool_call import ToolCall
 from kokoro_link.domain.value_objects.timezone import to_timezone
 from kokoro_link.infrastructure.prompt.character_identity import (
     render_character_identity_lines,
+    render_character_voice_anchor_lines,
 )
 from kokoro_link.infrastructure.prompt.current_intent import (
     render_current_intent_fact_lines,
@@ -653,6 +654,10 @@ def _build_prompt(context: ProactiveContext) -> str:
         sections.append("\n".join(rot_lines))
 
     sections.append("\n".join(PROSE_NATURALNESS_LINES))
+
+    voice_anchor = render_character_voice_anchor_lines(character)
+    if voice_anchor:
+        sections.append("\n".join(voice_anchor))
 
     sections.append(get_default_loader().render(
         "proactive/decider_instructions",
