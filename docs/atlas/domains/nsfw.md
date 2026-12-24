@@ -5,25 +5,38 @@ verified_at_commit: 6da0c57
 verified_at: 2026-11-22
 sources:
   - src/kokoro_link/application/services/nsfw_mode.py
+  - src/kokoro_link/application/services/nsfw_local_gate.py
+  - src/kokoro_link/application/services/messaging_dispatcher.py
   - src/kokoro_link/domain/value_objects/content_flow.py
   - src/kokoro_link/domain/entities/conversation.py
   - src/kokoro_link/contracts/nsfw_safe_summary.py
+  - src/kokoro_link/contracts/novelty_gate.py
   - src/kokoro_link/infrastructure/dialogue/llm_safe_summary.py
+  - src/kokoro_link/infrastructure/llm/openai_compatible.py
   - src/kokoro_link/api/routes/nsfw_mode.py
   - src/kokoro_link/application/services/active_llm_provider.py
   - src/kokoro_link/application/services/active_image_provider.py
   - src/kokoro_link/infrastructure/prompt/default.py
+  - src/kokoro_link/infrastructure/prompt/register_blocks.py
+  - src/kokoro_link/infrastructure/prompt/llm_novelty_gate.py
   - src/kokoro_link/infrastructure/prompt/sections/context.py
+  - src/kokoro_link/infrastructure/prompt/sections/dialogue.py
+  - src/kokoro_link/infrastructure/prompt/sections/identity.py
   - src/kokoro_link/infrastructure/prompt/sections/intimacy.py
   - src/kokoro_link/infrastructure/prompt/sections/order.py
+  - src/kokoro_link/infrastructure/prompt/sections/registry.py
+  - src/kokoro_link/infrastructure/prompt/sections/schedule.py
   - src/kokoro_link/infrastructure/prompt/sections/state.py
   - src/kokoro_link/infrastructure/post_turn/llm_processor.py
   - frontend/src/composables/useNsfwMode.ts
+  - frontend/src/components/NsfwModeTargetSetting.vue
   - frontend/src/components/NsfwStructuralFeaturesFields.vue
   - frontend/src/utils/nsfwStructuralFeatures.ts
 symbols:
   - src/kokoro_link/application/services/nsfw_mode.py::NsfwModeService
   - src/kokoro_link/application/services/nsfw_mode.py::NsfwModeTarget
+  - src/kokoro_link/application/services/nsfw_local_gate.py::NsfwLocalExecutionGate
+  - src/kokoro_link/application/services/messaging_dispatcher.py::_maybe_handle_nsfw_command
   - src/kokoro_link/domain/value_objects/content_flow.py::sanitize_messages_for_tolerance
   - src/kokoro_link/domain/value_objects/content_flow.py::content_tolerance_for_route
   - src/kokoro_link/application/services/active_llm_provider.py::_nsfw_target_for
@@ -33,10 +46,16 @@ symbols:
   - src/kokoro_link/domain/entities/conversation.py::MessageContentMode
   - src/kokoro_link/contracts/nsfw_safe_summary.py::NsfwSafeSummaryPort
   - src/kokoro_link/infrastructure/dialogue/llm_safe_summary.py::LLMNsfwSafeSummarizer
+  - src/kokoro_link/infrastructure/llm/openai_compatible.py::OpenAICompatibleChatModel
+  - src/kokoro_link/infrastructure/prompt/llm_novelty_gate.py::_strip_soft_axes
   - src/kokoro_link/api/routes/nsfw_mode.py::get_nsfw_mode_preference
   - src/kokoro_link/infrastructure/prompt/default.py::DefaultPromptContextBuilder
   - src/kokoro_link/infrastructure/prompt/sections/context.py::RailsContext
+  - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_instructions_footer
+  - src/kokoro_link/infrastructure/prompt/sections/identity.py::_core_principles
   - src/kokoro_link/infrastructure/prompt/sections/intimacy.py::_intimacy_directive
+  - src/kokoro_link/infrastructure/prompt/sections/registry.py::resolve_nsfw_local_lean_context
+  - src/kokoro_link/infrastructure/prompt/sections/schedule.py::_schedule
   - src/kokoro_link/infrastructure/prompt/sections/state.py::_render_state_behavior_block
   - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_render_content_mode_context
 ---
@@ -166,43 +185,73 @@ dispatcher、pending follow-up、story arc、場景收尾、支線、角色生�
 卻還沒有摘要時，若 prompt 必須保留原文，強制改走社群模型。用於
 `llm_follow_up_composer`、`llm_scheduled_promise_composer`。
 
-## 安全摘要
+## 安全摘要（查證於 2026-12-25，by Antigravity）
 
-`LLMNsfwSafeSummarizer` 用 LLM 把受限訊息改寫成保留情緒、關係進展、承諾與
-開放話題的繁中短句。輸入截斷 1600 字，輸出上限 300 字。
+`LLMNsfwSafeSummarizer` 由外置範本 `dialogue/nsfw_safe_summary.txt` 載入指令，
+把受限訊息改寫成保留情緒、關係進展、承諾與開放話題的繁中短句。輸入截斷 1600 字，
+輸出上限 300 字。
 
-- 失敗回傳空字串 → 該訊息對 frontier 永久隱形
+- **重試與可觀測性（I-47，原 `PF-08` 已修）**：暫時性 LLM 例外會退避 0.5 秒重試一次；
+  兩次皆失敗仍 fail-closed 回傳空字串（該訊息對 frontier 永久隱形），每次完成或失敗
+  皆記錄結構化診斷事件 `nsfw.safe_summary`（不含原文）。
+- **單次合併 JSON 摘要**：新增 `summarize_pair()` 以單次 LLM JSON 呼叫同時摘要
+  user 與 assistant 兩則訊息，避免單槽本地模型遭遇 2 路並發；JSON 解析失敗時退回
+  **串行**單筆 `summarize()`（絕不並發）。
 - 產生時機：回合結束後非同步（`_schedule_nsfw_safe_summary_generation`），
-  使用者訊息與角色回覆並行摘要，只覆寫有變動的欄位
+  `local_friendly=True` 時透過 `NsfwLocalExecutionGate.background(...)` 排隊。
 
-## 內容取向
+## 內容取向（查證於 2026-12-25，by Antigravity）
 
 NSFW mode 不只換模型，也換**寫作方向**。`content_mode` 從 `chat_service` 的
-既有 prelude（寫入時事實）一路傳到 `DefaultPromptContextBuilder.build()` →
-`RailsContext.content_mode`（預設 `"normal"`），只影響兩個 prompt 區塊：
+既有 prelude（寫入時事實）一路傳到 `DefaultPromptContextBuilder.build()`／
+`build_parts()` → `RailsContext.content_mode`（預設 `"normal"`），並支援 6 份外置
+範本（`important=True`, `player_editable=False`）：
 
 | 區塊 | 位置 | NORMAL | NSFW |
 |---|---|---|---|
-| `intimacy_directive` | `SECTION_ORDER` 中 `turn_register` 之後、`character_state` 之前 | `[]`（整段不渲染） | 尺度／視角／引領／用詞／節奏／情感／主動性七條 |
-| `state_behavior` 的「互動界線」 | `sections/state.py::_render_state_behavior_block` | 既有文字，逐字不變 | 強勢／粗魯語氣不再視為越界；只保留侮辱人格與明確停止訊號 |
+| `intimacy_directive` | `sections/intimacy.py::_intimacy_directive` | `[]`（整段不渲染） | 依 `_presence_frame_uses_texting_style` 分流載入 `chat/nsfw_intimacy_stage.txt`（同場：主動引領、前戲與身體官能刺激、性格化主動不 OOC、第一人稱「我／你」）或 `chat/nsfw_intimacy_messaging.txt`（純文字訊息，禁 `*...*` 動作旁白） |
+| `state_behavior` 的「互動界線」 | `sections/state.py::_render_state_behavior_block` | 既有文字，逐字不變 | 四項數值改為裸數字（0–100，無冷淡評語），界線行載入自 `chat/nsfw_boundary_line.txt` |
+| `turn_register` | `register_blocks.py::render_turn_register_block` | 既有 `register_guidance_*` | 輕量成人向親密模式語域行，不載入日常聊天／「溫柔必須賺得」規範 |
+| `instructions_footer` 尾端錨點 | `sections/dialogue.py::_instructions_footer` | 無 | 追加 `chat/nsfw_footer_anchor_stage.txt` 或 `chat/nsfw_footer_anchor_messaging.txt` 強化 recency |
+| 干擾段抑制 | `sections/dialogue.py`、`sections/schedule.py` | 正常渲染 | `persona_curiosity`、`open_loops`、`due_promises` 一律靜音為 `[]`；`_maybe_defer_reply` 豁免 NSFW |
+| `novelty_gate` | `llm_novelty_gate.py::_strip_soft_axes` | 全軸檢查 | **Option A**：僅保留硬失敗軸，移除 `SOFT_AXES`；`local_friendly=True` 時完全跳過 LLM `novelty_gate` 呼叫（`PF-19` 安全：不新增佔位符） |
 
 要點：
 
-- **NORMAL 逐位元組不變**。`intimacy_directive` 在 NORMAL 回 `[]`，且它在
-  可快取前綴之下，golden 快照（含 `normal_boundary_variant` ↔
-  `nsfw_intimacy_directive` 這對孿生案例）證明 NORMAL 輸出沒有位移。
+- **NORMAL 逐位元組不變**。23 個既有 NORMAL `prompt_golden` 快照零 diff；新增
+  `nsfw_messaging` 與 `nsfw_local_lean` 兩個 NSFW 快照（`nsfw_intimacy_directive` 同步更新）。
 - **不是內容偵測**：gating 讀的是 `content_mode` 這個寫入事實，不掃描文字，
-  本層「不做內容偵測」的立場不變。`content_tolerance`（能不能外送）與
-  `content_mode`（這一輪怎麼寫）語意不同，不可互換。
+  本層「不做內容偵測」的立場不變。
 - **角色卡的 `禁忌`／`boundaries` 照舊渲染**，那是角色設定，不是模式設定。
-- `chat_service` 的五個 `build()` 呼叫點都會帶 `content_mode`：
-  `_send_message_turn`（工具循環與串流 closure）與 `_generate_reply_with_tools`
-  （新增參數，預設 `CONTENT_MODE_NORMAL`）。其餘 20+ 個呼叫端不傳即 NORMAL。
 - 事後記憶（`post_turn` 的 `_render_content_mode_context`）仍是 born-safe，
-  但新增一條「必須保留雙方已發生過的親密程度（不含細節）」的事實，讓下一輪
-  的起點不會被蒸發回「還不熟」。
+  保留雙方已發生過的親密程度（不含細節）。
 
-設計與驗收：`NSFW_INTIMACY_DIRECTION_REFERENCE.md`。
+設計與驗收：`NSFW_MODE_OPTIMIZATION_REFERENCE.md`（延伸自 `NSFW_INTIMACY_DIRECTION_REFERENCE.md`）。
+
+## 本地單排程模型友好化（I-47，查證於 2026-12-25，by Antigravity）
+
+`NsfwModeTarget`（`preferences["nsfw_mode_target"]` JSON，零 DB migration，預設／`None`
+鍵省略以保持舊格式相容）新增以下選填欄位，並於 Admin UI `NsfwModeTargetSetting.vue`
+開放設定（absent 保留舊值、`null` 清除）：
+
+- **獨立採樣覆寫 `sampling`**（`SamplingOverrides`）：`temperature`、`top_p`、
+  `presence_penalty`、`frequency_penalty`；NSFW 主聊天優先使用，不影響 NORMAL 與非 prose 呼叫。
+- **執行上限覆寫**：`max_tokens`、`request_timeout_seconds`（透過
+  `OpenAICompatibleChatModel.with_runtime_overrides` 克隆套用並共享 `_quirks_by_model`；
+  同時連動 `TurnStreamRelay` 的 `detached_timeout_seconds`）。
+- **精簡上下文 `local_friendly`（預設 `false`）**：
+  - `resolve_nsfw_local_lean_context` 剪除 `NSFW_LOCAL_LEAN_SUPPRESSED_SECTIONS`
+    （如 `knowledge_boundary`、`health_care`、`story_*`、`recent_feed`、`self_reflection` 等），
+    `_core_principles` 切換為精簡 `_NSFW_LEAN_CORE_PRINCIPLES_LINES`，`_schedule` 僅留當前活動；
+    實測 `nsfw_local_lean` 由 `13,306` chars 縮減至 `5,229` chars（約 −61%）且 `stable_prefix` 維持跨輪穩定。
+  - 原文尾段預設上限 `max_history_messages=12`、記憶預設上限 `max_memories=8`（對齊實機 32K resident KV）。
+- **呼叫瘦身與停圖解鎖串流**：`local_friendly=True` 時跳過 `idle_drift`、inline 對話摘要、
+  `persona_curiosity`、`register_profile`、`novelty_gate`、重複檢查、`persona_extract` 與
+  `material_digest`；當 `image_profile_id is None` 或 `local_friendly=True` 時濾除生圖工具解鎖真串流。
+- **跨進程單槽閘門 `NsfwLocalExecutionGate`**：以短交易 `runtime_settings` CAS lease
+  （`nsfw_local_slot:lease` / `nsfw_local_slot:fg_active`）保護單槽本地模型不被 `app`／`worker`／
+  `connector` 並發打爆；串流路徑在 `_stream_capturing(...)` 開啟連線／prefill **前**即取得
+  `foreground` 租約，並於串流結束、例外或取消時以 `asyncio.shield` 釋放；無 KV 時退回程序內 `asyncio.Lock`。
 
 ## 其他面
 
@@ -212,6 +261,7 @@ NSFW mode 不只換模型，也換**寫作方向**。`content_mode` 從 `chat_se
 | 記憶標籤 | NSFW 回合的記憶加 `content_mode:nsfw` | `chat_service.py::_with_nsfw_memory_tags` |
 | Prompt Playground | 走同一套 tolerance 判定 | `prompt_playground_service.py` |
 | 雲端模式 | 開關與 target 寫入皆 403，回應 `locked: true` | `api/routes/nsfw_mode.py` |
+| Telegram 快捷指令 | 授權私訊（`messaging`／`stage`）精確比對 `/nsfw`、`/nsfw on`、`/nsfw off`（雲端模式拒絕）；直接回覆狀態，**不寫入 `messages`** 亦不呼叫 `ChatService`（查證於 2026-12-25，by Antigravity） | `messaging_dispatcher.py::_maybe_handle_nsfw_command` |
 | 前端 | `useNsfwMode` 模組層 singleton，內建 30 秒時鐘算倒數；`NsfwModeAtmosphere` 在 ChatPanel 疊氛圍層 | `frontend/src/composables/` |
 
 ## 不變式
@@ -242,19 +292,3 @@ NSFW mode 不只換模型，也換**寫作方向**。`content_mode` 從 `chat_se
 - **無年齡確認閘門**。唯一守門是「Admin 已先配置 target」，UI 層沒有任何確認步驟。
 - **`nsfw_content` 會在使用者未開 mode 時改路由**。只要歷史裡有標記訊息且當下
   provider 是 frontier，就會切到社群模型。安全上正確，但使用者不會知道模型換了。
-- **摘要失敗等於上下文遺失**。長期會讓 frontier 模型對某段關係的記憶斷層；
-  `tests/evals/fixtures/nsfw_born_safe_memory_continuity_01.yaml` 的存在說明這是
-  已知痛點，但目前沒有重試或補救機制。
-- **`content_mode` 不可回填**這條規則寫得很硬。未來若想做「事後標記舊訊息」的
-  遷移，必須先改這個不變式，且需要 owner 明確批准。
-- **`safe_summary` 產生是非同步且靜默的**。沒有指標顯示失敗率，只有事後從
-  `usage` 或 diagnostic export 反推。
-- **分流清單的灰區尚未以實測證據決策**。翻譯、場景寫作、改寫、判讀、圖片／
-  影片等 feature 仍全部走 target；要放行必須先用 diagnostic export 確認輸入
-  不含對話原文。
-  - **翻譯類（含 `tts_translate`）已由 owner 於 2026-11-22 明確決定維持在
-    NSFW target**，不列入分流。理由是翻譯可能拿到需要原文才能處理的內容，
-    放回一般路由反而會失敗。這是產品決定，不是待辦；不要「順手」把它加進
-    `structural_features`。
-- **分流只影響 LLM 路由**。圖片 profile 的選擇不受 `structural_features`
-  影響，NSFW 模式期間仍沿用 target 的 `image_profile_id`。

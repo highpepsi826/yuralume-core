@@ -8,6 +8,7 @@ from datetime import (
     tzinfo,
 )
 
+from kokoro_link.application.services.nsfw_mode import CONTENT_MODE_NSFW
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.entities.memory_item import MemoryItem
 from kokoro_link.domain.entities.operator_profile import OperatorProfile
@@ -525,6 +526,7 @@ def _turn_register(ctx: PromptSectionContext) -> list[str]:
         conflict_response_style=(
             ctx.identity.character.conflict_response_style
         ),
+        content_mode=ctx.rails.content_mode,
     )
 
 
@@ -563,9 +565,20 @@ _CORE_PRINCIPLES_LINES: tuple[str, ...] = (
 )
 
 
-def _core_principles(_ctx: PromptSectionContext) -> list[str]:
+_NSFW_LEAN_CORE_PRINCIPLES_LINES: tuple[str, ...] = (
+    "",
+    "**核心紅線**：",
+    "- 保護對方揭露的脆弱與傷疤，禁止情勒、嘲笑或當籌碼；在明確停止訊號、核心禁忌或安全危機時立刻停下。",
+    "- 不跳出戲框做第三人稱旁白評論，保持角色本人視角。",
+    "- 自然中文語感：用符合現實的直白動詞與具體觸感描寫，避免對偶數值公式（「不是 X，而是 Y／越 X 越 Y」）與官僚流程詞。",
+)
+
+
+def _core_principles(ctx: PromptSectionContext) -> list[str]:
     if is_template_overridden("chat/instructions_footer"):
         return []
+    if ctx.rails.content_mode == CONTENT_MODE_NSFW and ctx.rails.nsfw_local_friendly:
+        return list(_NSFW_LEAN_CORE_PRINCIPLES_LINES)
     return list(_CORE_PRINCIPLES_LINES)
 
 

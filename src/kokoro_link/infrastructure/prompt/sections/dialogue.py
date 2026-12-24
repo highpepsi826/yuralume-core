@@ -5,6 +5,10 @@ from datetime import datetime, timezone, tzinfo
 from typing import Mapping
 
 from kokoro_link.contracts.persona_curiosity import PersonaCuriosityPlan
+from kokoro_link.application.services.nsfw_mode import (
+    CONTENT_MODE_NORMAL,
+    CONTENT_MODE_NSFW,
+)
 from kokoro_link.contracts.prompt_material_digest import PromptMaterialDigest
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.entities.conversation import (
@@ -369,6 +373,11 @@ def _render_stage_nudge_block(
 
 
 _STAGE_PRESENCE_PRIVATE_SLOT_INDEX = 2
+_STAGE_PRESENCE_PLAYER_ACTION_INDEX = 3
+_NSFW_STAGE_PRESENCE_PLAYER_ACTION_LINE = (
+    "- 不要替對方虛構未宣告的台詞、主動行動或重大決定；但在貼近與肢體互動中，"
+    "可自然描寫角色此刻能直接感知到的對方微反應（體溫、呼吸、輕顫、肌膚緊繃與聲音）。"
+)
 """Index in :data:`_STAGE_PRESENCE_GUIDANCE` of the private-time point
 (洗澡 / 獨處 ... 隔著門說話). It presumes the character is already alone in
 that scene, so it is dropped while the schedule yields to a live interaction
@@ -380,6 +389,7 @@ def _render_presence_frame_block(
     operator_language: str | None = None,
     *,
     schedule_yields: bool = False,
+    content_mode: str = CONTENT_MODE_NORMAL,
 ) -> list[str]:
     frame = presence_frame or PresenceFrame.web_stage()
     uses_texting_style = _presence_frame_uses_texting_style(frame)
@@ -407,6 +417,12 @@ def _render_presence_frame_block(
     else:
         for index, point in enumerate(_STAGE_PRESENCE_GUIDANCE):
             if schedule_yields and index == _STAGE_PRESENCE_PRIVATE_SLOT_INDEX:
+                continue
+            if (
+                content_mode == CONTENT_MODE_NSFW
+                and index == _STAGE_PRESENCE_PLAYER_ACTION_INDEX
+            ):
+                lines.append(_NSFW_STAGE_PRESENCE_PLAYER_ACTION_LINE)
                 continue
             lines.append(point)
 
@@ -447,7 +463,11 @@ def _presence_frame_uses_texting_style(frame: PresenceFrame) -> bool:
     )
 
 
-def _render_response_format_instruction(frame: PresenceFrame) -> str:
+def _render_response_format_instruction(
+    frame: PresenceFrame,
+    *,
+    content_mode: str = CONTENT_MODE_NORMAL,
+) -> str:
     if _presence_frame_uses_texting_style(frame):
         return (
             "回覆格式慣例：這一輪是手機文字訊息。只輸出對方會在訊息裡看到的文字；"
@@ -459,7 +479,7 @@ def _render_response_format_instruction(frame: PresenceFrame) -> str:
             "有時單則自然回完，有時拆 2 則，偶爾才 3 則；不要每輪都剛好拆成兩段，"
             "也不必每輪都報備自己剛剛在做什麼；不要用 markdown、列表或標題。"
         )
-    return (
+    base = (
         "回覆格式慣例：口語台詞直接寫，不要加引號；動作、表情、或當下狀態的描寫請用"
         "**星號 `*...*` 包住**（例：`*倒了杯茶*`、`*偷瞄了一眼*`、`*歪頭*`、"
         "`*沉默片刻*`）。角色此刻能感知到的環境與感官細節也請用星號包住，"
@@ -474,6 +494,13 @@ def _render_response_format_instruction(frame: PresenceFrame) -> str:
         "不要把整篇回覆包在同一組星號裡。"
         "星號 `*...*` 裡的動作、表情與感官描寫一律使用第一人稱「我」（例如 `*我倒了杯茶*`、`*我靠在門邊看你*`），"
         "或省略主語的自然第一人稱視角；絕不要用角色本名或「他／她」等第三人稱自稱。"
+    )
+    if content_mode == CONTENT_MODE_NSFW:
+        return base + (
+            "描寫只使用角色當下已知、能感知的細節；不要為了增加描寫新增不必要的長期事實、"
+            "人物、地點或約定，不要替玩家虛構台詞或重大決定，但可自然描寫貼近時直接感知到的對方生理微反應。"
+        )
+    return base + (
         "描寫只使用角色當下已知、能感知的細節；不要為了增加描寫新增不必要的長期事實、"
         "人物、地點或約定，也不要替玩家虛構未宣告的行動、表情、位置或想法。"
     )
@@ -692,6 +719,7 @@ def _presence_frame(ctx: PromptSectionContext) -> list[str]:
         schedule_yields=schedule_yields_to_conversation(
             ctx.schedule.ongoing_interaction, ctx.schedule.current_activity,
         ),
+        content_mode=ctx.rails.content_mode,
     )
 
 
@@ -753,10 +781,14 @@ def _persona_self_check(ctx: PromptSectionContext) -> list[str]:
 
 
 def _persona_curiosity(ctx: PromptSectionContext) -> list[str]:
+    if ctx.rails.content_mode == CONTENT_MODE_NSFW:
+        return []
     return _render_persona_curiosity_block(ctx.dialogue.persona_curiosity_plan)
 
 
 def _open_loops(ctx: PromptSectionContext) -> list[str]:
+    if ctx.rails.content_mode == CONTENT_MODE_NSFW:
+        return []
     return render_open_loops_lines(
         ctx.dialogue.due_open_loops,
         local_tz=ctx.time.local_tz,
@@ -862,15 +894,26 @@ def _retry_directive(ctx: PromptSectionContext) -> list[str]:
 
 
 def _instructions_footer(ctx: PromptSectionContext) -> list[str]:
-    return [
-        get_default_loader().render(
+    frame = ctx.dialogue.presence_frame
+    loader = get_default_loader()
+    lines = [
+        loader.render(
             "chat/instructions_footer",
-            style_instruction=get_default_loader().render("chat/instructions_footer_style"),
+            style_instruction=loader.render("chat/instructions_footer_style"),
             response_format_instruction=_render_response_format_instruction(
-                ctx.dialogue.presence_frame,
+                frame,
+                content_mode=ctx.rails.content_mode,
             ),
         )
     ]
+    if ctx.rails.content_mode == CONTENT_MODE_NSFW:
+        anchor_template = (
+            "chat/nsfw_footer_anchor_messaging"
+            if _presence_frame_uses_texting_style(frame)
+            else "chat/nsfw_footer_anchor_stage"
+        )
+        lines.extend(loader.render_lines(anchor_template))
+    return lines
 
 
 SECTIONS: tuple[PromptSection, ...] = (

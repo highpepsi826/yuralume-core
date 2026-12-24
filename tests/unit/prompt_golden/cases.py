@@ -114,11 +114,12 @@ MARKER_NO_BROWSING = "這個環境沒有給你上網的能力："
 MARKER_SUBJECTIVE_TIME = (
     "主觀時間（話題層事實，與情緒層 idle drift 分離；話題選擇參考用，請勿照字面覆述）："
 )
-MARKER_INTIMACY = "親密場景取向（本輪適用，請內化，不要複述本段）："
+MARKER_INTIMACY = "親密場景取向（成人向同場，直接執行，勿複述）："
+MARKER_INTIMACY_MESSAGING = "親密互動取向（成人向純文字訊息，直接執行，勿複述）："
 MARKER_REGISTER_RETAIN = "本輪語域增量（撒嬌爭執 / 表演性不滿）："
 MARKER_REGISTER_WARM = "本輪語域增量（高情緒 / 脆弱揭露）："
 MARKER_REGISTER_NEUTRAL = "本輪語域增量（中性 / 低情緒）："
-MARKER_NSFW_BOUNDARY = "在親密場景裡是氣氛的一部分，不是冒犯"
+MARKER_NSFW_BOUNDARY = "互動界線（成人向親密場景，優先於上方一般粗魯拒絕規則）："
 MARKER_NORMAL_BOUNDARY = "不要因為對方強勢就退讓"
 
 _LONG_IDLE_MINUTES = 4320.0
@@ -415,7 +416,7 @@ GOLDEN_CASES: tuple[GoldenCase, ...] = (
             "boundary variant (the realistic pairing: community tolerance)."
         ),
         branches=("content_mode.nsfw", "content_tolerance.community"),
-        markers=(MARKER_INTIMACY, "不要自我審查", MARKER_NSFW_BOUNDARY),
+        markers=(MARKER_INTIMACY, "主動前戲與官能刺激", MARKER_NSFW_BOUNDARY),
         absent_markers=(MARKER_NORMAL_BOUNDARY,),
         build_kwargs=lambda: {
             **_required(F.rich_character(), latest="過來。"),
@@ -423,6 +424,46 @@ GOLDEN_CASES: tuple[GoldenCase, ...] = (
             "now": F.NOW,
             "today_local": F.TODAY,
             "content_mode": "nsfw",
+            "content_tolerance": F.COMMUNITY,
+        },
+    ),
+    GoldenCase(
+        name="nsfw_messaging",
+        summary=(
+            "content_mode=nsfw with PresenceFrame.messaging renders the "
+            "pure-texting intimacy directive without stage narration."
+        ),
+        branches=("content_mode.nsfw", "texting_style.on", "content_tolerance.community"),
+        markers=(MARKER_INTIMACY_MESSAGING, "不要寫 `*...*` 動作旁白", MARKER_NSFW_BOUNDARY),
+        absent_markers=(MARKER_INTIMACY, MARKER_NORMAL_BOUNDARY),
+        build_kwargs=lambda: {
+            **_required(F.rich_character(), latest="想你了。"),
+            "recent_messages": F.nsfw_mixed_messages(),
+            "now": F.NOW,
+            "today_local": F.TODAY,
+            "presence_frame": F.messaging_presence_frame(),
+            "content_mode": "nsfw",
+            "content_tolerance": F.COMMUNITY,
+        },
+    ),
+    GoldenCase(
+        name="nsfw_local_lean",
+        summary=(
+            "content_mode=nsfw with nsfw_local_friendly=True prunes non-intimate "
+            "sections and uses compact core principles."
+        ),
+        branches=("content_mode.nsfw", "content_tolerance.community"),
+        markers=(MARKER_INTIMACY, "**核心紅線**：", MARKER_NSFW_BOUNDARY),
+        absent_markers=(
+            MARKER_STORY_ARC,
+            MARKER_RECENT_FEED,
+            MARKER_SELF_REFLECTION,
+            MARKER_PERSONA_CURIOSITY,
+        ),
+        build_kwargs=lambda: {
+            **_material_rich(latest_user_message="靠近一點。"),
+            "content_mode": "nsfw",
+            "nsfw_local_friendly": True,
             "content_tolerance": F.COMMUNITY,
         },
     ),

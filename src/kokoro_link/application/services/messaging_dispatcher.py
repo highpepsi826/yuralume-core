@@ -57,6 +57,10 @@ from kokoro_link.application.dto.chat import PresenceFramePayload, SendChatMessa
 from kokoro_link.application.services.chat_service import ChatService
 from kokoro_link.application.services.chat_turn_lease import ConversationBusyError
 from kokoro_link.application.services.drain_state import ServerDrainingError
+from kokoro_link.application.services.nsfw_mode import (
+    NsfwModeService,
+    NsfwModeTargetError,
+)
 from kokoro_link.application.services.persona_disclosure_gate import (
     persona_safe_for_account,
 )
@@ -80,7 +84,10 @@ from kokoro_link.contracts.outbound_deliveries import (
     OutboundDeliveryRepositoryPort,
     serialize_outbound_message,
 )
-from kokoro_link.contracts.repositories import ConversationRepositoryPort
+from kokoro_link.contracts.repositories import (
+    CharacterRepositoryPort,
+    ConversationRepositoryPort,
+)
 from kokoro_link.domain.entities.channel_binding import ChannelBinding
 from kokoro_link.domain.entities.conversation import Conversation
 from kokoro_link.domain.entities.messaging_account import (
@@ -151,6 +158,9 @@ class MessagingDispatcher:
         operator_language_resolver: (
             Callable[[str], Awaitable[str]] | None
         ) = None,
+        nsfw_mode_service: NsfwModeService | None = None,
+        character_repository: CharacterRepositoryPort | None = None,
+        cloud_mode: bool = False,
     ) -> None:
         self._accounts = account_repository
         self._bindings = binding_repository
@@ -180,6 +190,9 @@ class MessagingDispatcher:
         # locale for channel-wrapper localization. ``None`` → ship-first
         # ``zh-TW`` (the prior behaviour).
         self._operator_language_resolver = operator_language_resolver
+        self._nsfw_mode_service = nsfw_mode_service
+        self._character_repository = character_repository
+        self._cloud_mode = bool(cloud_mode)
 
     @observed("messaging.inbound")
     async def handle_inbound(self, message: InboundMessage) -> None:
@@ -226,6 +239,14 @@ class MessagingDispatcher:
         binding = await self._find_or_create_binding(account, message.chat_ref)
         if not binding.enabled:
             await self._mark_receipt_outcome(message, state="rejected", failure_code="binding_disabled")
+            return
+
+        if await self._maybe_handle_nsfw_command(
+            account=account,
+            binding=binding,
+            adapter=adapter,
+            message=message,
+        ):
             return
 
         binding, conversation_id = await self._ensure_conversation(account, binding)
@@ -730,6 +751,143 @@ class MessagingDispatcher:
         )
         await self._bindings.save(binding)
         return binding
+
+    async def _maybe_handle_nsfw_command(
+        self,
+        *,
+        account: MessagingAccount,
+        binding: ChannelBinding,
+        adapter: ChannelAdapterPort,
+        message: InboundMessage,
+    ) -> bool:
+        """Handle exact ``/nsfw``, ``/nsfw on``, ``/nsfw off`` commands (I-47 Phase 4B).
+
+        Runs strictly after account/sender/binding authorization. Commands never
+        persist into ``messages`` and never invoke ``ChatService`` or ``post_turn``.
+        """
+        if message.attachment_urls:
+            return False
+        raw_cmd = (message.text or "").strip().lower()
+        if raw_cmd not in {"/nsfw", "/nsfw on", "/nsfw off"}:
+            return False
+
+        operator_language = await self._resolve_operator_language(account.character_id)
+        lang = resolve_fallback_language(operator_language)
+
+        def _msg(zh: str, en: str, ja: str) -> str:
+            if lang == "en-US":
+                return en
+            if lang == "ja-JP":
+                return ja
+            return zh
+
+        async def _reply(text: str) -> None:
+            try:
+                await self._deliver_outbound(
+                    adapter=adapter,
+                    account_id=account.id,
+                    message=OutboundMessage(
+                        platform=message.platform,
+                        chat_ref=message.chat_ref,
+                        text=text,
+                        credentials=account.credentials,
+                        locale=lang,
+                        reply_context=message.reply_context,
+                    ),
+                    interaction_mode=account.interaction_mode,
+                )
+            except Exception:
+                _LOGGER.exception("failed to send /nsfw command reply account=%s", account.id)
+            await self._mark_receipt_outcome(message, state="delivered")
+
+        if self._cloud_mode or self._nsfw_mode_service is None:
+            await _reply(_msg(
+                "NSFW 模式在雲端模式或目前環境中不可用。",
+                "NSFW mode is not available in cloud mode or this environment.",
+                "NSFW モードはクラウドモードまたは現在の環境では利用できません。",
+            ))
+            return True
+
+        user_id = await self._resolve_character_owner_id(account.character_id)
+        if not user_id:
+            await _reply(_msg(
+                "找不到對應的角色擁有者帳號，無法切換 NSFW 模式。",
+                "Could not resolve the character owner account for NSFW mode.",
+                "キャラクター所有者アカウントを確認できないため、NSFW モードを切り替えられません。",
+            ))
+            return True
+
+        status = await self._nsfw_mode_service.get_status(user_id=user_id)
+        if raw_cmd == "/nsfw":
+            if not status.configured:
+                await _reply(_msg(
+                    "NSFW 模式：尚未設定路由目標（請先到管理後台設定）。",
+                    "NSFW mode: target not configured (please configure it in Admin settings).",
+                    "NSFW モード：ターゲット未設定（管理画面で設定してください）。",
+                ))
+            elif status.active and status.expires_at is not None:
+                rem_min = max(1, int((status.expires_at - self._nsfw_mode_service._now()).total_seconds() // 60))
+                await _reply(_msg(
+                    f"NSFW 模式：已開啟（剩餘約 {rem_min} 分鐘，傳訊會自動續命）。\n關閉請輸入：/nsfw off",
+                    f"NSFW mode: ON (~{rem_min} min remaining, auto-extends on chat).\nSend /nsfw off to disable.",
+                    f"NSFW モード：オン（残り約 {rem_min} 分、会話で自動延長）。\nオフにするには /nsfw off を送信。",
+                ))
+            elif status.active:
+                await _reply(_msg(
+                    "NSFW 模式：已開啟。\n關閉請輸入：/nsfw off",
+                    "NSFW mode: ON.\nSend /nsfw off to disable.",
+                    "NSFW モード：オン。\nオフにするには /nsfw off を送信。",
+                ))
+            else:
+                await _reply(_msg(
+                    "NSFW 模式：已關閉。\n開啟請輸入：/nsfw on",
+                    "NSFW mode: OFF.\nSend /nsfw on to enable.",
+                    "NSFW モード：オフ。\nオンにするには /nsfw on を送信。",
+                ))
+            return True
+
+        if raw_cmd == "/nsfw off":
+            await self._nsfw_mode_service.disable(user_id=user_id)
+            await _reply(_msg(
+                "已關閉 NSFW 模式，接下來的對話將回到一般模式。",
+                "NSFW mode turned OFF. Subsequent turns return to normal mode.",
+                "NSFW モードをオフにしました。以降は通常モードに戻ります。",
+            ))
+            return True
+
+        if not status.configured:
+            await _reply(_msg(
+                "無法開啟 NSFW 模式：尚未設定路由目標，請先到管理後台完成設定。",
+                "Cannot enable NSFW mode: routing target is not configured in Admin settings.",
+                "NSFW モードを有効にできません：管理画面でターゲットを設定してください。",
+            ))
+            return True
+        try:
+            enabled = await self._nsfw_mode_service.enable(user_id=user_id)
+        except NsfwModeTargetError:
+            await _reply(_msg(
+                "無法開啟 NSFW 模式：請先到管理後台確認路由目標設定。",
+                "Cannot enable NSFW mode: please verify the routing target in Admin settings.",
+                "NSFW モードを有効にできません：管理画面でターゲット設定を確認してください。",
+            ))
+            return True
+        ttl_min = max(1, int(enabled.ttl_seconds // 60))
+        await _reply(_msg(
+            f"已開啟 NSFW 模式（閒置 {ttl_min} 分鐘後自動關閉，持續對話會自動續命）。\n關閉請輸入：/nsfw off",
+            f"NSFW mode turned ON (expires after {ttl_min} min idle, auto-extends on chat).\nSend /nsfw off to disable.",
+            f"NSFW モードをオンにしました（{ttl_min} 分間無操作で自動オフ、会話で自動延長）。\nオフにするには /nsfw off を送信。",
+        ))
+        return True
+
+    async def _resolve_character_owner_id(self, character_id: str) -> str | None:
+        if self._character_repository is None:
+            return None
+        try:
+            character = await self._character_repository.get(character_id)
+        except Exception:
+            _LOGGER.exception("character lookup failed for /nsfw command character=%s", character_id)
+            return None
+        return getattr(character, "user_id", None) if character is not None else None
 
     async def _ensure_conversation(
         self, account: MessagingAccount, binding: ChannelBinding,

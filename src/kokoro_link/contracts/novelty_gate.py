@@ -55,6 +55,7 @@ class NoveltyGateContext:
     self_repetition_hint: str = ""
     latest_user_message: str = ""
     content_tolerance: str = "frontier"
+    content_mode: str = "normal"
     register_profile: RegisterProfile | None = None
     diversity_evidence: ReplyDiversityEvidence | None = None
     persona_context: tuple[str, ...] = ()

@@ -6,11 +6,13 @@ import logging
 from typing import Any
 
 from kokoro_link.application.services.model_resolver import ModelResolver
+from kokoro_link.application.services.nsfw_mode import CONTENT_MODE_NSFW
 from kokoro_link.contracts.active_llm import ActiveLLMProviderPort
 from kokoro_link.contracts.llm import ChatModelPort
 from kokoro_link.contracts.novelty_gate import (
     ALL_AXES as _VERDICT_AXES,
     HARD_AXES as _HARD_AXES,
+    SOFT_AXES as _SOFT_AXES,
     NoveltyGateContext,
     NoveltyGatePort,
     NoveltyVerdict,
@@ -88,6 +90,10 @@ class LLMNoveltyGate(NoveltyGatePort):
             verdict = _parse_verdict(captured.text)
             if verdict is None:
                 return NoveltyVerdict.pass_open("novelty gate returned invalid JSON")
+            if context.content_mode == CONTENT_MODE_NSFW:
+                # I-47 Q3 Option A: keep hard-failure safety axes only; drop
+                # soft quality axes that falsely reject escalating intimacy.
+                verdict = _strip_soft_axes(verdict)
             return _with_metadata(
                 verdict,
                 provider_id=provider_id,
@@ -171,6 +177,21 @@ def _parse_verdict(raw: str) -> NoveltyVerdict | None:
             _MAX_FEEDBACK_CHARS,
         ),
         **{axis: _flag(obj, axis) for axis in _VERDICT_AXES},
+    )
+
+
+def _strip_soft_axes(verdict: NoveltyVerdict) -> NoveltyVerdict:
+    if not any(getattr(verdict, axis) for axis in _SOFT_AXES):
+        return verdict
+    hard_flags = {axis: getattr(verdict, axis) for axis in _HARD_AXES}
+    soft_flags = {axis: False for axis in _SOFT_AXES}
+    hard_fail = any(hard_flags.values())
+    return NoveltyVerdict(
+        passes=not hard_fail,
+        feedback=verdict.feedback if hard_fail else "",
+        gate_metadata=verdict.gate_metadata,
+        **hard_flags,
+        **soft_flags,
     )
 
 

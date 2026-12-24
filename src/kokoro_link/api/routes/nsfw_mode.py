@@ -33,10 +33,17 @@ from kokoro_link.application.services.routing_reasoning_validation import (
     RoutingReasoningValidationService,
 )
 from kokoro_link.bootstrap.container import ServiceContainer
-from kokoro_link.contracts.llm import ReasoningOverrides
+from kokoro_link.contracts.llm import ReasoningOverrides, SamplingOverrides
 from kokoro_link.domain.entities.operator_profile import OperatorProfile
 
 router = APIRouter(tags=["system"])
+
+
+class NsfwSamplingOverridePayload(BaseModel):
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, ge=0.0, le=1.0)
+    presence_penalty: float | None = Field(default=None, ge=-2.0, le=2.0)
+    frequency_penalty: float | None = Field(default=None, ge=-2.0, le=2.0)
 
 
 class NsfwModeTargetPayload(BaseModel):
@@ -58,6 +65,14 @@ class NsfwModeTargetPayload(BaseModel):
     # Anything not listed — including features added later — stays on the
     # target.
     structural_features: list[str] | None = None
+    # I-47 Phase 3 & Phase 5D optional overrides (absent preserves stored value;
+    # explicit null clears it).
+    sampling: NsfwSamplingOverridePayload | None = None
+    local_friendly: bool | None = None
+    max_tokens: int | None = Field(default=None, ge=128, le=8192)
+    request_timeout_seconds: int | None = Field(default=None, ge=60, le=900)
+    max_history_messages: int | None = Field(default=None, ge=4, le=16)
+    max_memories: int | None = Field(default=None, ge=0, le=10)
 
 
 class NsfwModePreferenceUpdate(BaseModel):
@@ -172,13 +187,42 @@ async def set_admin_nsfw_mode_target(
         model_id=payload.llm_model_id,
         container=container,
     )
+    existing = await service.get_global_target()
+    fields_set = payload.model_fields_set
     structural_features: tuple[str, ...] | None = None
     if payload.structural_features is not None:
         structural_features = tuple(payload.structural_features)
+    elif existing is not None:
+        structural_features = existing.structural_features
+    if "sampling" in fields_set:
+        sampling = _sampling_from_payload(payload.sampling)
     else:
-        existing = await service.get_global_target()
-        if existing is not None:
-            structural_features = existing.structural_features
+        sampling = existing.sampling if existing is not None else None
+    local_friendly = (
+        bool(payload.local_friendly)
+        if "local_friendly" in fields_set and payload.local_friendly is not None
+        else (existing.local_friendly if existing is not None else False)
+    )
+    max_tokens = (
+        payload.max_tokens
+        if "max_tokens" in fields_set
+        else (existing.max_tokens if existing is not None else None)
+    )
+    request_timeout_seconds = (
+        payload.request_timeout_seconds
+        if "request_timeout_seconds" in fields_set
+        else (existing.request_timeout_seconds if existing is not None else None)
+    )
+    max_history_messages = (
+        payload.max_history_messages
+        if "max_history_messages" in fields_set
+        else (existing.max_history_messages if existing is not None else None)
+    )
+    max_memories = (
+        payload.max_memories
+        if "max_memories" in fields_set
+        else (existing.max_memories if existing is not None else None)
+    )
     try:
         target = await service.set_global_target(
             llm_provider_id=payload.llm_provider_id,
@@ -186,6 +230,12 @@ async def set_admin_nsfw_mode_target(
             image_profile_id=payload.image_profile_id,
             reasoning=reasoning,
             structural_features=structural_features or (),
+            sampling=sampling,
+            local_friendly=local_friendly,
+            max_tokens=max_tokens,
+            request_timeout_seconds=request_timeout_seconds,
+            max_history_messages=max_history_messages,
+            max_memories=max_memories,
         )
     except NsfwModeTargetError as exc:
         raise HTTPException(
@@ -265,8 +315,23 @@ async def _preflight_reasoning_effort(
         ) from exc
 
 
+def _sampling_from_payload(
+    sampling: NsfwSamplingOverridePayload | None,
+) -> SamplingOverrides | None:
+    if sampling is None:
+        return None
+    parsed = SamplingOverrides(
+        temperature=sampling.temperature,
+        top_p=sampling.top_p,
+        presence_penalty=sampling.presence_penalty,
+        frequency_penalty=sampling.frequency_penalty,
+    )
+    return None if parsed.is_empty else parsed
+
+
 def _target_to_payload(target: NsfwModeTarget) -> NsfwModeTargetPayload:
     reasoning = target.reasoning
+    sampling = target.sampling
     return NsfwModeTargetPayload(
         llm_provider_id=target.llm_provider_id,
         llm_model_id=target.llm_model_id,
@@ -281,6 +346,21 @@ def _target_to_payload(target: NsfwModeTarget) -> NsfwModeTargetPayload:
             if reasoning is not None
             else None
         ),
+        sampling=(
+            NsfwSamplingOverridePayload(
+                temperature=sampling.temperature,
+                top_p=sampling.top_p,
+                presence_penalty=sampling.presence_penalty,
+                frequency_penalty=sampling.frequency_penalty,
+            )
+            if sampling is not None and not sampling.is_empty
+            else None
+        ),
+        local_friendly=target.local_friendly,
+        max_tokens=target.max_tokens,
+        request_timeout_seconds=target.request_timeout_seconds,
+        max_history_messages=target.max_history_messages,
+        max_memories=target.max_memories,
     )
 
 

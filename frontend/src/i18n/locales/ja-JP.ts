@@ -3606,6 +3606,23 @@ export const messages: MessageSchema = {
     actions: {
       save: 'NSFW ルーティング先を保存',
     },
+    sampling: {
+      title: 'NSFW チャットサンプリング上書き（任意）',
+      hint: '空欄の場合は接続またはサイト既定を使用します。メインチャット応答のみに適用され、構造化 JSON タスクには影響しません。',
+      temperature: 'Temperature (0–2)',
+      topP: 'Top P (0–1)',
+      presencePenalty: 'Presence Penalty (-2–2)',
+      frequencyPenalty: 'Frequency Penalty (-2–2)',
+    },
+    localFriendly: {
+      title: 'ローカル単一スロットモデル向け設定',
+      enable: 'ローカル単一スロット向けモードを有効化（軽量コンテキスト、フォアグラウンド優先の直列実行、補助呼び出し削減）',
+      hint: '上の推論設定は無効または低予算（1024以下）を推奨します。空欄は既定値を使用します。',
+      maxTokens: '最大出力トークン',
+      requestTimeoutSeconds: 'タイムアウト秒数',
+      maxHistoryMessages: '直近の会話件数',
+      maxMemories: '長期記憶件数',
+    },
     structuralFeatures: {
       title: 'NSFW モード中も通常ルーティングを使うタスク',
       hint: 'チェックしたタスクは、NSFW モード中も上の NSFW ターゲットに切り替わらず通常ルーティング（全体／グループ／個別設定）を使います。予定・好み・born-safe 済みの記憶だけを読み、会話の原文は読みません。',

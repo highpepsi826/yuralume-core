@@ -236,6 +236,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         self._reasoning_dialect = reasoning_dialect
         self._extra_request_params = extra_request_params
         self._sampling_overrides: SamplingOverrides | None = None
+        self._request_timeout: httpx.Timeout = _REQUEST_TIMEOUT
         self._strip_think_tags = strip_think_tags
         self._models_cache: list[str] | None = None
         self._models_cache_at: float = 0.0
@@ -261,6 +262,28 @@ class OpenAICompatibleChatModel(ChatModelPort):
         """
         clone = copy.copy(self)
         clone._sampling_overrides = overrides
+        return clone
+
+    def with_runtime_overrides(
+        self,
+        *,
+        max_tokens: int | None = None,
+        read_timeout_seconds: float | None = None,
+    ) -> "OpenAICompatibleChatModel":
+        """Return a clone bound to per-call max_tokens / read timeout (I-47 Phase 5D).
+
+        Shares ``_quirks_by_model`` and ``_warned_once`` with the base adapter.
+        """
+        clone = copy.copy(self)
+        if max_tokens is not None:
+            clone._max_tokens = int(max_tokens)
+        if read_timeout_seconds is not None:
+            clone._request_timeout = httpx.Timeout(
+                connect=10.0,
+                read=max(10.0, float(read_timeout_seconds)),
+                write=30.0,
+                pool=10.0,
+            )
         return clone
 
     def with_reasoning_overrides(
@@ -643,7 +666,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         payload = probe._build_payload("Reply with exactly OK.", model=model)
         resolved_model = str(payload.get("model") or self._model)
         try:
-            async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
+            async with httpx.AsyncClient(timeout=self._request_timeout) as client:
                 response = await client.post(
                     self._completion_url(),
                     json=payload,
@@ -1530,7 +1553,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
             model=model,
             system_prompt=system_prompt,
         )
-        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=self._request_timeout) as client:
             attempt = 0
             async def send_attempt(request_payload):
                 nonlocal attempt
@@ -1727,7 +1750,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
             model=model,
             system_prompt=system_prompt,
         )
-        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=self._request_timeout) as client:
             # Same signal-driven adaptation loop as generate(); the
             # stream-verification signal additionally breaks out to the
             # non-stream fallback below. Exhausting the defensive cap

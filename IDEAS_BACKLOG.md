@@ -3,7 +3,7 @@
 This file collects brainstormed ideas and development notes for this local
 fork. It is shared by Claude Code, Codex, and Antigravity.
 
-- **Next ID: I-47** (never reuse any active, archived, or retired ID).
+- **Next ID: I-48** (never reuse any active, archived, or retired ID).
 - Completed, merged, and parked items (plus older Change Log entries) are
   archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md` (read-only history).
 
@@ -77,6 +77,7 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-43 | Image generation resilience & retry/fallback for LumeGram (and image providers): transient 5xx/504 timeouts drop feed post images to text-only with no retry | Media / Feed / Providers | idea | - | - | 2026-12-13 |
 | I-45 | Speech diversity, anti-template rhythm rotation, sampling/retry bump, and natural Chinese prose (AI-prose detox) across chat & proactive | Chat / Proactive / Prompt / LLM | in-progress | 2 | `SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md` | 2026-12-19 |
 | I-46 | Studio (short stories, branching drama, story-arc scenes) AI-prose detox, character voice preservation in Critic/Polisher, fiction cadence evidence, and optional style anchor | Studio / Prompt / LLM | in-progress | - | `STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md` | 2026-12-19 |
+| I-47 | NSFW mode optimization: female-oriented proactive pacing without OOC, stage/messaging split, template customization, interference suppression, dedicated sampling, PF-08 summary retry, optional Telegram toggle | NSFW / Prompt / LLM / Messaging | in-progress | - | `NSFW_MODE_OPTIMIZATION_REFERENCE.md` | 2026-12-25 |
 
 ## Priority Rationale
 
@@ -441,11 +442,22 @@ Group notes:
 - 設計文件（`Status: Draft`）：[STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md](STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md)（待與 owner 討論拍板 §10 `Q1`–`Q5`）。
 - 相關：`docs/atlas/change-map.md` #13、`I-45`（`SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md`）。 (by Antigravity)
 
+### I-47 NSFW mode 全面優化（女性向主動引領 × 不 OOC × 模板化與管線對齊）
+
+- 痛點（2026-12-25 review ＋ owner 反饋）：(1) 角色在 NSFW 情境過於被動，常要女性玩家自行帶節奏、等指導才懂做前戲與愛撫；(2) `intimacy_directive` 寫死「她」與身體反應，與 `presence_frame`/`instructions_footer`「禁虛構玩家反應」及第一人稱 `*...*` 撞車；(3) 同場與 `messaging` 純文字指令互嗆；(4) `state_behavior` 仍印冷淡文字、位置偏前被日常尾端稀釋、`turn_register` 未區分親密語境、與去 AI 腔用詞撞詞；(5) Prompt 硬編碼、缺 NSFW 獨立採樣、`novelty_gate` 與日常干擾段未適配、`PF-08` 摘要靜默失敗、Telegram 無快捷開關；(6) **本地單槽模型瓶頸**：單輪目前發 7–13 次呼叫（多組並發）、實戰上下文達 18k–24k chars（基準 `full_material` 已 13,063 chars）、停圖時仍走阻塞 tool 路徑撞 `read=300s`。
+- 方向：`Q1`–`Q5` 已拍板（Phase 1–3＋4A/4B 全做、強化前戲與身體官能刺激、`novelty_gate` Option A、`/nsfw` 雙通道指令、TTL 維持 30 分鐘）；新增 **Phase 5（`local_friendly` 本地單排程友好化：呼叫壓至 3 次串行含合併摘要、CAS lease 單槽鎖前台優先、上下文瘦身 50–60% 保 KV-cache、停圖解鎖真串流＋可調 `max_tokens`/`request_timeout_seconds`）**。零 DB migration、NORMAL golden 零回歸、`PF-19` 安全。
+- 設計文件（`Status: Implemented & Verified`）：[NSFW_MODE_OPTIMIZATION_REFERENCE.md](NSFW_MODE_OPTIMIZATION_REFERENCE.md)（Phases 1–5 實作與驗證完成，待 deploy 後供 owner 試玩驗收）。
+- 相關：`docs/atlas/domains/nsfw.md`、`NSFW_INTIMACY_DIRECTION_REFERENCE.md`、`PENDING_FIXES.md`（`PF-08`）。 (by Antigravity)
+
 ## Change Log
 
 Earlier Change Log entries (2026-10-21 through 2026-12-13 `I-40 → done`) are
 archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 
+- 2026-12-25 Implemented & verified `I-47` (`F-39`, `NSFW_MODE_OPTIMIZATION_REFERENCE.md`, Phases 1–5: 6 externalized female-oriented NSFW templates w/ stage/messaging split & proactive foreplay, bare numeric state + boundary template, compact intimate register, footer anchor, interference suppression, `novelty_gate` Option A, `NsfwModeTarget` sampling/`local_friendly`/limits + Admin UI + 3-locale i18n, `LLMNsfwSafeSummarizer` retry + `nsfw.safe_summary` event + batched JSON w/ serial fallback clearing `PF-08`, `NsfwLocalExecutionGate` CAS lease w/ foreground priority wrapping stream open/prefill, lean context `13,306 -> 5,229` chars, Telegram `/nsfw` commands; also caught & fixed `build_parts()` missing `nsfw_local_friendly` and `schedule.py::_schedule` undefined `_loc`); moved `I-47` to `in-progress` pending deploy & owner playtest. (by Antigravity)
+- 2026-12-25 Refined `I-47` (`NSFW_MODE_OPTIMIZATION_REFERENCE.md`) against owner's actual Strata `qwen3.8-flash-next-sc117-abliterated-iq3_xxs` specs (32K resident KV / 64K max, 6000-token reasoning budget, `IQ3_XXS`): locked `L1`, bumped lean context defaults to `12` messages / `8` memories, documented disabling reasoning override to prevent timeout/over-deliberation, and tightened §4.1 prompts into positive high-density `IQ3_XXS`-friendly phrasing; awaiting final go-ahead on `L3`. (by Antigravity)
+- 2026-12-25 Updated `I-47` (`NSFW_MODE_OPTIMIZATION_REFERENCE.md`): locked `Q1`–`Q5` decisions (Phases 1–3 + 4A/4B all in, strengthened foreplay & female sensory stimulation, `novelty_gate` Option A, `/nsfw` command approved, 30m TTL unchanged) and added **Phase 5 (local single-slot model friendly mode)** backed by code audit (7–13 calls/turn → 3 serial calls w/ batched safe-summary, CAS lease single-slot gate w/ foreground priority, lean context 13k–24k → 4.5k–7.5k chars preserving KV-cache, unlock streaming when image disabled + configurable `max_tokens`/`request_timeout_seconds`); awaiting final sign-off on `L1`–`L3`. (by Antigravity)
+- 2026-12-25 Added I-47 (designed) and drafted `NSFW_MODE_OPTIMIZATION_REFERENCE.md` (female-oriented proactive pacing without OOC, stage/messaging split, 6 prompt templates for customization, conflict fixes & recency anchors, interference suppression, `novelty_gate` mode awareness, dedicated `NsfwModeTarget.sampling`, `PF-08` summary retry/metrics, and optional `/nsfw` command; zero DB migration, `PF-19`-safe); bumped `Next ID: I-48`. (by Antigravity)
 - 2026-12-20 Implemented Phase 1 (`I-21` stage schedule writeback + `operator_wish` guard fix) and Phase 2 (`I-05` co-presence proactive messaging routing external stage → WebUI fallback with 15m idle / 2h window, `ChannelBindingsPanel.vue` `🔔/🔕` toggle, zero migration) as `F-37`; moved `I-05` to `in-progress` pending deployment and owner playtest. (by Antigravity)
 - 2026-12-20 Drafted `COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md` (Phase 1: stage-aware post-turn schedule writeback + `operator_wish` guard fix for `I-21`; Phase 2: co-presence proactive messaging routing external stage → WebUI fallback with 15m idle / 2h window for `I-05`, zero migration); marked `I-05` `designed` awaiting owner approval. (by Antigravity)
 - 2026-12-19 Added I-46 (designed) and drafted `STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md` (Studio AI-prose detox, Critic/Polisher voice-blindness fix, fiction cadence evidence, and optional style presets/anchors backed by 2025–2026 AI fiction practices) plus recorded verified Studio pipeline facts in `docs/atlas/change-map.md` #13; bumped `Next ID: I-47`. (by Antigravity)

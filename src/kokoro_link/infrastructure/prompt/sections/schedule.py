@@ -8,6 +8,7 @@ from datetime import (
     tzinfo,
 )
 
+from kokoro_link.application.services.nsfw_mode import CONTENT_MODE_NSFW
 from kokoro_link.domain.entities.operator_profile import OperatorProfile
 from kokoro_link.domain.entities.schedule import (
     OPERATOR_CONFIRMED_SHARED_ROLE,
@@ -590,6 +591,15 @@ def _world_event_recall(ctx: PromptSectionContext) -> list[str]:
 
 
 def _schedule(ctx: PromptSectionContext) -> list[str]:
+    if ctx.rails.content_mode == CONTENT_MODE_NSFW and ctx.rails.nsfw_local_friendly:
+        current = ctx.schedule.current_activity
+        if current is None:
+            return []
+        time_range = _format_range(current, local_tz=ctx.time.local_tz)
+        location = f"（{current.location}）" if current.location else ""
+        return [
+            f"目前處境：{time_range}「{current.description}」{location}",
+        ]
     return _render_schedule_block(
         current=ctx.schedule.current_activity,
         upcoming=list(ctx.schedule.upcoming_activities),
@@ -648,6 +658,8 @@ def _render_due_promises_block(
 
 
 def _due_promises(ctx: PromptSectionContext) -> list[str]:
+    if ctx.rails.content_mode == CONTENT_MODE_NSFW:
+        return []
     return _render_due_promises_block(
         ctx.schedule.due_promises, local_tz=ctx.time.local_tz,
     )

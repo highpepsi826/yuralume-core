@@ -23,7 +23,7 @@ from kokoro_link.application.services.scoped_preferences import (
     user_preference_key,
 )
 from kokoro_link.contracts.clock import ClockPort, ensure_utc
-from kokoro_link.contracts.llm import ReasoningOverrides
+from kokoro_link.contracts.llm import ReasoningOverrides, SamplingOverrides
 from kokoro_link.contracts.repositories import PreferencesRepositoryPort
 
 _LOGGER = logging.getLogger(__name__)
@@ -62,6 +62,17 @@ class NsfwModeTarget:
     # every feature follows the NSFW target. Anything not listed here
     # (including features added later) stays on the target: fail-closed.
     structural_features: tuple[str, ...] = ()
+    # Optional per-call sampling overrides strictly for main chat prose while
+    # NSFW mode is active (I-47 Phase 3). ``None`` falls back to site/provider defaults.
+    sampling: SamplingOverrides | None = None
+    # Single-slot local model friendly profile (I-47 Phase 5). When True:
+    # trims aux/post-turn calls, batches safe-summary JSON, enforces single-slot
+    # CAS gate with foreground priority, and uses the lean NSFW prompt profile.
+    local_friendly: bool = False
+    max_tokens: int | None = None
+    request_timeout_seconds: int | None = None
+    max_history_messages: int | None = None
+    max_memories: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +87,12 @@ class NsfwModeStatus:
     image_profile_id: str | None = None
     reasoning: ReasoningOverrides | None = None
     structural_features: tuple[str, ...] = ()
+    sampling: SamplingOverrides | None = None
+    local_friendly: bool = False
+    max_tokens: int | None = None
+    request_timeout_seconds: int | None = None
+    max_history_messages: int | None = None
+    max_memories: int | None = None
 
     @property
     def target(self) -> NsfwModeTarget | None:
@@ -95,6 +112,12 @@ class NsfwModeStatus:
             image_profile_id=self.image_profile_id,
             reasoning=self.reasoning,
             structural_features=self.structural_features,
+            sampling=self.sampling,
+            local_friendly=self.local_friendly,
+            max_tokens=self.max_tokens,
+            request_timeout_seconds=self.request_timeout_seconds,
+            max_history_messages=self.max_history_messages,
+            max_memories=self.max_memories,
         )
 
 
@@ -172,6 +195,12 @@ class NsfwModeService:
         image_profile_id: str | None,
         reasoning: ReasoningOverrides | None = None,
         structural_features: tuple[str, ...] = (),
+        sampling: SamplingOverrides | None = None,
+        local_friendly: bool = False,
+        max_tokens: int | None = None,
+        request_timeout_seconds: int | None = None,
+        max_history_messages: int | None = None,
+        max_memories: int | None = None,
     ) -> NsfwModeTarget:
         target = _target_or_raise(
             llm_provider_id=llm_provider_id,
@@ -179,6 +208,12 @@ class NsfwModeService:
             image_profile_id=image_profile_id,
             reasoning=reasoning,
             structural_features=structural_features,
+            sampling=sampling,
+            local_friendly=local_friendly,
+            max_tokens=max_tokens,
+            request_timeout_seconds=request_timeout_seconds,
+            max_history_messages=max_history_messages,
+            max_memories=max_memories,
         )
         await self._preferences.set(
             NSFW_MODE_TARGET_PREFERENCE_KEY,
@@ -379,6 +414,26 @@ class NsfwModeService:
                     configured_target.structural_features
                     if configured_target else ()
                 ),
+                sampling=(
+                    configured_target.sampling if configured_target else None
+                ),
+                local_friendly=(
+                    configured_target.local_friendly if configured_target else False
+                ),
+                max_tokens=(
+                    configured_target.max_tokens if configured_target else None
+                ),
+                request_timeout_seconds=(
+                    configured_target.request_timeout_seconds
+                    if configured_target else None
+                ),
+                max_history_messages=(
+                    configured_target.max_history_messages
+                    if configured_target else None
+                ),
+                max_memories=(
+                    configured_target.max_memories if configured_target else None
+                ),
             )
         last_activity_at = _parse_datetime(raw.get("last_activity_at"))
         expires_at = (
@@ -415,6 +470,26 @@ class NsfwModeService:
                 configured_target.structural_features
                 if configured_target else ()
             ),
+            sampling=(
+                configured_target.sampling if configured_target else None
+            ),
+            local_friendly=(
+                configured_target.local_friendly if configured_target else False
+            ),
+            max_tokens=(
+                configured_target.max_tokens if configured_target else None
+            ),
+            request_timeout_seconds=(
+                configured_target.request_timeout_seconds
+                if configured_target else None
+            ),
+            max_history_messages=(
+                configured_target.max_history_messages
+                if configured_target else None
+            ),
+            max_memories=(
+                configured_target.max_memories if configured_target else None
+            ),
         )
 
 
@@ -425,9 +500,18 @@ def _target_or_raise(
     image_profile_id: str | None,
     reasoning: ReasoningOverrides | None = None,
     structural_features: tuple[str, ...] = (),
+    sampling: SamplingOverrides | None = None,
+    local_friendly: bool = False,
+    max_tokens: int | None = None,
+    request_timeout_seconds: int | None = None,
+    max_history_messages: int | None = None,
+    max_memories: int | None = None,
 ) -> NsfwModeTarget:
     normalized_image = (
         image_profile_id.strip() if isinstance(image_profile_id, str) else None
+    )
+    normalized_sampling = (
+        sampling if (sampling is not None and not sampling.is_empty) else None
     )
     target = NsfwModeTarget(
         llm_provider_id=llm_provider_id.strip(),
@@ -437,6 +521,12 @@ def _target_or_raise(
         image_profile_id=normalized_image or None,
         reasoning=reasoning,
         structural_features=_normalize_feature_keys(structural_features),
+        sampling=normalized_sampling,
+        local_friendly=bool(local_friendly),
+        max_tokens=_bounded_int(max_tokens, low=128, high=8192),
+        request_timeout_seconds=_bounded_int(request_timeout_seconds, low=60, high=900),
+        max_history_messages=_bounded_int(max_history_messages, low=4, high=16),
+        max_memories=_bounded_int(max_memories, low=0, high=10),
     )
     if not target.llm_provider_id or not target.llm_model_id:
         raise NsfwModeTargetError(
@@ -457,6 +547,16 @@ def _target_from_raw(raw: dict[str, Any]) -> NsfwModeTarget | None:
             image_profile_id=image_raw if isinstance(image_raw, str) else None,
             reasoning=parse_reasoning_override(raw),
             structural_features=_structural_features_from_raw(raw),
+            sampling=_sampling_from_raw(raw.get("sampling")),
+            local_friendly=bool(raw.get("local_friendly", False)),
+            max_tokens=_bounded_int(raw.get("max_tokens"), low=128, high=8192),
+            request_timeout_seconds=_bounded_int(
+                raw.get("request_timeout_seconds"), low=60, high=900,
+            ),
+            max_history_messages=_bounded_int(
+                raw.get("max_history_messages"), low=4, high=16,
+            ),
+            max_memories=_bounded_int(raw.get("max_memories"), low=0, high=10),
         )
     except NsfwModeTargetError:
         return None
@@ -480,7 +580,65 @@ def _target_to_raw(target: NsfwModeTarget) -> dict[str, object]:
     # byte-identically.
     if target.structural_features:
         value["structural_features"] = list(target.structural_features)
+    if target.sampling is not None and not target.sampling.is_empty:
+        sampling_raw: dict[str, float] = {}
+        if target.sampling.temperature is not None:
+            sampling_raw["temperature"] = float(target.sampling.temperature)
+        if target.sampling.top_p is not None:
+            sampling_raw["top_p"] = float(target.sampling.top_p)
+        if target.sampling.presence_penalty is not None:
+            sampling_raw["presence_penalty"] = float(target.sampling.presence_penalty)
+        if target.sampling.frequency_penalty is not None:
+            sampling_raw["frequency_penalty"] = float(target.sampling.frequency_penalty)
+        if sampling_raw:
+            value["sampling"] = sampling_raw
+    if target.local_friendly:
+        value["local_friendly"] = True
+    if target.max_tokens is not None:
+        value["max_tokens"] = int(target.max_tokens)
+    if target.request_timeout_seconds is not None:
+        value["request_timeout_seconds"] = int(target.request_timeout_seconds)
+    if target.max_history_messages is not None:
+        value["max_history_messages"] = int(target.max_history_messages)
+    if target.max_memories is not None:
+        value["max_memories"] = int(target.max_memories)
     return value
+
+
+def _bounded_int(value: object, *, low: int, high: int) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return None
+    if parsed < low or parsed > high:
+        return None
+    return parsed
+
+
+def _bounded_float(value: object, *, low: float, high: float) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    if parsed < low or parsed > high:
+        return None
+    return parsed
+
+
+def _sampling_from_raw(raw: object) -> SamplingOverrides | None:
+    if not isinstance(raw, dict):
+        return None
+    parsed = SamplingOverrides(
+        temperature=_bounded_float(raw.get("temperature"), low=0.0, high=2.0),
+        top_p=_bounded_float(raw.get("top_p"), low=0.0, high=1.0),
+        presence_penalty=_bounded_float(raw.get("presence_penalty"), low=-2.0, high=2.0),
+        frequency_penalty=_bounded_float(raw.get("frequency_penalty"), low=-2.0, high=2.0),
+    )
+    return None if parsed.is_empty else parsed
 
 
 def _normalize_feature_keys(values: object) -> tuple[str, ...]:

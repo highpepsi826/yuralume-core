@@ -44,6 +44,7 @@ from kokoro_link.infrastructure.prompt.timing_utils import (
     format_civil_days_ago_label,
     format_hours_days_label,
 )
+from kokoro_link.infrastructure.prompts import get_default_loader
 
 _SECTION_TITLES: dict[str, str] = {
     MemoryKind.SEMANTIC.value: "客觀事實",
@@ -296,15 +297,16 @@ def _render_state_behavior_block(
     The NSFW branch deliberately ignores ``turn_profile``.
     """
     if content_mode == CONTENT_MODE_NSFW:
+        # Bare numbers mirror PF-14 conflict mode so cold-neutral tone phrases
+        # like "中性，禮貌但不特別熱絡" do not chill an intimate scene (I-47).
         lines = [
-            "狀態對照（本輪是親密場景：數值只供內部參考，不要因此讓語氣變冷或收斂，"
-            "也不要把這些文字複述出來）：",
-            f"- 好感度 {state.affection}/100：{_affection_tone(state.affection)}",
-            f"- 信任度 {state.trust}/100：{_trust_tone(state.trust)}",
-            f"- 疲勞度 {state.fatigue}/100：{_fatigue_tone(state.fatigue)}",
-            f"- 精力 {state.energy}/100：{_energy_tone(state.energy)}",
+            "狀態對照（本輪為親密場景：以下為慢變長期底色，僅供參考，不要因此讓語氣變冷或退縮，也不要複述數字）：",
+            f"- 好感度 {state.affection}/100",
+            f"- 信任度 {state.trust}/100",
+            f"- 疲勞度 {state.fatigue}/100",
+            f"- 精力 {state.energy}/100",
         ]
-        lines.append(_NSFW_BOUNDARY_LINE)
+        lines.extend(get_default_loader().render_lines("chat/nsfw_boundary_line"))
         return lines
     conflict_turn = (
         turn_profile is not None

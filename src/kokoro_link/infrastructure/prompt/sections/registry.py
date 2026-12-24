@@ -24,6 +24,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from kokoro_link.application.services.nsfw_mode import CONTENT_MODE_NSFW
 from kokoro_link.contracts.prompt import PromptParts
 from kokoro_link.infrastructure.prompt.sections.context import (
     PromptSectionContext,
@@ -154,10 +155,57 @@ def resolve_experiment_overlay(
         rendered["body_state"] = []
 
 
+NSFW_LOCAL_LEAN_SUPPRESSED_SECTIONS: Final[tuple[str, ...]] = (
+    "knowledge_boundary",
+    "health_care",
+    "emotional_overload_rules",
+    "emotional_overload_trigger",
+    "today_scene",
+    "story_arc",
+    "story_events",
+    "arc_history",
+    "world_event_context",
+    "world_event_recall",
+    "weather",
+    "calendar",
+    "upcoming_days",
+    "completed_today",
+    "pending_invites",
+    "recent_proactive",
+    "recent_feed",
+    "persona_curiosity",
+    "open_loops",
+    "due_promises",
+    "diversity_evidence",
+    "self_repetition",
+    "recent_self_lines",
+    "persona_self_check",
+    "peer_roster",
+    "companion_roster",
+    "material_digest",
+    "residue",
+    "emotion_events",
+    "self_reflection",
+    "direction",
+)
+"""Non-intimate sections pruned when NSFW ``local_friendly`` mode is on (I-47)."""
+
+
+def resolve_nsfw_local_lean_context(
+    ctx: PromptSectionContext, rendered: RenderedSections
+) -> None:
+    if ctx.rails.content_mode != CONTENT_MODE_NSFW or not ctx.rails.nsfw_local_friendly:
+        return
+    for name in NSFW_LOCAL_LEAN_SUPPRESSED_SECTIONS:
+        if name in rendered:
+            rendered[name] = []
+
+
 DEFAULT_RESOLVERS: Final[tuple[SectionResolver, ...]] = (
     resolve_experiment_overlay,
     resolve_material_digest_takeover,
     resolve_scene_exclusivity,
+    resolve_nsfw_local_lean_context,
 )
 
 

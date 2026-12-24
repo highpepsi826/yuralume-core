@@ -9,6 +9,7 @@ these back — output stays byte-identical.
 
 from __future__ import annotations
 
+from kokoro_link.application.services.nsfw_mode import CONTENT_MODE_NSFW
 from kokoro_link.contracts.register_profile import RegisterProfile
 from kokoro_link.contracts.reply_quality import ReplyDiversityEvidence
 from kokoro_link.infrastructure.prompts import get_default_loader
@@ -62,7 +63,27 @@ def render_turn_register_block(
     profile: RegisterProfile | None,
     *,
     conflict_response_style: str = "auto",
+    content_mode: str = "normal",
 ) -> list[str]:
+    if content_mode == CONTENT_MODE_NSFW:
+        lines = [
+            "本輪語域（成人向親密模式）：",
+            "- 脆弱保護與明確停止紅線適用；其餘日常聊天口吻與「溫柔必須賺得」規則由下方親密場景取向覆寫。",
+        ]
+        if profile is not None:
+            axes = (
+                f"情緒強度 {profile.emotional_intensity:.2f}；"
+                f"嚴肅度 {profile.seriousness:.2f}；"
+                f"親密度 {profile.intimacy:.2f}；"
+                f"幽默容許 {profile.humor_latitude:.2f}；"
+                f"求助性 {profile.help_seeking:.2f}；"
+                f"脆弱揭露 {'是' if profile.vulnerable_disclosure else '否'}；"
+                f"信心 {profile.confidence:.2f}"
+            )
+            note = _clip(profile.note, 180) or "（無）"
+            lines.append(f"- 語域剖面：{axes}")
+            lines.append(f"- 語域備註：{note}")
+        return lines
     loader = get_default_loader()
     base_lines = loader.render_lines("chat/register_guidance_base")
     style_line = render_conflict_response_line(conflict_response_style)

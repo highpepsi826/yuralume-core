@@ -189,20 +189,6 @@ frontend 目錄下另一個測試設定，需確認是否仍存在並納入常�
 的跨日搬移仍未做，改期目前靠「新的一天 add ＋ 舊的一天 remove」。修正仰賴模型
 判斷，真實模型下的表現待試玩確認。
 
-### PF-08 — NSFW 摘要失敗是靜默的
-
-**事實：** `LLMNsfwSafeSummarizer.summarize` 失敗時回傳空字串
-（`llm_safe_summary.py`），該訊息之後對 frontier 模型永久隱形。沒有指標、
-沒有重試。
-
-**後果：** 長期會讓 frontier 模型對某段關係的記憶出現斷層。
-`tests/evals/fixtures/nsfw_born_safe_memory_continuity_01.yaml` 說明這是已知痛點。
-
-**建議：** 記錄失敗計數到 diagnostic export，並考慮有限次重試。
-**這是產品行為決定，需要 owner 明確批准後才能改。**
-
----
-
 ### PF-09 — NSFW 模式沒有年齡或同意閘門
 
 **事實：** 唯一守門是「Admin 已先配置 target」。UI 層沒有任何確認步驟。
@@ -401,7 +387,7 @@ cold-start ×2、footer 變數既有失敗）。新增 migrations `p16c0n7act100
 | PF-02 | `docs/atlas/invariants.md` §H |
 | PF-03, PF-04, PF-05 | `docs/atlas/layers.md` §已知缺口 |
 | PF-06, PF-07 | `docs/atlas/layers.md` §已知缺口 |
-| PF-08, PF-09 | `docs/atlas/domains/nsfw.md` §已知缺口 |
+| PF-09 | `docs/atlas/domains/nsfw.md` §已知缺口 |
 | PF-10 | `docs/atlas/change-map.md` #6「約定改期與提早履行時，哪些東西會動」 |
 | PF-11 | `docs/atlas/flows/chat-turn.md` §8「離開／拉黑訊號在 prompt 裡被怎麼對待」 |
 | PF-12 | `docs/atlas/flows/chat-turn.md` §8「兩個時鐘：狀態數值與語域剖面」 |

@@ -3584,6 +3584,23 @@ export const messages: MessageSchema = {
     actions: {
       save: 'Save NSFW routing target',
     },
+    sampling: {
+      title: 'NSFW chat sampling overrides (optional)',
+      hint: 'Leave blank to inherit connection or site defaults. Applies only to main chat replies, never structured JSON tasks. For low-quant local models, try temperature 0.85–0.95 and presence_penalty 0.2–0.4.',
+      temperature: 'Temperature (0–2)',
+      topP: 'Top P (0–1)',
+      presencePenalty: 'Presence Penalty (-2–2)',
+      frequencyPenalty: 'Frequency Penalty (-2–2)',
+    },
+    localFriendly: {
+      title: 'Local single-slot model friendly mode',
+      enable: 'Enable local single-slot friendly mode (lean context, foreground-first serial gate, trimmed aux calls)',
+      hint: 'Recommended: set Reasoning above to disabled or a low budget (<=1024) to avoid timeouts and over-deliberation. Blank fields use defaults.',
+      maxTokens: 'Max output tokens',
+      requestTimeoutSeconds: 'Request timeout (s)',
+      maxHistoryMessages: 'Recent dialogue turns',
+      maxMemories: 'Long-term memories',
+    },
     structuralFeatures: {
       title: 'Tasks that keep normal routing while NSFW mode is on',
       hint: 'Ticked tasks do not follow the NSFW target above while the mode is active; they use normal routing (global / group / per-feature settings). They only read the schedule, preferences and born-safe memories — never the raw conversation.',

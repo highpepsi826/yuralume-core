@@ -3583,6 +3583,23 @@ export const messages = {
     actions: {
       save: '儲存 NSFW 路由目標',
     },
+    sampling: {
+      title: 'NSFW 聊天採樣覆寫（選填）',
+      hint: '留空代表沿用連線或全站預設；僅套用於主聊天回覆，不影響結構化 JSON 任務。低量化本地模型建議 temperature 0.85–0.95、presence_penalty 0.2–0.4，frequency_penalty 不宜過高。',
+      temperature: 'Temperature (0–2)',
+      topP: 'Top P (0–1)',
+      presencePenalty: 'Presence Penalty (-2–2)',
+      frequencyPenalty: 'Frequency Penalty (-2–2)',
+    },
+    localFriendly: {
+      title: '本地單排程模型友好設定',
+      enable: '啟用本地單排程友好模式（精簡上下文、單槽排隊前台優先、瘦身背景呼叫）',
+      hint: '建議同時將上方「推理強度」設為關閉或低預算（≤1024），避免思考 token 過長導致超時或過度自我審視。留空項目將採用預設值。',
+      maxTokens: '最大輸出 tokens',
+      requestTimeoutSeconds: '單次逾時秒數',
+      maxHistoryMessages: '保留對話原文則數',
+      maxMemories: '保留長期記憶筆數',
+    },
     structuralFeatures: {
       title: 'NSFW 模式期間仍使用一般路由的任務',
       hint: '勾選的任務在 NSFW 模式期間不跟隨上方的 NSFW 目標，改用正常路由（全域／分組／單一 feature 設定）。它們只讀行程、偏好與已 born-safe 的記憶，不讀對話原文。',

@@ -178,8 +178,8 @@ def test_nsfw_state_behavior_drops_the_strong_wont_yield_rule() -> None:
     assert "粗魯或冒犯語氣" not in text
     assert _NORMAL_BOUNDARY_WITH_BOUNDARIES not in text
     # The real stop signal survives.
-    assert "明確的停止訊號" in text
-    assert "是真的停下來" in text or "請真的停下來" in text
+    assert "明確拒絕且無迎合訊號" in text
+    assert "請真的停下" in text
 
 
 def test_nsfw_and_normal_boundary_lines_differ_only_by_variant() -> None:

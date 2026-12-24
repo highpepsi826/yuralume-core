@@ -5275,6 +5275,9 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         public_base_url=app_settings.public_base_url,
         public_base_url_provider=messaging_public_url_resolver.resolve,
         operator_language_resolver=_messaging_operator_language,
+        nsfw_mode_service=nsfw_mode_service,
+        character_repository=character_repository,
+        cloud_mode=app_settings.cloud.active,
     )
     outbound_delivery_retry_worker = OutboundDeliveryRetryWorker(
         ledger=outbound_delivery_port,

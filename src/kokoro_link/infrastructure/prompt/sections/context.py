@@ -210,6 +210,7 @@ class RailsContext:
     subjective_time_enabled: bool
     address_preference_enabled: bool
     content_mode: str = "normal"
+    nsfw_local_friendly: bool = False
 
     @property
     def include_catchup_hint(self) -> bool:

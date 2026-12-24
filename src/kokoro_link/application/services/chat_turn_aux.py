@@ -260,6 +260,8 @@ async def load_turn_aux_context(
     operator_address: str = "",
     is_stage: bool = False,
     is_texting: bool = False,
+    skip_persona_curiosity: bool = False,
+    skip_register_profile: bool = False,
 ) -> TurnAuxContext:
     """Load one turn's auxiliary prompt context in two parallel waves.
 
@@ -336,8 +338,10 @@ async def load_turn_aux_context(
         primary_language=getattr(operator, "primary_language", "") or "",
     )
 
-    persona_curiosity_plan, register_profile = await asyncio.gather(
-        loaders._load_persona_curiosity_plan(
+    async def _maybe_curiosity() -> PersonaCuriosityPlan | None:
+        if skip_persona_curiosity:
+            return None
+        return await loaders._load_persona_curiosity_plan(
             character=character,
             operator=operator,
             enabled=persona_enabled,
@@ -345,8 +349,12 @@ async def load_turn_aux_context(
             recent_dialogue_summary=recent_dialogue_summary,
             initial_relationship_lines=initial_relationship_lines,
             now=now,
-        ),
-        loaders._load_register_profile(
+        )
+
+    async def _maybe_register() -> RegisterProfile | None:
+        if skip_register_profile:
+            return None
+        return await loaders._load_register_profile(
             character=character,
             operator=operator,
             latest_user_message=latest_user_message,
@@ -359,7 +367,11 @@ async def load_turn_aux_context(
             ),
             content_tolerance=content_tolerance,
             recent_messages=register_recent_messages,
-        ),
+        )
+
+    persona_curiosity_plan, register_profile = await asyncio.gather(
+        _maybe_curiosity(),
+        _maybe_register(),
     )
 
     return TurnAuxContext(

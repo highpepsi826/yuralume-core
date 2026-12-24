@@ -266,8 +266,12 @@ from kokoro_link.contracts.llm import (
     ImageInputRejectedError,
     SamplingOverrides,
     accepts_system_prompt,
+    bind_runtime_overrides,
     bind_sampling_overrides,
     combine_system_and_user_prompt,
+)
+from kokoro_link.application.services.nsfw_local_gate import (
+    NsfwLocalExecutionGate,
 )
 from kokoro_link.application.services.self_repetition_store import (
     DEFAULT_HINT_MAX_USES,
@@ -1280,6 +1284,7 @@ class ChatService:
         relationship_names_service: "RelationshipNamesService | None" = None,
         experiment_overlay_service: "ExperimentOverlayService | None" = None,
         nsfw_safe_summarizer: NsfwSafeSummaryPort | None = None,
+        nsfw_local_gate: NsfwLocalExecutionGate | None = None,
         account_runtime_profile_resolver: (
             AccountRuntimeProfileResolverPort | None
         ) = None,
@@ -1379,6 +1384,10 @@ class ChatService:
         self._journal_repository = journal_repository
         self._runtime_settings_repository = runtime_settings_repository
         self._sampling_settings_provider = sampling_settings_provider
+        self._nsfw_local_gate = nsfw_local_gate or NsfwLocalExecutionGate(
+            runtime_settings_repository=runtime_settings_repository,
+            clock=clock,
+        )
         self._journal_keep = max(1, journal_keep_per_conversation)
         self._extract_in_background = extract_in_background
         self._public_base_url = (public_base_url or "").rstrip("/")
@@ -1583,6 +1592,27 @@ class ChatService:
         async def summarize_optional(message: Message | None) -> Message | None:
             return None if message is None else await summarize(message)
 
+        pair_fn = getattr(summarizer, "summarize_pair", None)
+        if callable(pair_fn):
+            user_sum, assistant_sum = await pair_fn(
+                character=character,
+                user_message=user_message,
+                assistant_message=assistant_message,
+                model=metered_model,
+                model_id=model_id,
+            )
+            safe_user = (
+                replace(user_message, safe_summary=user_sum)
+                if (user_message is not None and user_sum)
+                else user_message
+            )
+            safe_assistant = (
+                replace(assistant_message, safe_summary=assistant_sum)
+                if assistant_sum
+                else assistant_message
+            )
+            return safe_user, safe_assistant
+
         safe_user, safe_assistant = await asyncio.gather(
             summarize_optional(user_message),
             summarize(assistant_message),
@@ -1671,14 +1701,40 @@ class ChatService:
             or assistant_message.role is not MessageRole.ASSISTANT
         ):
             return
-        safe_user, safe_assistant = await self._with_nsfw_safe_summaries(
-            character=character,
-            conversation_id=conversation_id,
-            user_message=user_message,
-            assistant_message=assistant_message,
-            model=model,
-            model_id=model_id,
+        nsfw_target = await self._read_nsfw_target(character)
+        local_friendly_bg = bool(nsfw_target is not None and nsfw_target.local_friendly)
+        timeout_sec = float(
+            nsfw_target.request_timeout_seconds
+            if (nsfw_target is not None and nsfw_target.request_timeout_seconds)
+            else 300.0
         )
+        bg_model = bind_runtime_overrides(
+            model,
+            read_timeout_seconds=(
+                float(nsfw_target.request_timeout_seconds)
+                if (nsfw_target is not None and nsfw_target.request_timeout_seconds)
+                else None
+            ),
+        )
+        if local_friendly_bg:
+            async with self._nsfw_local_gate.background(timeout_seconds=timeout_sec):
+                safe_user, safe_assistant = await self._with_nsfw_safe_summaries(
+                    character=character,
+                    conversation_id=conversation_id,
+                    user_message=user_message,
+                    assistant_message=assistant_message,
+                    model=bg_model,
+                    model_id=model_id,
+                )
+        else:
+            safe_user, safe_assistant = await self._with_nsfw_safe_summaries(
+                character=character,
+                conversation_id=conversation_id,
+                user_message=user_message,
+                assistant_message=assistant_message,
+                model=bg_model,
+                model_id=model_id,
+            )
         user_unchanged = (
             user_message is None
             or safe_user is None
@@ -2485,13 +2541,22 @@ class ChatService:
             )
         pending_state = self._state_engine.on_user_message(character.state, turn_text)
         idle_minutes = _compute_idle_minutes(character.state, now_utc)
-        pending_state = await self._maybe_apply_idle_drift(
-            character=character,
-            pending_state=pending_state,
-            idle_minutes=idle_minutes,
-            operator=operator,
-            now_utc=now_utc,
+        send_nsfw_target = (
+            await self._read_nsfw_target(character)
+            if content_mode is MessageContentMode.NSFW
+            else None
         )
+        send_local_friendly = bool(
+            send_nsfw_target is not None and send_nsfw_target.local_friendly
+        )
+        if not send_local_friendly:
+            pending_state = await self._maybe_apply_idle_drift(
+                character=character,
+                pending_state=pending_state,
+                idle_minutes=idle_minutes,
+                operator=operator,
+                now_utc=now_utc,
+            )
         # Derived-view overlay (Phase 3.6 lite) — same as the streaming
         # path. Latest turn event's emotion_label overrides the column.
         _send_emotion_events = await self._load_recent_emotion_events(
@@ -3047,6 +3112,14 @@ class ChatService:
         recent_messages = await self._load_unified_recent_messages(
             character_id=payload.character_id,
         )
+        stream_nsfw_target = (
+            await self._read_nsfw_target(character)
+            if content_mode is MessageContentMode.NSFW
+            else None
+        )
+        stream_local_friendly = bool(
+            stream_nsfw_target is not None and stream_nsfw_target.local_friendly
+        )
         prompt_recent_messages, older_dialogue_summary = (
             await self._prepare_prompt_dialogue_context(
                 character=character,
@@ -3054,6 +3127,13 @@ class ChatService:
                 content_tolerance=_content_tolerance_for_content_mode(content_mode),
                 now=self._resolve_now(),
                 local_tz=_operator_timezone(operator),
+                skip_inline_summary=stream_local_friendly,
+                raw_tail_override=(
+                    (stream_nsfw_target.max_history_messages or 12)
+                    if stream_local_friendly
+                    and stream_nsfw_target is not None
+                    else None
+                ),
             )
         )
         await self._memorialize_feed_reactions(payload.character_id)
@@ -3144,13 +3224,14 @@ class ChatService:
             )
         pending_state = self._state_engine.on_user_message(character.state, turn_text)
         idle_minutes = _compute_idle_minutes(character.state, now_utc)
-        pending_state = await self._maybe_apply_idle_drift(
-            character=character,
-            pending_state=pending_state,
-            idle_minutes=idle_minutes,
-            operator=operator,
-            now_utc=now_utc,
-        )
+        if not stream_local_friendly:
+            pending_state = await self._maybe_apply_idle_drift(
+                character=character,
+                pending_state=pending_state,
+                idle_minutes=idle_minutes,
+                operator=operator,
+                now_utc=now_utc,
+            )
 
         journal = await self._build_pre_turn_journal(
             character=character,
@@ -3253,11 +3334,44 @@ class ChatService:
                     post_turn_refs={"source": "send_message_stream"},
                 ))
 
+        if stream_local_friendly and stream_nsfw_target is not None:
+            memories = memories[
+                : (
+                    stream_nsfw_target.max_memories
+                    if stream_nsfw_target.max_memories is not None
+                    else 8
+                )
+            ]
         model, model_id, nsfw_target = await self._resolve_main_chat_model(
             character=character,
             payload=payload,
         )
+        model = bind_runtime_overrides(
+            model,
+            max_tokens=(
+                nsfw_target.max_tokens
+                if (content_mode is MessageContentMode.NSFW and nsfw_target is not None)
+                else None
+            ),
+            read_timeout_seconds=(
+                float(nsfw_target.request_timeout_seconds)
+                if (
+                    content_mode is MessageContentMode.NSFW
+                    and nsfw_target is not None
+                    and nsfw_target.request_timeout_seconds
+                )
+                else None
+            ),
+        )
         tool_descriptors = self._describe_tools(character)
+        if content_mode is MessageContentMode.NSFW and nsfw_target is not None:
+            if nsfw_target.local_friendly:
+                tool_descriptors = []
+            elif nsfw_target.image_profile_id is None:
+                tool_descriptors = [
+                    t for t in tool_descriptors
+                    if "image" not in t.name.lower() and "photo" not in t.name.lower()
+                ]
 
         # Tool-use path swaps token streaming for a single blocking cycle:
         # we have to see the *full* first reply to decide whether it's
@@ -3416,6 +3530,10 @@ class ChatService:
                 presence_frame is not None
                 and presence_frame.surface is not ChatSurface.WEB_STAGE
             ),
+            skip_persona_curiosity=(content_mode is MessageContentMode.NSFW),
+            skip_register_profile=(
+                content_mode is MessageContentMode.NSFW and stream_local_friendly
+            ),
         )
         image_recognition_context = turn_aux.image_recognition_context
         operator_persona = turn_aux.operator_persona
@@ -3520,6 +3638,7 @@ class ChatService:
                 experiment_overlay=experiment_overlay,
                 presence_frame=presence_frame,
                 content_mode=content_mode,
+                nsfw_local_friendly=stream_local_friendly,
                 content_tolerance=content_tolerance,
                 material_digest=material_digest,
                 turn_register_profile=register_profile,
@@ -3550,7 +3669,11 @@ class ChatService:
             )
             tuned_model = bind_sampling_overrides(
                 model,
-                self._resolve_sampling_overrides(is_retry=bool(retry_directive)),
+                self._resolve_sampling_overrides(
+                    is_retry=bool(retry_directive),
+                    content_mode=content_mode,
+                    nsfw_target=nsfw_target,
+                ),
             )
             try:
                 buffered_text, trace = await _generate_capturing(
@@ -3587,9 +3710,13 @@ class ChatService:
                 raise
             return buffered_text, replace(trace, prompt_pack_hash=prompt_pack_hash)
 
-        should_evaluate_gate = self._reply_quality_gate_required(
-            register_profile=register_profile,
-            diversity_evidence=diversity_evidence,
+        should_evaluate_gate = (
+            False
+            if (content_mode is MessageContentMode.NSFW and stream_local_friendly)
+            else self._reply_quality_gate_required(
+                register_profile=register_profile,
+                diversity_evidence=diversity_evidence,
+            )
         )
         if should_evaluate_gate:
             async def regenerate_buffered_stream(
@@ -3619,6 +3746,7 @@ class ChatService:
                     self_repetition_hint=self_repetition_hint,
                     latest_user_message=turn_text,
                     content_tolerance=routing_content_tolerance,
+                    content_mode=content_mode.value,
                     register_profile=register_profile,
                     diversity_evidence=diversity_evidence,
                     persona_context=_novelty_persona_context(
@@ -3674,15 +3802,54 @@ class ChatService:
         # no-image retry — the trace must record what was actually sent.
         tuned_stream_model = bind_sampling_overrides(
             model,
-            self._resolve_sampling_overrides(is_retry=False),
+            self._resolve_sampling_overrides(
+                is_retry=False,
+                content_mode=content_mode,
+                nsfw_target=nsfw_target,
+            ),
         )
-        token_stream, stream_capture, sent_prompt = await _stream_capturing(
-            tuned_stream_model,
-            prompt_context,
-            image_urls=image_urls,
-            model_id=model_id,
-            system_prompt=system_prompt,
-        )
+        if stream_local_friendly and nsfw_target is not None:
+            _fg_timeout = float(nsfw_target.request_timeout_seconds or 300.0)
+            _fg_gate_cm = self._nsfw_local_gate.foreground(timeout_seconds=_fg_timeout)
+            await _fg_gate_cm.__aenter__()
+            try:
+                token_stream, stream_capture, sent_prompt = await _stream_capturing(
+                    tuned_stream_model,
+                    prompt_context,
+                    image_urls=image_urls,
+                    model_id=model_id,
+                    system_prompt=system_prompt,
+                )
+            except BaseException as exc:
+                try:
+                    await asyncio.shield(
+                        _fg_gate_cm.__aexit__(type(exc), exc, exc.__traceback__),
+                    )
+                except BaseException:
+                    pass
+                raise
+
+            _inner_stream = token_stream
+
+            async def _gated_stream() -> AsyncIterator[str | dict]:
+                try:
+                    async for _chunk in _inner_stream:
+                        yield _chunk
+                finally:
+                    try:
+                        await asyncio.shield(_fg_gate_cm.__aexit__(None, None, None))
+                    except BaseException:
+                        pass
+
+            token_stream = _gated_stream()
+        else:
+            token_stream, stream_capture, sent_prompt = await _stream_capturing(
+                tuned_stream_model,
+                prompt_context,
+                image_urls=image_urls,
+                model_id=model_id,
+                system_prompt=system_prompt,
+            )
 
         finalizer = StreamFinalizer(
             service=self,
@@ -3713,6 +3880,14 @@ class ChatService:
             stage_nudge=nudge.enabled,
             turn_record_id=turn_record_id,
         )
+        if (
+            content_mode is MessageContentMode.NSFW
+            and nsfw_target is not None
+            and nsfw_target.request_timeout_seconds
+        ):
+            finalizer.detached_timeout_seconds = max(
+                300.0, float(nsfw_target.request_timeout_seconds),
+            )
         return token_stream, finalizer
 
     async def _build_pre_turn_journal(
@@ -4344,6 +4519,8 @@ class ChatService:
             now_utc=now_utc,
             content_mode=content_mode,
         ):
+            return None
+        if content_mode is MessageContentMode.NSFW:
             return None
         if not allow_defer:
             return None
@@ -5060,7 +5237,50 @@ class ChatService:
                 tool_context_messages,
                 content_tolerance=content_tolerance,
             )
+        _tool_nsfw_target = (
+            await self._read_nsfw_target(character)
+            if content_mode == CONTENT_MODE_NSFW
+            else None
+        )
+        _tool_local_friendly = bool(
+            _tool_nsfw_target is not None and _tool_nsfw_target.local_friendly
+        )
+        if _tool_local_friendly and _tool_nsfw_target is not None:
+            memories = memories[
+                : (
+                    _tool_nsfw_target.max_memories
+                    if _tool_nsfw_target.max_memories is not None
+                    else 8
+                )
+            ]
+            _tail_cap = _tool_nsfw_target.max_history_messages or 12
+            recent_messages = recent_messages[-_tail_cap:]
+        model = bind_runtime_overrides(
+            model,
+            max_tokens=(
+                _tool_nsfw_target.max_tokens
+                if (content_mode == CONTENT_MODE_NSFW and _tool_nsfw_target is not None)
+                else None
+            ),
+            read_timeout_seconds=(
+                float(_tool_nsfw_target.request_timeout_seconds)
+                if (
+                    content_mode == CONTENT_MODE_NSFW
+                    and _tool_nsfw_target is not None
+                    and _tool_nsfw_target.request_timeout_seconds
+                )
+                else None
+            ),
+        )
         tool_descriptors = self._describe_tools(character)
+        if content_mode == CONTENT_MODE_NSFW and _tool_nsfw_target is not None:
+            if _tool_nsfw_target.local_friendly:
+                tool_descriptors = []
+            elif _tool_nsfw_target.image_profile_id is None:
+                tool_descriptors = [
+                    t for t in tool_descriptors
+                    if "image" not in t.name.lower() and "photo" not in t.name.lower()
+                ]
         # HV2 — the *capability set*, which is not the same list the hop
         # loop below offers. ``tools_for_hop`` is emptied on the final hop
         # so the model has to stop chaining and write to the player, and a
@@ -5119,6 +5339,10 @@ class ChatService:
             is_texting=(
                 presence_frame is not None
                 and presence_frame.surface is not ChatSurface.WEB_STAGE
+            ),
+            skip_persona_curiosity=(content_mode == CONTENT_MODE_NSFW),
+            skip_register_profile=(
+                content_mode == CONTENT_MODE_NSFW and _tool_local_friendly
             ),
         )
         image_recognition_context = turn_aux.image_recognition_context
@@ -5219,6 +5443,7 @@ class ChatService:
                     experiment_overlay=experiment_overlay,
                     presence_frame=presence_frame,
                     content_mode=content_mode,
+                    nsfw_local_friendly=_tool_local_friendly,
                     content_tolerance=content_tolerance,
                     material_digest=material_digest,
                     turn_register_profile=register_profile,
@@ -5240,16 +5465,32 @@ class ChatService:
                 system_prompt = prompt_parts.stable_prefix or None
                 tuned_model = bind_sampling_overrides(
                     model,
-                    self._resolve_sampling_overrides(is_retry=bool(retry_directive)),
+                    self._resolve_sampling_overrides(
+                        is_retry=bool(retry_directive),
+                        content_mode=content_mode,
+                        nsfw_target=_tool_nsfw_target,
+                    ),
                 )
                 try:
-                    generated_text, trace = await _generate_capturing(
-                        tuned_model,
-                        prompt,
-                        image_urls=image_urls,
-                        model_id=model_id,
-                        system_prompt=system_prompt,
-                    )
+                    if _tool_local_friendly and _tool_nsfw_target is not None:
+                        async with self._nsfw_local_gate.foreground(
+                            timeout_seconds=float(_tool_nsfw_target.request_timeout_seconds or 300.0),
+                        ):
+                            generated_text, trace = await _generate_capturing(
+                                tuned_model,
+                                prompt,
+                                image_urls=image_urls,
+                                model_id=model_id,
+                                system_prompt=system_prompt,
+                            )
+                    else:
+                        generated_text, trace = await _generate_capturing(
+                            tuned_model,
+                            prompt,
+                            image_urls=image_urls,
+                            model_id=model_id,
+                            system_prompt=system_prompt,
+                        )
                 except Exception as exc:
                     failed_trace = _failed_generation_trace(
                         prompt=combine_system_and_user_prompt(
@@ -5281,7 +5522,7 @@ class ChatService:
             novelty_verdict = None
             novelty_retry_count = 0
             novelty_outcome = ""
-            if self._reply_quality_gate_required(
+            if not (content_mode == CONTENT_MODE_NSFW and _tool_local_friendly) and self._reply_quality_gate_required(
                 register_profile=register_profile,
                 diversity_evidence=diversity_evidence,
             ):
@@ -5311,6 +5552,7 @@ class ChatService:
                         self_repetition_hint=self_repetition_hint,
                         latest_user_message=latest_user_message,
                         content_tolerance=routing_content_tolerance,
+                        content_mode=content_mode,
                         register_profile=register_profile,
                         diversity_evidence=diversity_evidence,
                         persona_context=_novelty_persona_context(
@@ -5920,7 +6162,7 @@ class ChatService:
                 raise
             return retry_text, replace(trace, prompt_pack_hash=prompt_pack_hash)
 
-        if self._reply_quality_gate_required(
+        if not (content_mode == CONTENT_MODE_NSFW and _tool_local_friendly) and self._reply_quality_gate_required(
             register_profile=register_profile,
             diversity_evidence=diversity_evidence,
         ):
@@ -5956,6 +6198,7 @@ class ChatService:
                     self_repetition_hint=self_repetition_hint,
                     latest_user_message=latest_user_message,
                     content_tolerance=routing_content_tolerance,
+                    content_mode=content_mode,
                     register_profile=register_profile,
                     diversity_evidence=diversity_evidence,
                     persona_context=_novelty_persona_context(
@@ -6655,6 +6898,8 @@ class ChatService:
         content_tolerance: str = CONTENT_TOLERANCE_FRONTIER,
         now: datetime | None = None,
         local_tz: tzinfo | None = None,
+        skip_inline_summary: bool = False,
+        raw_tail_override: int | None = None,
     ) -> tuple[list[Message], str]:
         """Return ``(raw_tail, older_summary)`` for prompt composition.
 
@@ -6697,7 +6942,16 @@ class ChatService:
             character=character, recent_messages=recent_messages,
         )
         if checkpointed is not None:
+            if raw_tail_override is not None and raw_tail_override > 0:
+                return checkpointed.messages[-raw_tail_override:], checkpointed.summary
             return checkpointed.messages, checkpointed.summary
+        if skip_inline_summary:
+            tail_n = (
+                raw_tail_override
+                if (raw_tail_override is not None and raw_tail_override > 0)
+                else _PROMPT_RAW_RECENT_MESSAGE_LIMIT
+            )
+            return recent_messages[-tail_n:], ""
         legacy_window = recent_messages[-_RECENT_MESSAGE_LIMIT:]
         if len(legacy_window) <= _PROMPT_RAW_RECENT_MESSAGE_LIMIT:
             return legacy_window, ""
@@ -7244,9 +7498,28 @@ class ChatService:
         return cleaned
 
     def _resolve_sampling_overrides(
-        self, *, is_retry: bool = False,
+        self,
+        *,
+        is_retry: bool = False,
+        content_mode: MessageContentMode | str = MessageContentMode.NORMAL,
+        nsfw_target: NsfwModeTarget | None = None,
     ) -> SamplingOverrides | None:
-        """Resolve hot-reloadable sampling overrides for main chat prose (I-45 D2)."""
+        """Resolve hot-reloadable sampling overrides for main chat prose (I-45 D2, I-47 Phase 3)."""
+        mode_value = (
+            content_mode.value
+            if isinstance(content_mode, MessageContentMode)
+            else str(content_mode or "").strip().lower()
+        )
+        if (
+            mode_value == CONTENT_MODE_NSFW
+            and nsfw_target is not None
+            and nsfw_target.sampling is not None
+            and not nsfw_target.sampling.is_empty
+        ):
+            base = nsfw_target.sampling
+            if not is_retry:
+                return base
+            return base.with_retry_bump()
         provider = self._sampling_settings_provider
         if provider is None:
             return None
@@ -7501,12 +7774,21 @@ class ChatService:
             "user_id",
             DEFAULT_OPERATOR_ID,
         )
+        rel_ctx = relationship_context
+        if content_tolerance == CONTENT_TOLERANCE_COMMUNITY:
+            # PF-19 safe: append hint into existing relationship_context instead
+            # of adding a new placeholder to register/profiler.txt.
+            rel_ctx = (
+                *relationship_context,
+                "（本輪處於成人向親密模式：害羞閃躲、嘴上說「不要啦」或語氣緊張不自動等於脆弱揭露或真實衝突；"
+                "只有出現明確現實傷害指控、核心禁忌或真的退開拒絕時才標記 vulnerable_disclosure 或 genuine_conflict。）",
+            )
         context = RegisterProfileContext(
             character_id=character.id,
             operator_id=operator_id,
             latest_user_message=latest_user_message,
             recent_dialogue_summary=recent_dialogue_summary,
-            relationship_context=relationship_context,
+            relationship_context=rel_ctx,
             content_tolerance=content_tolerance,
             recent_turns=_register_recent_turns(
                 sanitize_messages_for_tolerance(
@@ -7557,6 +7839,7 @@ class ChatService:
         self_repetition_hint: str | None,
         latest_user_message: str,
         content_tolerance: str,
+        content_mode: str = CONTENT_MODE_NORMAL,
         register_profile: RegisterProfile | None = None,
         diversity_evidence: ReplyDiversityEvidence | None = None,
         persona_context: tuple[str, ...] = (),
@@ -7622,6 +7905,7 @@ class ChatService:
                 self_repetition_hint=self_repetition_hint or "",
                 latest_user_message=latest_user_message,
                 content_tolerance=content_tolerance,
+                content_mode=content_mode,
                 register_profile=register_profile,
                 diversity_evidence=diversity_evidence,
                 persona_context=persona_context,
@@ -8386,7 +8670,23 @@ class ChatService:
                 self._post_turn_processor.process, "active_open_loops",
             ):
                 kwargs["active_open_loops"] = active_open_loops
-            result = await self._post_turn_processor.process(**kwargs)
+            _pt_nsfw_target = (
+                await self._read_nsfw_target(character)
+                if content_mode == CONTENT_MODE_NSFW
+                else None
+            )
+            _pt_local_friendly = bool(
+                _pt_nsfw_target is not None and _pt_nsfw_target.local_friendly
+            )
+            if _pt_local_friendly:
+                _pt_timeout = float(
+                    _pt_nsfw_target.request_timeout_seconds or 300.0
+                    if _pt_nsfw_target is not None else 300.0
+                )
+                async with self._nsfw_local_gate.background(timeout_seconds=_pt_timeout):
+                    result = await self._post_turn_processor.process(**kwargs)
+            else:
+                result = await self._post_turn_processor.process(**kwargs)
         except Exception as exc:
             _LOGGER.exception("Post-turn processing crashed")
             await self._record_turn_safely(TurnRecordingDraft(
@@ -8744,7 +9044,7 @@ class ChatService:
         # post-turn result above — even when no memories were
         # extracted the operator may have revealed personal facts
         # worth staging.
-        if persona_enabled:
+        if persona_enabled and not _pt_local_friendly:
             await self._run_persona_extraction(
                 character=character,
                 operator=operator,
@@ -8781,13 +9081,14 @@ class ChatService:
         #
         # Fail-open end to end: ``recompute`` never raises, and a digest it
         # cannot produce leaves the next turn rendering source blocks.
-        await self._precompute_material_digest(
-            character=character,
-            operator=operator,
-            content_mode=content_mode,
-            today=today_local,
-            turn_record_id=turn_record_id,
-        )
+        if not _pt_local_friendly:
+            await self._precompute_material_digest(
+                character=character,
+                operator=operator,
+                content_mode=content_mode,
+                today=today_local,
+                turn_record_id=turn_record_id,
+            )
 
         return {
             "memory_ids": memory_ids,
@@ -10891,6 +11192,8 @@ class StreamFinalizer:
         """Take ownership of the turn's conversation lease."""
         self._turn_lease_session = session
 
+    detached_timeout_seconds: float | None = None
+
     def attach_stream_metadata(self, metadata: dict[str, object]) -> None:
         """Share transport timing metadata with the relay that owns streaming."""
         self._stream_metadata = metadata
@@ -11102,10 +11405,11 @@ class StreamFinalizer:
             character=self._character,
             conversation=updated_conversation,
         )
-        self._service._maybe_schedule_repetition_check(
-            character=self._character,
-            conversation=updated_conversation,
-        )
+        if self._content_mode is not MessageContentMode.NSFW:
+            self._service._maybe_schedule_repetition_check(
+                character=self._character,
+                conversation=updated_conversation,
+            )
         await self._service._persist_journal(
             self._journal, turn_record_id=turn_record_id,
         )

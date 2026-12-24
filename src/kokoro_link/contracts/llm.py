@@ -135,6 +135,24 @@ def bind_sampling_overrides(
     return model
 
 
+def bind_runtime_overrides(
+    model: "ChatModelPort",
+    *,
+    max_tokens: int | None = None,
+    read_timeout_seconds: float | None = None,
+) -> "ChatModelPort":
+    """Return a clone of ``model`` carrying per-call max_tokens / read timeout."""
+    if max_tokens is None and read_timeout_seconds is None:
+        return model
+    binder = getattr(model, "with_runtime_overrides", None)
+    if callable(binder):
+        return binder(
+            max_tokens=max_tokens,
+            read_timeout_seconds=read_timeout_seconds,
+        )
+    return model
+
+
 class ChatModelPort(Protocol):
     provider_id: str
     supports_vision: bool

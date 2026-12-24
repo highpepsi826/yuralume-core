@@ -79,6 +79,12 @@ def test_nsfw_mode_preference_roundtrip(monkeypatch) -> None:
             "image_profile_id": "anime_nsfw",
             "reasoning": None,
             "structural_features": [],
+            "sampling": None,
+            "local_friendly": False,
+            "max_tokens": None,
+            "request_timeout_seconds": None,
+            "max_history_messages": None,
+            "max_memories": None,
         },
     }
 
@@ -97,6 +103,12 @@ def test_nsfw_mode_preference_roundtrip(monkeypatch) -> None:
         "image_profile_id": "anime_nsfw",
         "reasoning": None,
         "structural_features": [],
+        "sampling": None,
+        "local_friendly": False,
+        "max_tokens": None,
+        "request_timeout_seconds": None,
+        "max_history_messages": None,
+        "max_memories": None,
     }
 
     got = client.get("/api/v1/system/preferences/nsfw-mode")
@@ -116,6 +128,12 @@ def test_nsfw_mode_preference_roundtrip(monkeypatch) -> None:
         "image_profile_id": "anime_nsfw",
         "reasoning": None,
         "structural_features": [],
+        "sampling": None,
+        "local_friendly": False,
+        "max_tokens": None,
+        "request_timeout_seconds": None,
+        "max_history_messages": None,
+        "max_memories": None,
     }
 
 
@@ -141,6 +159,12 @@ def test_admin_nsfw_mode_target_roundtrips_disabled_image(monkeypatch) -> None:
             "image_profile_id": None,
             "reasoning": None,
             "structural_features": [],
+            "sampling": None,
+            "local_friendly": False,
+            "max_tokens": None,
+            "request_timeout_seconds": None,
+            "max_history_messages": None,
+            "max_memories": None,
         },
     }
 
@@ -162,6 +186,12 @@ def test_admin_nsfw_mode_target_roundtrips_disabled_image(monkeypatch) -> None:
         "image_profile_id": None,
         "reasoning": None,
         "structural_features": [],
+        "sampling": None,
+        "local_friendly": False,
+        "max_tokens": None,
+        "request_timeout_seconds": None,
+        "max_history_messages": None,
+        "max_memories": None,
     }
 
     # Explicit off is null, not empty string — "" stays rejected so no
@@ -377,3 +407,109 @@ async def test_nsfw_mode_preference_is_locked_in_cloud_mode() -> None:
         )
 
     assert exc.value.status_code == 403
+
+
+def test_admin_nsfw_mode_target_i47_overrides_roundtrip_preserve_clear_and_bounds(
+    monkeypatch,
+) -> None:
+    _configure_test_app_env(monkeypatch)
+    client = TestClient(create_app())
+
+    saved = client.put(
+        "/api/v1/admin/system/preferences/nsfw-mode-target",
+        json={
+            "llm_provider_id": "fake",
+            "llm_model_id": "fake",
+            "image_profile_id": None,
+            "sampling": {
+                "temperature": 0.9,
+                "top_p": 0.92,
+                "presence_penalty": 0.3,
+            },
+            "local_friendly": True,
+            "max_tokens": 1280,
+            "request_timeout_seconds": 360,
+            "max_history_messages": 12,
+            "max_memories": 8,
+        },
+    )
+    assert saved.status_code == 200
+    target = saved.json()["target"]
+    assert target["sampling"] == {
+        "temperature": 0.9,
+        "top_p": 0.92,
+        "presence_penalty": 0.3,
+        "frequency_penalty": None,
+    }
+    assert target["local_friendly"] is True
+    assert target["max_tokens"] == 1280
+    assert target["request_timeout_seconds"] == 360
+    assert target["max_history_messages"] == 12
+    assert target["max_memories"] == 8
+
+    # Omitting the I-47 fields preserves stored values.
+    preserved = client.put(
+        "/api/v1/admin/system/preferences/nsfw-mode-target",
+        json={
+            "llm_provider_id": "fake",
+            "llm_model_id": "fake",
+            "image_profile_id": None,
+        },
+    )
+    assert preserved.status_code == 200
+    p_target = preserved.json()["target"]
+    assert p_target["local_friendly"] is True
+    assert p_target["max_tokens"] == 1280
+    assert p_target["request_timeout_seconds"] == 360
+    assert p_target["max_history_messages"] == 12
+    assert p_target["max_memories"] == 8
+    assert p_target["sampling"] == {
+        "temperature": 0.9,
+        "top_p": 0.92,
+        "presence_penalty": 0.3,
+        "frequency_penalty": None,
+    }
+
+    # Explicit nulls and false clear them.
+    cleared = client.put(
+        "/api/v1/admin/system/preferences/nsfw-mode-target",
+        json={
+            "llm_provider_id": "fake",
+            "llm_model_id": "fake",
+            "image_profile_id": None,
+            "sampling": None,
+            "local_friendly": False,
+            "max_tokens": None,
+            "request_timeout_seconds": None,
+            "max_history_messages": None,
+            "max_memories": None,
+        },
+    )
+    assert cleared.status_code == 200
+    c_target = cleared.json()["target"]
+    assert c_target["sampling"] is None
+    assert c_target["local_friendly"] is False
+    assert c_target["max_tokens"] is None
+    assert c_target["request_timeout_seconds"] is None
+    assert c_target["max_history_messages"] is None
+    assert c_target["max_memories"] is None
+
+    # Out-of-range bounds fail validation with 422.
+    bad_payloads = [
+        {"max_tokens": 50},
+        {"request_timeout_seconds": 10},
+        {"max_history_messages": 1},
+        {"max_memories": 11},
+        {"sampling": {"temperature": 3.0}},
+    ]
+    for bad in bad_payloads:
+        resp = client.put(
+            "/api/v1/admin/system/preferences/nsfw-mode-target",
+            json={
+                "llm_provider_id": "fake",
+                "llm_model_id": "fake",
+                "image_profile_id": None,
+                **bad,
+            },
+        )
+        assert resp.status_code == 422, f"Expected 422 for {bad}, got {resp.status_code}"

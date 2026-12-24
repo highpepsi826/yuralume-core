@@ -261,6 +261,13 @@ export async function setVisualGenerationStylePreference(
   return data
 }
 
+export interface NsfwSamplingOverride {
+  temperature?: number | null
+  top_p?: number | null
+  presence_penalty?: number | null
+  frequency_penalty?: number | null
+}
+
 export interface NsfwModeTarget {
   llm_provider_id: string
   llm_model_id: string
@@ -273,6 +280,14 @@ export interface NsfwModeTarget {
    * active. Omitted/empty = every feature follows the target. Anything
    * not listed — including features added later — stays on the target. */
   structural_features?: string[]
+  /** Optional sampling overrides for main chat prose while NSFW mode is active (I-47). */
+  sampling?: NsfwSamplingOverride | null
+  /** Single-slot local model friendly profile (I-47 Phase 5). */
+  local_friendly?: boolean
+  max_tokens?: number | null
+  request_timeout_seconds?: number | null
+  max_history_messages?: number | null
+  max_memories?: number | null
 }
 
 export interface NsfwModePreference {

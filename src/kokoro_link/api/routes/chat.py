@@ -1002,7 +1002,11 @@ async def send_chat_message_stream(
     # lease / charge / drain slot lives in the relay, which is also what makes
     # the release single-owner — the double-release window between this
     # ``finally`` and a shielded finalize no longer exists.
-    relay = TurnStreamRelay(token_stream, finalizer).start()
+    relay = TurnStreamRelay(
+        token_stream,
+        finalizer,
+        timeout_seconds=getattr(finalizer, "detached_timeout_seconds", None),
+    ).start()
 
     async def event_generator() -> AsyncIterator[str]:
         try:
