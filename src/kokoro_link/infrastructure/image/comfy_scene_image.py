@@ -44,10 +44,11 @@ class ComfySceneImageAdapter:
         positive: str,
         aspect: str = DEFAULT_SCENE_ASPECT,
         character: "Character | None" = None,
+        content_mode: str | None = None,
     ) -> bytes:
         # ComfyUI draws what the prompt says and nothing else; the
         # attribution anchor is meaningless to a local GPU.
-        _ = character
+        _ = (character, content_mode)
         try:
             return await self._generator.generate(
                 positive=positive, aspect=aspect,

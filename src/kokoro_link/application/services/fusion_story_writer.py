@@ -77,6 +77,11 @@ class FusionStoryWriter:
         regenerate_hint: str | None = None,
         operator_primary_language: str = "zh-TW",
         writing_style: StudioWritingStyle | None = None,
+        character: Any | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
     ) -> str:
         """Return prose for ``beat``. Never raises — falls back on error.
 
@@ -95,7 +100,10 @@ class FusionStoryWriter:
         "重寫這幕" with custom direction; the prompt forwards it so the
         re-roll diverges from the rejected text.
         """
-        if await self._resolver.is_fake():
+        if await self._resolver.is_fake(
+            character=character,
+            content_tolerance=content_tolerance,
+        ):
             return _synthetic_beat(beat=beat, briefs=briefs)
 
         full_prompt = _build_prompt(
@@ -108,12 +116,17 @@ class FusionStoryWriter:
             regenerate_hint=regenerate_hint,
             operator_primary_language=operator_primary_language,
             writing_style=writing_style,
+            content_mode=content_mode,
         )
         try:
             raw = await generate_with_studio_sampling(
                 self._resolver,
                 full_prompt,
                 self._sampling_settings_provider,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                resource_slot_gate=resource_slot_gate,
             )
         except Exception:
             _LOGGER.exception(
@@ -143,6 +156,7 @@ def _build_prompt(
     regenerate_hint: str | None,
     operator_primary_language: str = "zh-TW",
     writing_style: StudioWritingStyle | None = None,
+    content_mode: str = "normal",
 ) -> str:
     relevant: list[CharacterBrief] = []
     if beat.focus_character_ids:
@@ -230,7 +244,12 @@ def _build_prompt(
         style_block=render_studio_writing_style_block(writing_style) + "\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
-    return f"{language_hint}\n\n{body}" if language_hint else body
+    assembled = f"{language_hint}\n\n{body}" if language_hint else body
+    if content_mode == "nsfw":
+        addon = get_default_loader().render("fusion/nsfw_writer_addon").strip()
+        if addon:
+            assembled = f"{assembled}\n\n{addon}"
+    return assembled
 
 
 def _clean(raw: str) -> str:

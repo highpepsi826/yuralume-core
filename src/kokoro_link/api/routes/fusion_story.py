@@ -115,6 +115,36 @@ async def _assert_characters_owned(
             )
 
 
+async def _story_response(
+    service: FusionStoryService,
+    story,
+) -> FusionStoryResponse:
+    getter = getattr(service, "get_nsfw_config", None)
+    if callable(getter):
+        cfg = await getter(story.id)
+        return FusionStoryResponse.from_domain(
+            story,
+            content_mode=cfg.content_mode,
+            execution_profile=cfg.execution_profile,
+        )
+    return FusionStoryResponse.from_domain(story)
+
+
+async def _story_summary(
+    service: FusionStoryService,
+    story,
+) -> FusionStorySummaryResponse:
+    getter = getattr(service, "get_nsfw_config", None)
+    if callable(getter):
+        cfg = await getter(story.id)
+        return FusionStorySummaryResponse.from_domain(
+            story,
+            content_mode=cfg.content_mode,
+            execution_profile=cfg.execution_profile,
+        )
+    return FusionStorySummaryResponse.from_domain(story)
+
+
 @router.post(
     "/fusion-stories",
     response_model=FusionStoryResponse,
@@ -151,12 +181,18 @@ async def create_fusion_story(
                     if payload.writing_style is not None
                     else None
                 ),
+                content_mode=payload.content_mode,
+                execution_profile=payload.execution_profile,
             )
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc),
+        ) from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc),
         ) from exc
-    return FusionStoryResponse.from_domain(story)
+    return await _story_response(service, story)
 
 
 @router.get(
@@ -179,7 +215,7 @@ async def list_fusion_stories(
     stories = await service.list_recent(limit=limit)
     character_service = getattr(container, "character_service", None)
     if character_service is None:
-        return [FusionStorySummaryResponse.from_domain(s) for s in stories]
+        return [await _story_summary(service, s) for s in stories]
     owned: list[str] = []
     try:
         my_chars = await character_service.list_characters(
@@ -195,7 +231,7 @@ async def list_fusion_stories(
         s for s in stories
         if all(cid in owned_ids for cid in s.character_ids)
     ]
-    return [FusionStorySummaryResponse.from_domain(s) for s in filtered]
+    return [await _story_summary(service, s) for s in filtered]
 
 
 async def _ensure_story_owned(
@@ -226,7 +262,8 @@ async def get_fusion_story(
     current_user_id: str = Depends(get_current_user_id),
 ) -> FusionStoryResponse:
     story = await _ensure_story_owned(container, story_id, current_user_id)
-    return FusionStoryResponse.from_domain(story)
+    service = _require_service(container)
+    return await _story_response(service, story)
 
 
 @router.get("/fusion-stories/{story_id}/export")
@@ -290,7 +327,7 @@ async def restore_fusion_story_version(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc),
         ) from exc
-    return FusionStoryResponse.from_domain(story)
+    return await _story_response(service, story)
 
 
 @router.post(
@@ -386,7 +423,7 @@ async def iterate_outline(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc),
         ) from exc
-    return FusionStoryResponse.from_domain(story)
+    return await _story_response(service, story)
 
 
 @router.post(
@@ -422,7 +459,7 @@ async def iterate_beat(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc),
         ) from exc
-    return FusionStoryResponse.from_domain(story)
+    return await _story_response(service, story)
 
 
 @router.post(
@@ -460,4 +497,4 @@ async def polish_fusion_story(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc),
         ) from exc
-    return FusionStoryResponse.from_domain(story)
+    return await _story_response(service, story)

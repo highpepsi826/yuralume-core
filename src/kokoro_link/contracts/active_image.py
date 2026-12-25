@@ -36,6 +36,7 @@ class ActiveImageProviderPort(Protocol):
         feature_key: str | None = None,
         *,
         character: Character | None = None,
+        content_mode: str | None = None,
     ) -> ImageProviderPort | None:
         """Return the image provider currently selected for
         ``feature_key`` (optionally narrowed by ``character``).
@@ -54,6 +55,7 @@ class ActiveImageProviderPort(Protocol):
         feature_key: str | None = None,
         *,
         character: Character | None = None,
+        content_mode: str | None = None,
     ) -> str | None:
         """Return the profile id selected for ``feature_key`` or
         ``None`` when nothing is configured. Used by routes and the

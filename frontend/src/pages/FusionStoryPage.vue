@@ -31,6 +31,8 @@ import type {
   FusionStorySummary,
   FusionStoryStatus,
   FusionToArcOperatorMode,
+  StudioContentMode,
+  StudioExecutionProfile,
 } from '@/types/fusionStory'
 import { UiButton, UiImage } from '@/components/ui'
 import ActionPriceHint from '@/components/ActionPriceHint.vue'
@@ -44,6 +46,7 @@ import CharacterMultiSelect from '@/components/fusion-story/CharacterMultiSelect
 import ArcTemplateIntakeWizard from '@/components/ArcTemplateIntakeWizard.vue'
 import FusionStoryStatusBadge from '@/components/fusion-story/FusionStoryStatusBadge.vue'
 import StudioWritingStylePicker from '@/components/studio/StudioWritingStylePicker.vue'
+import StudioNsfwOptions from '@/components/studio/StudioNsfwOptions.vue'
 import {
   DEFAULT_STUDIO_WRITING_STYLE,
   getStudioWritingStyle,
@@ -71,6 +74,8 @@ const selectedStory = ref<FusionStory | null>(null)
 const selectedCharacterIds = ref<string[]>([])
 const promptText = ref('')
 const writingStyle = ref<StudioWritingStyle>({ ...DEFAULT_STUDIO_WRITING_STYLE })
+const contentMode = ref<StudioContentMode>('normal')
+const executionProfile = ref<StudioExecutionProfile>('auto')
 // The lone character carried in from a single-character seed (chat /
 // memoir "寫成番外"). Drives a one-time, optional "invite a co-star" nudge
 // (a solo cast is valid on its own since C1-5), which auto-clears the
@@ -287,10 +292,14 @@ async function handleCreate() {
       character_ids: selectedCharacterIds.value,
       prompt: promptText.value.trim(),
       writing_style: writingStyle.value,
+      content_mode: contentMode.value,
+      execution_profile: executionProfile.value,
     })
     selectedStory.value = created
     selectedCharacterIds.value = []
     promptText.value = ''
+    contentMode.value = 'normal'
+    executionProfile.value = 'auto'
     await refreshLists()
   } catch (err: unknown) {
     // A fusion run is action-priced (AP2 second wave), so the charge is raised
@@ -579,6 +588,7 @@ onBeforeUnmount(stopPolling)
                 <div class="fusion-page__story-title">{{ story.title }}</div>
                 <div class="fusion-page__story-meta">
                   <FusionStoryStatusBadge :status="statusOf(story.status)" />
+                  <span v-if="story.content_mode === 'nsfw'" class="fusion-page__nsfw-badge">{{ t('studio.nsfw.badge') }}</span>
                   <span>v{{ story.head_version }}</span>
                   <span
                     v-if="story.status !== 'ready' && story.status !== 'failed' && story.progress?.percent != null"
@@ -667,6 +677,12 @@ onBeforeUnmount(stopPolling)
           </div>
           <div class="fusion-page__field">
             <StudioWritingStylePicker v-model="writingStyle" />
+          </div>
+          <div class="fusion-page__field">
+            <StudioNsfwOptions
+              v-model:content-mode="contentMode"
+              v-model:execution-profile="executionProfile"
+            />
           </div>
           <div class="fusion-page__actions">
             <UiButton
@@ -923,6 +939,18 @@ onBeforeUnmount(stopPolling)
   color: var(--color-primary-light);
   font-variant-numeric: tabular-nums;
   animation: fusion-story-pct-pulse 1.6s ease-in-out infinite;
+}
+.fusion-page__nsfw-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #ffd5e5;
+  background: rgba(214, 72, 128, 0.28);
+  border: 1px solid rgba(214, 72, 128, 0.6);
 }
 @keyframes fusion-story-pct-pulse {
   0%, 100% { opacity: 1; }

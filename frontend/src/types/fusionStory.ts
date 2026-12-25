@@ -39,6 +39,9 @@ export interface FusionStoryProgress {
   percent: number | null
 }
 
+export type StudioContentMode = 'normal' | 'nsfw'
+export type StudioExecutionProfile = 'auto' | 'hybrid' | 'local_serial'
+
 export interface FusionStory {
   id: string
   character_ids: string[]
@@ -49,6 +52,8 @@ export interface FusionStory {
   status: FusionStoryStatus
   head_version: number
   full_text: string
+  content_mode?: StudioContentMode
+  execution_profile?: StudioExecutionProfile
   error_message: string | null
   /**
    * Machine-readable failure reason for a `failed` job (plan U4b), from
@@ -71,6 +76,8 @@ export interface FusionStorySummary {
   premise: string
   status: FusionStoryStatus
   head_version: number
+  content_mode?: StudioContentMode
+  execution_profile?: StudioExecutionProfile
   error_message: string | null
   error_code?: string | null
   progress: FusionStoryProgress
@@ -95,6 +102,8 @@ export interface CreateFusionStoryPayload extends QuotedActionPrice {
   character_ids: string[]
   prompt: string
   writing_style?: StudioWritingStyle
+  content_mode?: StudioContentMode
+  execution_profile?: StudioExecutionProfile
 }
 
 export interface IterateOutlinePayload extends QuotedActionPrice {

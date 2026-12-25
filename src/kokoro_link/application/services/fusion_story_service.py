@@ -96,6 +96,7 @@ from kokoro_link.application.services.fusion_story_critic import (
 )
 from kokoro_link.application.services.fusion_story_planner import (
     FusionStoryPlanner,
+    PlannerAttemptFailed,
 )
 from kokoro_link.application.services.fusion_story_polisher import (
     FusionStoryPolisher,
@@ -124,12 +125,26 @@ from kokoro_link.contracts.studio_jobs import (
     StudioGenerationJob,
     StudioJobRepositoryPort,
 )
+from kokoro_link.application.services.studio_nsfw_store import (
+    STUDIO_CONTENT_MODE_NORMAL,
+    STUDIO_EXECUTION_AUTO,
+    StudioExecutionPlan,
+    StudioNsfwConfig,
+    read_fusion_story_nsfw_config,
+    resolve_studio_execution_plan,
+    validate_studio_nsfw_creation,
+    write_fusion_story_nsfw_config,
+)
 from kokoro_link.application.services.studio_writing_style_store import (
     read_default_studio_writing_style,
     read_fusion_story_writing_style,
     write_fusion_story_writing_style,
 )
+from kokoro_link.contracts.resource_gate import ResourceSlotGatePort
 from kokoro_link.contracts.runtime_settings import RuntimeSettingsRepositoryPort
+from kokoro_link.domain.value_objects.content_flow import (
+    CONTENT_TOLERANCE_COMMUNITY,
+)
 from kokoro_link.infrastructure.prompt.studio_writing_style import StudioWritingStyle
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.entities.fusion_story import (
@@ -190,6 +205,9 @@ class _PipelineContext:
     briefs: list[CharacterBrief]
     operator_primary_language: str = "zh-TW"
     writing_style: StudioWritingStyle | None = None
+    nsfw_config: StudioNsfwConfig | None = None
+    user_id: str | None = None
+    execution_plan: StudioExecutionPlan | None = None
 
 
 class FusionStoryService:
@@ -216,6 +234,9 @@ class FusionStoryService:
         # so rigs without a character repository keep working unchanged.
         activity_anchor: CharacterActivityAnchor | None = None,
         runtime_settings_repository: RuntimeSettingsRepositoryPort | None = None,
+        nsfw_mode_service: Any | None = None,
+        resource_slot_gate: ResourceSlotGatePort | None = None,
+        cloud_nsfw_locked: bool = False,
     ) -> None:
         self._repository = repository
         self._character_service = character_service
@@ -243,6 +264,9 @@ class FusionStoryService:
         ) = action_billing or NullActionBillingService()
         self._activity_anchor = activity_anchor
         self._runtime_settings_repository = runtime_settings_repository
+        self._nsfw_mode_service = nsfw_mode_service
+        self._resource_slot_gate = resource_slot_gate
+        self._cloud_nsfw_locked = bool(cloud_nsfw_locked)
         # Active background tasks per story id — keeping a strong ref
         # is required (asyncio's task registry holds only weak refs and
         # an unobserved exception would silently disappear).
@@ -273,6 +297,28 @@ class FusionStoryService:
         await self._repository.delete(story_id)
         self._locks.pop(story_id, None)
 
+    async def get_nsfw_config(self, story_id: str) -> StudioNsfwConfig:
+        return await read_fusion_story_nsfw_config(
+            self._runtime_settings_repository, story_id,
+        )
+
+    async def _ensure_execution_plan(
+        self, ctx: _PipelineContext,
+    ) -> StudioExecutionPlan:
+        if ctx.execution_plan is not None:
+            return ctx.execution_plan
+        config = ctx.nsfw_config or StudioNsfwConfig()
+        plan = await resolve_studio_execution_plan(
+            config=config,
+            characters=ctx.characters,
+            nsfw_mode_service=self._nsfw_mode_service,
+            prose_stage=self._writer,
+            planner_stage=self._planner,
+            user_id=ctx.user_id,
+        )
+        ctx.execution_plan = plan
+        return plan
+
     # ---- create -----------------------------------------------------
 
     async def create(
@@ -283,6 +329,8 @@ class FusionStoryService:
         operator_primary_language: str = "zh-TW",
         user_id: str | None = None,
         writing_style: StudioWritingStyle | None = None,
+        content_mode: str = STUDIO_CONTENT_MODE_NORMAL,
+        execution_profile: str = STUDIO_EXECUTION_AUTO,
     ) -> FusionStory:
         """Persist the pending row and kick off the full pipeline.
 
@@ -303,6 +351,15 @@ class FusionStoryService:
             raise ValueError(
                 f"fusion story accepts at most {_MAX_CHARACTERS} characters",
             )
+        # Validate NSFW settings BEFORE billing or inserting the story row.
+        nsfw_config = await validate_studio_nsfw_creation(
+            content_mode=content_mode,
+            execution_profile=execution_profile,
+            nsfw_mode_service=self._nsfw_mode_service,
+            cloud_nsfw_locked=self._cloud_nsfw_locked,
+            characters=characters,
+            user_id=user_id,
+        )
         charge = await self._begin_action_charge(
             ACTION_FUSION_STORY, user_id=user_id,
         )
@@ -323,6 +380,9 @@ class FusionStoryService:
             await write_fusion_story_writing_style(
                 self._runtime_settings_repository, story.id, resolved_style,
             )
+            await write_fusion_story_nsfw_config(
+                self._runtime_settings_repository, story.id, nsfw_config,
+            )
 
             ctx = _PipelineContext(
                 story_id=story.id,
@@ -331,6 +391,8 @@ class FusionStoryService:
                 briefs=await self._brief_builder.build_many(characters),
                 operator_primary_language=operator_primary_language,
                 writing_style=resolved_style,
+                nsfw_config=nsfw_config,
+                user_id=user_id,
             )
             await self._track_and_spawn(
                 kind=JOB_KIND_FUSION_CREATE,
@@ -391,6 +453,10 @@ class FusionStoryService:
                 writing_style=await read_fusion_story_writing_style(
                     self._runtime_settings_repository, story.id,
                 ),
+                nsfw_config=await read_fusion_story_nsfw_config(
+                    self._runtime_settings_repository, story.id,
+                ),
+                user_id=user_id,
             )
             await self._track_and_spawn(
                 kind=JOB_KIND_FUSION_ITERATE_OUTLINE,
@@ -452,6 +518,10 @@ class FusionStoryService:
                 writing_style=await read_fusion_story_writing_style(
                     self._runtime_settings_repository, story.id,
                 ),
+                nsfw_config=await read_fusion_story_nsfw_config(
+                    self._runtime_settings_repository, story.id,
+                ),
+                user_id=user_id,
             )
             await self._track_and_spawn(
                 kind=JOB_KIND_FUSION_ITERATE_BEAT,
@@ -508,6 +578,10 @@ class FusionStoryService:
                 writing_style=await read_fusion_story_writing_style(
                     self._runtime_settings_repository, story.id,
                 ),
+                nsfw_config=await read_fusion_story_nsfw_config(
+                    self._runtime_settings_repository, story.id,
+                ),
+                user_id=user_id,
             )
             await self._track_and_spawn(
                 kind=JOB_KIND_FUSION_POLISH,
@@ -582,13 +656,17 @@ class FusionStoryService:
                     self._log_lease_skip(ctx.story_id)
                     return LEASE_ABANDONED
                 try:
+                    plan = await self._ensure_execution_plan(ctx)
                     await self._stage_plan(
                         ctx, previous_outline=previous_outline, lease=lease,
                     )
                     lease.raise_if_lost()
                     await self._stage_write_all(ctx, lease=lease)
                     lease.raise_if_lost()
-                    await self._stage_polish(ctx, lease=lease)
+                    if plan.is_single_slot:
+                        await self._stage_direct_finalize(ctx, lease=lease)
+                    else:
+                        await self._stage_polish(ctx, lease=lease)
                 except StudioLeaseLost:
                     self._log_lease_lost(ctx.story_id)
                     return LEASE_ABANDONED
@@ -625,11 +703,15 @@ class FusionStoryService:
                     self._log_lease_skip(ctx.story_id)
                     return LEASE_ABANDONED
                 try:
+                    plan = await self._ensure_execution_plan(ctx)
                     await self._stage_rewrite_beat(
                         ctx, beat_index=beat_index, hint=hint, lease=lease,
                     )
                     lease.raise_if_lost()
-                    await self._stage_polish(ctx, lease=lease)
+                    if plan.is_single_slot:
+                        await self._stage_direct_finalize(ctx, lease=lease)
+                    else:
+                        await self._stage_polish(ctx, lease=lease)
                 except StudioLeaseLost:
                     self._log_lease_lost(ctx.story_id)
                     return LEASE_ABANDONED
@@ -660,7 +742,12 @@ class FusionStoryService:
                     self._log_lease_skip(ctx.story_id)
                     return LEASE_ABANDONED
                 try:
-                    await self._stage_polish(ctx, lease=lease)
+                    plan = await self._ensure_execution_plan(ctx)
+                    await self._stage_polish(
+                        ctx,
+                        lease=lease,
+                        manual_polish=plan.is_single_slot,
+                    )
                 except StudioLeaseLost:
                     self._log_lease_lost(ctx.story_id)
                     return LEASE_ABANDONED
@@ -693,9 +780,13 @@ class FusionStoryService:
                     self._log_lease_skip(ctx.story_id)
                     return LEASE_ABANDONED
                 try:
+                    plan = await self._ensure_execution_plan(ctx)
                     await self._stage_write_all(ctx, lease=lease)
                     lease.raise_if_lost()
-                    await self._stage_polish(ctx, lease=lease)
+                    if plan.is_single_slot:
+                        await self._stage_direct_finalize(ctx, lease=lease)
+                    else:
+                        await self._stage_polish(ctx, lease=lease)
                 except StudioLeaseLost:
                     self._log_lease_lost(ctx.story_id)
                     return LEASE_ABANDONED
@@ -1072,6 +1163,14 @@ class FusionStoryService:
             writing_style=await read_fusion_story_writing_style(
                 self._runtime_settings_repository, story.id,
             ),
+            nsfw_config=await read_fusion_story_nsfw_config(
+                self._runtime_settings_repository, story.id,
+            ),
+            user_id=(
+                str(params.get("user_id"))
+                if params.get("user_id")
+                else None
+            ),
         )
         runner = self._resume_runner(job, ctx, story)
         if runner is None:
@@ -1201,18 +1300,76 @@ class FusionStoryService:
         previous_outline: FusionOutline | None,
         lease: StudioLeaseSession | None = None,
     ) -> None:
-        outline = await self._plan_with_language(
-            prompt=ctx.prompt,
-            briefs=ctx.briefs,
-            previous_outline=previous_outline,
-            operator_primary_language=ctx.operator_primary_language,
-        )
+        plan = await self._ensure_execution_plan(ctx)
+        if plan.use_hybrid_planner:
+            try:
+                cloud_briefs = await self._brief_builder.build_many(
+                    ctx.characters, exclude_nsfw_memories=True,
+                )
+            except TypeError as exc:
+                if "exclude_nsfw_memories" not in str(exc):
+                    raise
+                cloud_briefs = ctx.briefs
+            try:
+                outline = await self._plan_with_language(
+                    prompt=ctx.prompt,
+                    briefs=cloud_briefs,
+                    previous_outline=previous_outline,
+                    operator_primary_language=ctx.operator_primary_language,
+                    raise_on_failure=True,
+                )
+            except (PlannerAttemptFailed, Exception) as exc:
+                _LOGGER.warning(
+                    "fusion: hybrid cloud planner failed (%s); retrying once "
+                    "on local NSFW target story=%s",
+                    exc,
+                    ctx.story_id,
+                )
+                outline = await self._plan_with_language(
+                    prompt=ctx.prompt,
+                    briefs=ctx.briefs,
+                    previous_outline=previous_outline,
+                    operator_primary_language=ctx.operator_primary_language,
+                    character=plan.prose_character,
+                    content_tolerance=CONTENT_TOLERANCE_COMMUNITY,
+                    nsfw_target=plan.nsfw_target,
+                    content_mode=plan.content_mode,
+                    resource_slot_gate=self._resource_slot_gate,
+                )
+        else:
+            outline = await self._plan_with_language(
+                prompt=ctx.prompt,
+                briefs=ctx.briefs,
+                previous_outline=previous_outline,
+                operator_primary_language=ctx.operator_primary_language,
+                character=plan.planner_character,
+                content_tolerance=plan.planner_content_tolerance,
+                nsfw_target=plan.nsfw_target if plan.planner_mode == "local" else None,
+                content_mode=plan.content_mode,
+                resource_slot_gate=self._resource_slot_gate,
+            )
         # Lease re-verify after the planner await, before persisting the outline —
         # a stolen lease must not clobber the reclaiming owner's outline / status.
         if lease is not None:
             lease.raise_if_lost()
         story = await self._must_load(ctx.story_id)
         story = story.with_outline(outline)
+        await self._repository.save(story)
+
+    async def _stage_direct_finalize(
+        self,
+        ctx: _PipelineContext,
+        *,
+        lease: StudioLeaseSession | None = None,
+    ) -> None:
+        """I-48 Q3: single-slot direct output — skip polish completely."""
+        if lease is not None:
+            lease.raise_if_lost()
+        story = await self._must_load(ctx.story_id)
+        if story.outline is None or not story.beats:
+            raise _PipelineAbort("missing outline or beats")
+        draft_text = _concat_beats(story.beats)
+        story = story.with_full_text(draft_text)
         await self._repository.save(story)
 
     async def _stage_write_all(
@@ -1251,6 +1408,7 @@ class FusionStoryService:
                 )
                 last_tail = _extract_tail(existing)
                 continue
+            plan_ctx = await self._ensure_execution_plan(ctx)
             content = await self._write_beat_with_language(
                 prompt=ctx.prompt,
                 outline=outline,
@@ -1260,6 +1418,11 @@ class FusionStoryService:
                 previous_tail=last_tail,
                 operator_primary_language=ctx.operator_primary_language,
                 writing_style=ctx.writing_style,
+                character=plan_ctx.prose_character,
+                content_tolerance=plan_ctx.prose_content_tolerance,
+                nsfw_target=plan_ctx.nsfw_target,
+                content_mode=plan_ctx.content_mode,
+                resource_slot_gate=self._resource_slot_gate,
             )
             running_summary_parts.append(_summarise_beat(plan, content))
             last_tail = _extract_tail(content)
@@ -1308,6 +1471,7 @@ class FusionStoryService:
             _extract_tail(prior_contents[-1]) if prior_contents else ""
         )
 
+        plan_ctx = await self._ensure_execution_plan(ctx)
         content = await self._write_beat_with_language(
             prompt=ctx.prompt,
             outline=outline,
@@ -1318,6 +1482,11 @@ class FusionStoryService:
             regenerate_hint=hint,
             operator_primary_language=ctx.operator_primary_language,
             writing_style=ctx.writing_style,
+            character=plan_ctx.prose_character,
+            content_tolerance=plan_ctx.prose_content_tolerance,
+            nsfw_target=plan_ctx.nsfw_target,
+            content_mode=plan_ctx.content_mode,
+            resource_slot_gate=self._resource_slot_gate,
         )
         # Lease re-verify after the writer await, before persisting the beat.
         if lease is not None:
@@ -1331,6 +1500,7 @@ class FusionStoryService:
     async def _stage_polish(
         self, ctx: _PipelineContext, *,
         lease: StudioLeaseSession | None = None,
+        manual_polish: bool = False,
     ) -> None:
         story = await self._must_load(ctx.story_id)
         if story.outline is None or not story.beats:
@@ -1338,6 +1508,11 @@ class FusionStoryService:
         outline = story.outline
         story = story.with_status(STATUS_POLISHING, error_message=None)
         await self._repository.save(story)
+
+        plan_ctx = await self._ensure_execution_plan(ctx)
+        # Single-slot manual polish (I-48 Q3): cap to 1 round and spot-only.
+        max_rounds = 1 if (manual_polish and plan_ctx.is_single_slot) else _MAX_POLISH_ROUNDS
+        spot_only = bool(manual_polish and plan_ctx.is_single_slot)
 
         # Critic-first loop. We read what the writer produced, ask the
         # critic if anything needs fixing, then run polish (spot or
@@ -1347,14 +1522,18 @@ class FusionStoryService:
         # rounds when the critic + polisher keep arguing.
         draft_text = _concat_beats(story.beats)
         critique: FusionStoryCritique | None = None
-        for round_i in range(_MAX_POLISH_ROUNDS):
-            critique = await self._critic.review(
+        for round_i in range(max_rounds):
+            critique = await self._review_with_context(
                 prompt=ctx.prompt,
                 outline=outline,
                 draft_text=draft_text,
                 briefs=ctx.briefs,
                 round_index=round_i,
                 previous_critique=critique,
+                character=plan_ctx.prose_character,
+                content_tolerance=plan_ctx.prose_content_tolerance,
+                nsfw_target=plan_ctx.nsfw_target,
+                resource_slot_gate=self._resource_slot_gate,
             )
             if not critique.has_issues() or not critique.should_continue:
                 break
@@ -1367,6 +1546,12 @@ class FusionStoryService:
                 round_index=round_i,
                 operator_primary_language=ctx.operator_primary_language,
                 writing_style=ctx.writing_style,
+                character=plan_ctx.prose_character,
+                content_tolerance=plan_ctx.prose_content_tolerance,
+                nsfw_target=plan_ctx.nsfw_target,
+                content_mode=plan_ctx.content_mode,
+                resource_slot_gate=self._resource_slot_gate,
+                spot_only=spot_only,
             )
 
         # Lease re-verify after the critic/polish awaits, before locking in the
@@ -1384,22 +1569,64 @@ class FusionStoryService:
         briefs: Sequence[CharacterBrief],
         previous_outline: FusionOutline | None,
         operator_primary_language: str,
+        character: Character | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
+        raise_on_failure: bool = False,
     ) -> FusionOutline:
-        try:
-            return await self._planner.plan(
-                prompt=prompt,
-                briefs=briefs,
-                previous_outline=previous_outline,
-                operator_primary_language=operator_primary_language,
-            )
-        except TypeError as exc:
-            if "operator_primary_language" not in str(exc):
-                raise
-            return await self._planner.plan(
-                prompt=prompt,
-                briefs=briefs,
-                previous_outline=previous_outline,
-            )
+        kwargs: dict[str, Any] = {
+            "prompt": prompt,
+            "briefs": briefs,
+            "previous_outline": previous_outline,
+            "operator_primary_language": operator_primary_language,
+        }
+        if character is not None:
+            kwargs["character"] = character
+        if content_tolerance is not None:
+            kwargs["content_tolerance"] = content_tolerance
+        if nsfw_target is not None:
+            kwargs["nsfw_target"] = nsfw_target
+        if content_mode != "normal":
+            kwargs["content_mode"] = content_mode
+        if resource_slot_gate is not None:
+            kwargs["resource_slot_gate"] = resource_slot_gate
+        if raise_on_failure:
+            kwargs["raise_on_failure"] = True
+        return await _call_dropping_optional_kwargs(self._planner.plan, **kwargs)
+
+    async def _review_with_context(
+        self,
+        *,
+        prompt: str,
+        outline: FusionOutline,
+        draft_text: str,
+        briefs: Sequence[CharacterBrief],
+        round_index: int,
+        previous_critique: FusionStoryCritique | None,
+        character: Character | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        resource_slot_gate: Any | None = None,
+    ) -> FusionStoryCritique:
+        kwargs: dict[str, Any] = {
+            "prompt": prompt,
+            "outline": outline,
+            "draft_text": draft_text,
+            "briefs": briefs,
+            "round_index": round_index,
+            "previous_critique": previous_critique,
+        }
+        if character is not None:
+            kwargs["character"] = character
+        if content_tolerance is not None:
+            kwargs["content_tolerance"] = content_tolerance
+        if nsfw_target is not None:
+            kwargs["nsfw_target"] = nsfw_target
+        if resource_slot_gate is not None:
+            kwargs["resource_slot_gate"] = resource_slot_gate
+        return await _call_dropping_optional_kwargs(self._critic.review, **kwargs)
 
     async def _write_beat_with_language(
         self,
@@ -1413,6 +1640,11 @@ class FusionStoryService:
         operator_primary_language: str,
         regenerate_hint: str | None = None,
         writing_style: StudioWritingStyle | None = None,
+        character: Character | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
     ) -> str:
         kwargs: dict[str, Any] = {
             "prompt": prompt,
@@ -1426,17 +1658,19 @@ class FusionStoryService:
         }
         if writing_style is not None:
             kwargs["writing_style"] = writing_style
-        while True:
-            try:
-                return await self._writer.write_beat(**kwargs)
-            except TypeError as exc:
-                msg = str(exc)
-                if "writing_style" in msg and "writing_style" in kwargs:
-                    del kwargs["writing_style"]
-                elif "operator_primary_language" in msg and "operator_primary_language" in kwargs:
-                    del kwargs["operator_primary_language"]
-                else:
-                    raise
+        if character is not None:
+            kwargs["character"] = character
+        if content_tolerance is not None:
+            kwargs["content_tolerance"] = content_tolerance
+        if nsfw_target is not None:
+            kwargs["nsfw_target"] = nsfw_target
+        if content_mode != "normal":
+            kwargs["content_mode"] = content_mode
+        if resource_slot_gate is not None:
+            kwargs["resource_slot_gate"] = resource_slot_gate
+        return await _call_dropping_optional_kwargs(
+            self._writer.write_beat, **kwargs,
+        )
 
     async def _polish_with_language(
         self,
@@ -1449,6 +1683,12 @@ class FusionStoryService:
         round_index: int,
         operator_primary_language: str,
         writing_style: StudioWritingStyle | None = None,
+        character: Character | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
+        spot_only: bool = False,
     ) -> str:
         kwargs: dict[str, Any] = {
             "prompt": prompt,
@@ -1461,17 +1701,21 @@ class FusionStoryService:
         }
         if writing_style is not None:
             kwargs["writing_style"] = writing_style
-        while True:
-            try:
-                return await self._polisher.polish(**kwargs)
-            except TypeError as exc:
-                msg = str(exc)
-                if "writing_style" in msg and "writing_style" in kwargs:
-                    del kwargs["writing_style"]
-                elif "operator_primary_language" in msg and "operator_primary_language" in kwargs:
-                    del kwargs["operator_primary_language"]
-                else:
-                    raise
+        if character is not None:
+            kwargs["character"] = character
+        if content_tolerance is not None:
+            kwargs["content_tolerance"] = content_tolerance
+        if nsfw_target is not None:
+            kwargs["nsfw_target"] = nsfw_target
+        if content_mode != "normal":
+            kwargs["content_mode"] = content_mode
+        if resource_slot_gate is not None:
+            kwargs["resource_slot_gate"] = resource_slot_gate
+        if spot_only:
+            kwargs["spot_only"] = True
+        return await _call_dropping_optional_kwargs(
+            self._polisher.polish, **kwargs,
+        )
 
     # ---- internal: helpers ------------------------------------------
 
@@ -1599,6 +1843,34 @@ class FusionStoryService:
 
 
 # --- module-level helpers --------------------------------------------
+
+import re as _re
+
+_UNEXPECTED_KWARG_RE = _re.compile(r"unexpected keyword argument '([^']+)'")
+_OPTIONAL_STAGE_KWARGS = frozenset({
+    "operator_primary_language",
+    "writing_style",
+    "character",
+    "content_tolerance",
+    "nsfw_target",
+    "content_mode",
+    "resource_slot_gate",
+    "raise_on_failure",
+    "spot_only",
+})
+
+
+async def _call_dropping_optional_kwargs(fn, /, **kwargs: Any):
+    attempt = dict(kwargs)
+    while True:
+        try:
+            return await fn(**attempt)
+        except TypeError as exc:
+            match = _UNEXPECTED_KWARG_RE.search(str(exc))
+            name = match.group(1) if match else ""
+            if name not in _OPTIONAL_STAGE_KWARGS or name not in attempt:
+                raise
+            del attempt[name]
 
 
 class _PipelineAbort(Exception):

@@ -37,8 +37,14 @@ from kokoro_link.domain.value_objects.fusion_outline import (
     FusionBeatPlan,
     FusionOutline,
 )
+from kokoro_link.domain.value_objects.content_flow import (
+    CONTENT_TOLERANCE_COMMUNITY,
+)
 from kokoro_link.infrastructure.prompt.operator_language import (
     render_operator_language_hint,
+)
+from kokoro_link.infrastructure.prompt.studio_sampling import (
+    generate_with_studio_model,
 )
 from kokoro_link.infrastructure.prompts import get_default_loader
 from kokoro_link.llm_output import (
@@ -385,6 +391,17 @@ _FALLBACK_PREMISE_FMT_BY_LANGUAGE: dict[str, str] = {
 }
 
 
+class PlannerAttemptFailed(RuntimeError):
+    """Raised when ``raise_on_failure=True`` so Hybrid callers can retry locally."""
+
+
+_NSFW_OUTLINE_PACING_NOTE = (
+    "成人向親密節奏指引（維持上方 JSON 結構不變）："
+    "請在中後段自然堆疊曖昧、張力、貼近與成人親密情節，"
+    "並讓主導角色依既有性格主動推進互動與前戲，不回避親密發展。"
+)
+
+
 class FusionStoryPlanner:
     """LLM-backed planner. Falls back to a synthetic outline on failure.
 
@@ -410,25 +427,49 @@ class FusionStoryPlanner:
         briefs: Sequence[CharacterBrief],
         previous_outline: FusionOutline | None = None,
         operator_primary_language: str = "zh-TW",
+        character: Any | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
+        raise_on_failure: bool = False,
     ) -> FusionOutline:
         if not briefs:
             raise ValueError("plan() requires at least one character brief")
-        if await self._resolver.is_fake():
+        if await self._resolver.is_fake(
+            character=character,
+            content_tolerance=content_tolerance,
+        ):
             return _synthetic_outline(
                 prompt=prompt, briefs=briefs,
                 operator_primary_language=operator_primary_language,
             )
 
+        include_nsfw_note = (
+            content_mode == "nsfw"
+            and content_tolerance == CONTENT_TOLERANCE_COMMUNITY
+        )
         full_prompt = _build_prompt(
             prompt=prompt,
             briefs=briefs,
             previous_outline=previous_outline,
             operator_primary_language=operator_primary_language,
+            include_nsfw_pacing_note=include_nsfw_note,
         )
         try:
-            raw = await self._resolver.generate(full_prompt)
-        except Exception:
+            raw = await generate_with_studio_model(
+                self._resolver,
+                full_prompt,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                apply_prose_sampling=False,
+                resource_slot_gate=resource_slot_gate,
+            )
+        except Exception as exc:
             _LOGGER.exception("fusion planner LLM call failed")
+            if raise_on_failure:
+                raise PlannerAttemptFailed(str(exc)) from exc
             return _synthetic_outline(
                 prompt=prompt, briefs=briefs,
                 operator_primary_language=operator_primary_language,
@@ -437,6 +478,8 @@ class FusionStoryPlanner:
         parsed = _parse_outline(raw, briefs=briefs)
         if parsed is None:
             _LOGGER.warning("fusion planner: unparseable LLM output")
+            if raise_on_failure:
+                raise PlannerAttemptFailed("unparseable fusion outline output")
             return _synthetic_outline(
                 prompt=prompt, briefs=briefs,
                 operator_primary_language=operator_primary_language,
@@ -453,6 +496,7 @@ def _build_prompt(
     briefs: Sequence[CharacterBrief],
     previous_outline: FusionOutline | None,
     operator_primary_language: str = "zh-TW",
+    include_nsfw_pacing_note: bool = False,
 ) -> str:
     brief_block = "\n\n".join(b.text for b in briefs)
     char_ids = ", ".join(b.character_id for b in briefs)
@@ -493,7 +537,10 @@ def _build_prompt(
         previous_block=previous_block.rstrip(),
     )
     language_hint = render_operator_language_hint(operator_primary_language)
-    return f"{language_hint}\n\n{body}" if language_hint else body
+    assembled = f"{language_hint}\n\n{body}" if language_hint else body
+    if include_nsfw_pacing_note:
+        assembled = f"{assembled}\n\n{_NSFW_OUTLINE_PACING_NOTE}"
+    return assembled
 
 
 

@@ -90,9 +90,18 @@ class FusionStoryPolisher:
         round_index: int = 0,
         operator_primary_language: str = "zh-TW",
         writing_style: StudioWritingStyle | None = None,
+        character: Any | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
+        spot_only: bool = False,
     ) -> str:
         """Pick whole vs. spot mode based on the critique, then run it.
 
+        - ``spot_only=True`` (single-slot local manual polish): never runs
+          ``polish_whole``; returns ``draft_text`` unchanged when there are no
+          anchored findings.
         - No critique or no findings → whole polish (generic smoothing).
         - severity == SEVERE → whole polish (structural rewrite needed).
         - At least one finding has a paragraph anchor → spot polish;
@@ -103,37 +112,44 @@ class FusionStoryPolisher:
         draft_text = (draft_text or "").strip()
         if not draft_text:
             return draft_text
-        if await self._resolver.is_fake():
+        if await self._resolver.is_fake(
+            character=character,
+            content_tolerance=content_tolerance,
+        ):
             return draft_text
 
+        common_kwargs: dict[str, Any] = {
+            "prompt": prompt,
+            "outline": outline,
+            "draft_text": draft_text,
+            "briefs": briefs,
+            "critique": critique,
+            "round_index": round_index,
+            "operator_primary_language": operator_primary_language,
+            "writing_style": writing_style,
+            "character": character,
+            "content_tolerance": content_tolerance,
+            "nsfw_target": nsfw_target,
+            "content_mode": content_mode,
+            "resource_slot_gate": resource_slot_gate,
+        }
+
+        if spot_only:
+            if critique is None or not critique.findings:
+                return draft_text
+            anchored = [f for f in critique.findings if f.has_anchor()]
+            if not anchored:
+                return draft_text
+            return await self.polish_spots(spot_only=True, **common_kwargs)
+
         if critique is None or not critique.findings:
-            return await self.polish_whole(
-                prompt=prompt, outline=outline, draft_text=draft_text,
-                briefs=briefs, critique=critique, round_index=round_index,
-                operator_primary_language=operator_primary_language,
-                writing_style=writing_style,
-            )
+            return await self.polish_whole(**common_kwargs)
         if critique.severity >= SEVERITY_SEVERE:
-            return await self.polish_whole(
-                prompt=prompt, outline=outline, draft_text=draft_text,
-                briefs=briefs, critique=critique, round_index=round_index,
-                operator_primary_language=operator_primary_language,
-                writing_style=writing_style,
-            )
+            return await self.polish_whole(**common_kwargs)
         anchored = [f for f in critique.findings if f.has_anchor()]
         if not anchored:
-            return await self.polish_whole(
-                prompt=prompt, outline=outline, draft_text=draft_text,
-                briefs=briefs, critique=critique, round_index=round_index,
-                operator_primary_language=operator_primary_language,
-                writing_style=writing_style,
-            )
-        return await self.polish_spots(
-            prompt=prompt, outline=outline, draft_text=draft_text,
-            briefs=briefs, critique=critique, round_index=round_index,
-            operator_primary_language=operator_primary_language,
-            writing_style=writing_style,
-        )
+            return await self.polish_whole(**common_kwargs)
+        return await self.polish_spots(**common_kwargs)
 
     async def polish_whole(
         self,
@@ -146,6 +162,11 @@ class FusionStoryPolisher:
         round_index: int = 0,
         operator_primary_language: str = "zh-TW",
         writing_style: StudioWritingStyle | None = None,
+        character: Any | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
     ) -> str:
         """Whole-draft rewrite in one LLM call. Falls back to the input
         on empty output / exception."""
@@ -162,12 +183,17 @@ class FusionStoryPolisher:
             round_index=round_index,
             operator_primary_language=operator_primary_language,
             writing_style=writing_style,
+            content_mode=content_mode,
         )
         try:
             raw = await generate_with_studio_sampling(
                 self._resolver,
                 full_prompt,
                 self._sampling_settings_provider,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                resource_slot_gate=resource_slot_gate,
             )
         except Exception:
             _LOGGER.exception("fusion polisher (whole) LLM call failed")
@@ -189,6 +215,12 @@ class FusionStoryPolisher:
         round_index: int = 0,
         operator_primary_language: str = "zh-TW",
         writing_style: StudioWritingStyle | None = None,
+        character: Any | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
+        spot_only: bool = False,
     ) -> str:
         """Rewrite only the paragraphs the critic anchored a finding to.
 
@@ -216,6 +248,8 @@ class FusionStoryPolisher:
                 ).append(finding)
 
         if not per_paragraph:
+            if spot_only:
+                return draft_text
             # All anchors were out of range — fall back to whole rewrite
             # rather than silently doing nothing.
             return await self.polish_whole(
@@ -223,6 +257,11 @@ class FusionStoryPolisher:
                 briefs=briefs, critique=critique, round_index=round_index,
                 operator_primary_language=operator_primary_language,
                 writing_style=writing_style,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                content_mode=content_mode,
+                resource_slot_gate=resource_slot_gate,
             )
 
         cast = "、".join(b.short_label() for b in briefs) or "（未指定）"
@@ -249,12 +288,17 @@ class FusionStoryPolisher:
                 round_index=round_index,
                 operator_primary_language=operator_primary_language,
                 writing_style=writing_style,
+                content_mode=content_mode,
             )
             try:
                 raw = await generate_with_studio_sampling(
                     self._resolver,
                     spot_prompt,
                     self._sampling_settings_provider,
+                    character=character,
+                    content_tolerance=content_tolerance,
+                    nsfw_target=nsfw_target,
+                    resource_slot_gate=resource_slot_gate,
                 )
             except Exception:
                 _LOGGER.exception(
@@ -284,6 +328,7 @@ def _build_whole_prompt(
     round_index: int,
     operator_primary_language: str = "zh-TW",
     writing_style: StudioWritingStyle | None = None,
+    content_mode: str = "normal",
 ) -> str:
     cast = "、".join(b.short_label() for b in briefs) or "（未指定）"
     voice_block = render_voice_fingerprints_block(briefs)
@@ -306,7 +351,12 @@ def _build_whole_prompt(
         style_block=render_studio_writing_style_block(writing_style) + "\n\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
-    return f"{language_hint}\n\n{body}" if language_hint else body
+    assembled = f"{language_hint}\n\n{body}" if language_hint else body
+    if content_mode == "nsfw":
+        addon = get_default_loader().render("fusion/nsfw_writer_addon").strip()
+        if addon:
+            assembled = f"{assembled}\n\n{addon}"
+    return assembled
 
 
 def _build_spot_prompt(
@@ -324,6 +374,7 @@ def _build_spot_prompt(
     operator_primary_language: str = "zh-TW",
     voice_block: str = "",
     writing_style: StudioWritingStyle | None = None,
+    content_mode: str = "normal",
 ) -> str:
     issue_block = _render_findings_block(
         findings, header="critic 對這一段的具體點評（必須逐條解決）：",
@@ -364,7 +415,12 @@ def _build_spot_prompt(
         style_block=render_studio_writing_style_block(writing_style) + "\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
-    return f"{language_hint}\n\n{body}" if language_hint else body
+    assembled = f"{language_hint}\n\n{body}" if language_hint else body
+    if content_mode == "nsfw":
+        addon = get_default_loader().render("fusion/nsfw_writer_addon").strip()
+        if addon:
+            assembled = f"{assembled}\n\n{addon}"
+    return assembled
 
 
 def _render_transition_block(outline: FusionOutline) -> str:

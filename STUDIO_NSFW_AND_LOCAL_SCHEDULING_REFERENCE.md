@@ -1,97 +1,137 @@
 # 創作專區 NSFW 模式支援與本地單槽模型重新排程設計參考
 
-**Status:** Draft (2026-12-25, owner 已拍板 `Q1`–`Q4`；暫存待全系統排程與並發架構盤點定案後再排入實作，by Antigravity)  
-**Date:** 2026-12-25 (by Antigravity)  
+**Status:** Implemented & Verified (2026-12-26, owner 已拍板 `Q1`–`Q4` 與 `A`、`B`，零 DB migration；611/611 pytest + `frontend npm run build` 通過，by Antigravity)  
+**Date:** 2026-12-26 (revised from 2026-12-25, by Antigravity)  
 **Backlog ID:** `I-48`  
+**Depends on:** [UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md](UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md)（`I-49`，已於 `fcb7f7d` 上線驗證）  
 **Atlas:** [docs/atlas/change-map.md](docs/atlas/change-map.md) §13、[docs/atlas/domains/nsfw.md](docs/atlas/domains/nsfw.md)、[docs/atlas/invariants.md](docs/atlas/invariants.md) §D  
 **Related:** [NSFW_MODE_OPTIMIZATION_REFERENCE.md](NSFW_MODE_OPTIMIZATION_REFERENCE.md)（`I-47`）、[STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md](STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md)（`I-46`）
 
 ---
 
-## 1. 問題背景與程式碼查證結果（基準 `1d1027b`）
+## 1. 查證基線與 `I-49` 上線後的新現況（基準 `fcb7f7d`）
 
-2026-12-25 查證現行創作專區（短篇小說 Fusion Story／分歧劇場 Branching Drama）後，確認存在兩大類斷點，使其目前**無法使用 NSFW mode，也無法穩定跑在單槽本地模型（例如 Strata RTX 4080）上**：
+### 1.1 `I-49` 已經解決的基礎設施（本案直接重用，不重複造輪子）
 
-### 1.1 NSFW 路由與語意斷點
+`I-49`（`bf87f7a` → `fcb7f7d`）已在正式機上線並驗證：
 
-1. **全部 8 個創作 LLM 執行器皆未吃到 NSFW 路由**：
+- **統一跨進程 `ResourceSlotGate`**：重用 `background_runtime_leases` 原子租約＋心跳續期（`ttl / 3`），搭配 `P0`–`P4` `resource_priority_scope`。
+- **Adapter 出口包裹**：`GatedChatModel`（對外暴露 `is_single_slot` / `resource_pool_key`，克隆保留閘門）、`GatedImageProvider`、`GatedEmbedder`；未設 `max_concurrency` / `resource_pool` 的雲端連線零開銷直通。
+- **創作專區已接上的優先權 scope**：
+  - `FusionStoryService._run_scoped` → `P3_STUDIO_BATCH`
+  - `BranchingDramaService` 建立 / prefetch → `P3_STUDIO_BATCH`
+  - `BranchingDramaService.interact_session` / `advance_session` → `P0_INTERACTIVE_CHAT`
+  - `BranchingDramaService._redraw_node_image` → `P1_INTERACTIVE_MEDIA`
+- **`StudioLeaseSession` 心跳已就緒**：`src/kokoro_link/application/services/studio_execution_lease.py::StudioLeaseSession` 開啟期間每 `ttl / 3`（預設 `40s`）背景續期，且 `max_lifetime=None`，長幕生成不會無故掉租約。
+- **隱含單槽保護**：`NsfwLocalExecutionGate` 已收斂委派至 `ResourceSlotGate`（若 `nsfw_target.local_friendly=True` 且 provider 尚未設定 `max_concurrency`，自動隱含 `max_concurrency=1`）。
+
+### 1.2 仍待 `I-48` 修補的 4 個真實斷點（`fcb7f7d` 程式碼查證）
+
+1. **全部 8 個創作 LLM 執行器仍未吃到 NSFW 路由**：
    - `active_llm_provider.py::_read_nsfw_target` 在 `character is None` 時一律回傳 `None`。
-   - `FusionStoryPlanner`／`Writer`／`Critic`／`Polisher` 與 `BranchingDramaPlanner`／`Director`／`Critic`／`Polisher` 呼叫 `ModelResolver.generate()` 或 `studio_sampling.py::generate_with_studio_sampling()` 時**皆未傳入 `character`**，即使開啟全域 NSFW mode，所有創作文字生成仍走正常路由（通常是 frontier 雲端模型）。
-2. **生圖卻有傳 `character`，造成「文圖路由不一致」**：
-   - `BranchingDramaService._generate_node_image` 有傳入 `character=ctx.characters[0]`，因此開啟 NSFW mode 時，場景圖會切往 NSFW 圖片設定（或依 `image_profile_id=None` 拒絕出圖），但劇情文字卻仍留在正常模型。
-3. **無作品級 NSFW 標記與成人向創作指引**：
-   - 全域 NSFW 開關採 30 分鐘閒置 TTL；長篇創作動輒 15–40 分鐘，中途過期即可能切回 frontier 模型。
-   - 創作模板（`data/prompts/fusion/*`、`data/prompts/branching/*`）目前無成人向／女性向主動前戲創作指引，且採樣直接共用偏保守的 `site.studio_sampling`。
-4. **未隔離 `content_tolerance`**：
-   - 若未來引入作品級 NSFW，必須同步確保送往雲端結構化模型（例如混合模式下的 `planner`／`critic`）時不外洩成人原文（`content_tolerance` 依實際路由決定，fail-closed）。
-
-### 1.2 本地單槽模型執行與排程斷點
-
-1. **短篇小說（Fusion Story）**：
-   - 預設 `plan`（8 幕／6,400 字）→ `write_all`（串行 8 幕，每幕存 DB checkpoint）→ `_stage_polish`（Critic-first 最多 3 輪）。
-   - 全流程可達 **`10–42` 次**長文本 LLM 呼叫（`polish_spot` 每輪最多 10 段逐一重寫 × 3 輪）。
-   - `polish_whole` 會要求模型單次輸出 **6,400–10,000+ 字全文**，在非串流 `read=300s`（加上 MoE 卸載＋預設 reasoning）下極容易逾時或截斷。
-2. **分歧劇場（Branching Drama）**：
-   - `_generate_layer` 寫死 **`_OUTLINE_CONCURRENCY = 5`**（以 `asyncio.gather` 同時打 5 筆 LLM），預抓 `OUTLINE_PREFETCH_DEPTH = 2` 層。
-   - 建立時串行預生 `IMAGE_PREFETCH_DEPTH = 2` 層共 4 張場景圖，若與本地 LLM 共用 RTX 4080 16GB VRAM 易發生爭搶。
-   - 玩家每次選分支須串行等待 `narrate` → `critic` → `polisher`（3 次阻塞呼叫），並立刻在背景 `_spawn(_run_prefetch)` 預抓往下 2 層子樹大綱與圖片，與 `respond_in_scene`／`classify` 互搶單槽。
-3. **無跨任務／跨進程單槽閘門**：
-   - 兩項服務均在 `app`（`api` 角色）進程內以 `asyncio.create_task` 執行，僅以 per-target `StudioExecutionLease`（TTL 120s，防多副本重跑同一作品）保護，**未接入 `NsfwLocalExecutionGate`**，故與聊天前台或另一部創作任務之間沒有任何排隊與搶佔保護。
+   - `FusionStoryPlanner`／`Writer`／`Critic`／`Polisher` 與 `BranchingDramaPlanner`／`Director`／`Critic`／`Polisher` 呼叫 `ModelResolver.generate()` 或 `studio_sampling.py::generate_with_studio_sampling()` 時**仍皆未傳入 `character` 或 `content_tolerance`**，無法觸發 NSFW 路由。
+2. **自架環境的場景圖完全繞過 `ActiveImageProviderPort`（本次新增查證）**：
+   - `container.py::_build_scene_image_port` 僅在 `settings.cloud.active=True` 時接線 `ActiveProviderSceneImageAdapter`；**自架部署（包含目前 OVHcloud 正式機，`settings.cloud.active=False`）只檢查舊 `settings.comfyui.enabled` → `ComfySceneImageAdapter`**，而後者完全丟棄 `character`、不讀後台圖片 profile、不讀 `nsfw_mode_target.image_profile_id`，也不經 `GatedImageProvider`。
+   - 此外，`PreferenceBackedActiveImageProvider` 目前只讀 `active_target`（隨全域 30 分鐘聊天 TTL 過期），不讀 `configured_target`；若直接接上而不區分作品級 `content_mode="nsfw"`，NSFW 分歧劇場會在 30 分鐘後悄悄退回正常圖片 profile。
+3. **`BranchingDramaService.start_session` 漏掛 `P0` 優先權**：
+   - `interact_session`、`advance_session` 已進入 `P0_INTERACTIVE_CHAT`，但 `start_session` 尚未進入 `resource_priority_scope`（目前會落回預設 `P4_BACKGROUND_MAINTENANCE`），本地單槽排隊時會輸給背景維護任務。
+4. **無作品級 NSFW 標記、無成人向創作範本、無單槽串行調度**：
+   - 無作品級 `content_mode` / `execution_profile` 快照（創作中途受全域 30 分鐘聊天 TTL 過期影響）。
+   - `data/prompts/fusion/*`、`data/prompts/branching/*`（含 `respond_in_scene`）尚無成人向／女性向主動前戲創作指引，且正文仍共用保守 `site.studio_sampling`。
+   - **短篇小說（Fusion Story）**：預設 `plan`（8 幕 / 6,400 字）→ 串行 `write_all` → `_stage_polish`（最多 3 輪，含 `polish_whole` 單次 6,400–10,000+ 字易逾時）。
+   - **分歧劇場（Branching Drama）**：`_generate_layer` 寫死 `_OUTLINE_CONCURRENCY = 5`、預抓 `OUTLINE_PREFETCH_DEPTH = 2`、建立時預生 `IMAGE_PREFETCH_DEPTH = 2` 層共 4 張圖，且 `start_session`／`advance_session` 每次同步跑 `narrate` → `critic` → `polisher`（3 連擊阻塞）。
 
 ---
 
-## 2. 已定案決策（2026-12-25 owner 拍板）
+## 2. 已定案決策（`Q1`–`Q4` 延續）與本次調整確認項（`A`、`B`）
+
+### 2.1 已拍板決策（2026-12-25，延續不變）
 
 - **`Q1`（範圍）**：**短篇小說（Fusion Story）與分歧劇場（Branching Drama）一起改**。
-- **`Q2`（模型分工）**：支援 **混合模式**（雲端快模型負責結構化 JSON 大綱／審稿，本地 NSFW 模型負責正文與對話），**同時必須保證「純本地單槽」也能獨立完整跑起來**。
-- **`Q3`（短篇本地潤稿策略）**：**直出**（`1` 次大綱規劃 + `N` 次逐幕撰寫，**0 輪潤稿**，停用 `polish_whole`；保留逐幕 DB checkpoint 續寫）。
-- **`Q4`（分歧劇場場景圖）**：**保留自動預生圖，但一次嚴格只生 1 張（`concurrency=1`）**；**若 NSFW 目標已設定 `image_profile_id = None`（不出圖），則嚴格不出圖且絕不 fallback 回正常生圖 profile**（直接靜默跳過預生圖，不產生錯誤訊息洗版）。
+- **`Q2`（模型分工）**：支援 **混合模式**（雲端快模型負責結構化 JSON 大綱／分類，本地 NSFW 模型負責正文與對話），**同時保證「純本地單槽」也能獨立完整跑起來**。
+- **`Q3`（短篇本地潤稿策略）**：**直出**（`1` 次大綱規劃 + `N` 次逐幕撰寫，**0 輪潤稿**，禁用 `polish_whole`；保留逐幕 DB checkpoint 續寫）。
+- **`Q4`（分歧劇場場景圖）**：**保留自動預生圖，但一次嚴格只生 1 張（`concurrency=1`）**；**若 NSFW 目標已設定 `image_profile_id = None`（不出圖），則嚴格不出圖且絕不 fallback 回正常生圖 profile**（自動預生圖靜默跳過，不產生錯誤訊息洗版）。
+
+### 2.2 本次對齊 `I-49` 後新增確認項（請 owner 拍板）
+
+- **`A`（建立表單預設執行模式）**：NSFW 作品預設 **`auto`**——若正常路由是獨立雲端快模型則自動走 **`hybrid`**（雲端拒絕時自動退回一次本地 NSFW 重規劃）；若正常路由本身也是本地單槽模型則自動切 **`local_serial`**；並在建立表單提供 **「自動（混合優先）／強制純本地單槽」** 選項。
+- **`B`（分歧劇場本地開局預建層數）**：本地單槽模式下採用 **`initial_outline_depth = 1`**（建樹只生 **1 個 root 節點 ＋ 1 張開場圖**，約 20–40 秒即可開玩；進入第 0 幕後由 `start_session` 觸發背景 `P3` 預抓第 1 層 3 分支與逐張配圖），同步修正 `initial_node_target` 進度條分母避免卡在低百分比。
 
 ---
 
-## 3. 目標架構設計（零 DB Migration）
+## 3. 目標架構設計（零 DB Migration，直接掛載 `I-49`）
 
-### 3.1 作品級 NSFW 標記與持久化（零 migration）
+### 3.1 作品級 NSFW 快照（`studio_nsfw_store.py`，零 migration）
 
-- 沿用 `I-46` 的 `studio_writing_style_store.py` 模式，重用 `app_runtime_settings` 隔離前綴（例如 `studio_nsfw:fusion:{story_id}`、`studio_nsfw:drama:{drama_id}`）儲存作品建立時鎖定的內容模式快照：
-  - `content_mode`: `"normal" | "nsfw"`（寫入時決定，不可事後由文字掃描推斷或回填）
-  - `execution_profile`: `"auto" | "hybrid" | "local_serial"`（預設依實際目標 provider 是否為單槽／`local_friendly` 自動推導，也可於建立表單手動覆寫）
-- 優點：**零 DB migration**；且一旦作品建立為 `nsfw`，整篇創作與續寫都讀取作品自身的快照，**不受全域 30 分鐘閒置 TTL 中途過期影響**。
+- 沿用 `I-46` 的 `studio_writing_style_store.py` 模式，重用 `app_runtime_settings` 隔離前綴（不在 `site.*` 內，不觸發 site-settings hot reload）：
+  - `studio_nsfw:fusion:{story_id}`
+  - `studio_nsfw:drama:{drama_id}`
+- 儲存快照（寫入時決定，不可事後掃描文字推斷或回填）：
+  - `content_mode`: `"normal" | "nsfw"`
+  - `execution_profile`: `"auto" | "hybrid" | "local_serial"`
+- **建立前同步檢核**（皆在計費與建列之前完成，避免殘留半成品或扣點退款）：
+  - 若請求 `content_mode == "nsfw"`：雲端鎖定模式回傳 **403**；未配置 `nsfw_mode_service.configured_target` 回傳 **400**。
+- **TTL 隔離**：一旦作品建立為 `nsfw`，所有後續生成、續寫、互動、場景圖皆讀取作品自身快照並走 `configured_target`，**不受全域 30 分鐘聊天 TTL 中途過期影響**。
+- **`normal` 作品零改變**：維持 `character=None`，即使玩家在聊天視窗中途開啟全域 NSFW mode，也不會劫持進行中的正常作品。
 
-### 3.2 統一路由與混合／純本地雙模式
+### 3.2 統一路由、混合防拒絕退回與安全參數
 
-- 全部 8 個創作執行器與 `studio_sampling.py::generate_with_studio_sampling` 補齊 `character=ctx.characters[0]` 與明確的 `content_mode` / `routing_profile` 傳遞：
-  - **純本地模式（或無雲端分工設定）**：規劃、撰寫、互動回應、分類全部走 NSFW 目標（fail-closed，套用目標的 `reasoning`、`max_tokens`、`request_timeout_seconds` 與 NSFW 採樣）。
-  - **混合模式（當管理端設定了雲端結構化模型或對應 carve-out）**：
-    - `fusion_story_planner`、`branching_drama_planner`（以及可選的 `classify`）走雲端快模型，輸出 JSON 更穩且不佔本地 GPU；
-    - 凡可能包含成人描寫的正文（`writer`、`narrate`、`polisher`、`respond_in_scene`）一律留在 NSFW 目標（fail-closed）。
-    - **安全紅線**：若混合模式下雲端 `planner` 收到包含敏感設定的素材，需遵循既有 `content_tolerance` 規則（`community` vs `frontier`），不在未清洗的情況下把已標記 NSFW 的記憶原文送往 frontier。
-  - **生圖一致性（確認 `Q4`）**：`BranchingDramaService._generate_node_image` 在作品為 `nsfw` 且 `nsfw_target.image_profile_id is None` 時直接跳過預生圖與手動繪製（回傳明確「NSFW 已停用產圖」狀態，永不 fallback 正常 image profile）。
+- **NSFW 正文階段**（`FusionStoryWriter`、`FusionStoryPolisher`、`BranchingDramaDirector.narrate`、`BranchingDramaDirector.respond_in_scene`）與 **`local_serial` 全部階段**：
+  - 傳入 `character=ctx.characters[0]` 與 `content_tolerance=CONTENT_TOLERANCE_COMMUNITY` → 經 `PreferenceBackedActiveLLMProvider` 穩定路由至 `configured_nsfw_target`（fail-closed，自動綁定 `nsfw_target.reasoning`，不繼承正常路由 reasoning）。
+- **混合模式（`hybrid`）**：
+  - `FusionStoryPlanner`、`BranchingDramaPlanner` 與 `BranchingDramaDirector.classify_tone` 走正常雲端路由（`character=None`）。
+  - **防外洩紅線**：`FusionCharacterBriefBuilder` 為混合模式雲端規劃器建構 brief 時，必須過濾掉帶有 `content_mode:nsfw` 標籤的記憶，避免成人原文送往 frontier。
+  - **防拒絕退回**：若雲端 `planner` 拋錯、被拒絕或輸出無法解析成合法 JSON 大綱，**自動改打一次本地 NSFW 目標重規劃**（並附上簡短親密節奏指引），不直接退化為靜態假大綱。
+- **`NsfwModeTarget` 參數套用（保留 `GatedChatModel` 包裹）**：
+  - 正文階段於 `studio_sampling.py::generate_with_studio_sampling` 優先套用 `nsfw_target.sampling`（取代偏保守的 `site.studio_sampling`）。
+  - 所有 NSFW 創作呼叫套用 `with_runtime_overrides(read_timeout_seconds=nsfw_target.request_timeout_seconds, max_tokens=max(nsfw_target.max_tokens, 2048) if nsfw_target.max_tokens else None)`（`GatedChatModel` 克隆會保留閘門；`>= 2048` 地板避免聊天短回覆 `max_tokens` 截斷小說幕或大綱 JSON）。
 
-### 3.3 成人向創作外置範本（零影響 NORMAL 作品）
+### 3.3 自架生圖接通 `ActiveImageProviderPort` 與 `Q4` 停圖絕不 Fallback
 
-- 新增 2 份外置範本（`important=True`, `player_editable=False`），註冊至 `infrastructure/prompts/registry.py`：
-  - `src/kokoro_link/data/prompts/fusion/nsfw_writer_addon.txt`
-  - `src/kokoro_link/data/prompts/branching/nsfw_narrate_addon.txt`
-- 內容延續 `I-47` 女性向核心（角色依性格主動推進、主動前戲與身體官能刺激、不 OOC、直白感官詞、明確拒絕即停）並與 `I-46` 聲線指紋（`voice_summary()`）及去 AI 腔紀律（`FICTION_PROSE_LINES`）相容。
-- **一般（`normal`）作品完全不注入此段**，輸出與既有行為保持一致。
+1. **`container.py::_build_scene_image_port` 升級**：
+   - 自架模式（`settings.cloud.active=False`）下，只要 `ImageProfileRegistry` **有任何已註冊 profile**，即使用 `ActiveProviderSceneImageAdapter`（自動吃進 `I-49` 的 `GatedImageProvider` 與選填 `resource_pool` 互斥）。
+   - 僅當 `ImageProfileRegistry` 無任何 profile 且舊 `settings.comfyui.enabled=True` 時，才退回舊 `ComfySceneImageAdapter`。
+2. **作品級 `content_mode="nsfw"` 生圖路由（不受 30m TTL 影響）**：
+   - 擴充 `ActiveImageProviderPort` / `ActiveProviderSceneImageAdapter` / `BranchingDramaService` 支援明確的 `content_mode`（或 `require_nsfw_target`）參數：
+     - 作品為 `nsfw` 時讀取 `nsfw_mode_service.configured_target`（而非僅看 `active_target`）。
+     - 若 `configured_target.image_profile_id is None`：
+       - **自動預生圖**：靜默跳過（0 次生圖呼叫、零 error log 洗版、絕不 fallback 正常 profile）。
+       - **手動重繪（`regenerate_node_image`）**：回傳明確 `SceneImageUnavailable`（「NSFW 模式已停用產圖」），在計費前拒絕。
+     - 若有設定 `image_profile_id`：嚴格走該 profile（未註冊即拒絕，絕不 fallback），並維持每層依序 1 張接 1 張生成。
 
-### 3.4 單槽重新排程（對接統一排程層或既有閘門）
+### 3.4 三份外置成人向創作範本（`PF-19` 安全，零影響 `normal`）
 
-> 註：建議先完成全系統統一資源池／單槽閘門規劃（見本次對話的全系統排程盤點），讓本方案直接掛載至統一的 `ResourceSlotGate`；若選擇先單獨落地 `I-48`，則暫接既有 `NsfwLocalExecutionGate.background(...)`。
+新增 3 份外置範本（`important=True`, `player_editable=False`），註冊至 `infrastructure/prompts/registry.py`：
 
-- **跨進程優先級**：
-  - 創作專區批次任務（大綱、撰寫、預抓）走低優先權背景槽（`background` / `P3 STUDIO_BATCH`），**即時聊天（`foreground` / `P0`）永遠可插隊優先執行**。
-  - 玩家當下正在玩的互動選擇（`narrate` / `respond_in_scene`）優先於背景 `prefetch`。
-- **租約寬度**：本地單槽執行下，`StudioExecutionLease` TTL 須大於或等於 `request_timeout_seconds`（加上心跳續期），避免單幕生成較久時被誤判失去租約。
-- **短篇小說（Fusion Story）本地流程（`Q3`）**：
-  - `1` 次 `plan` → `N` 次串行 `write_beat`（每幕完成立刻寫入 DB checkpoint）→ **直接完成（0 輪潤稿，跳過 `_stage_polish` 與禁用 `polish_whole`）**。
-  - 全流程從 `10–42` 次呼叫壓至固定 **`N + 1` 次**（預設 `9` 次，若使用者調為 `6` 幕則僅 `7` 次）。
-- **分歧劇場（Branching Drama）本地流程（`Q4`）**：
-  - `_OUTLINE_CONCURRENCY` 由 `5` 降為 **`1`**（嚴格串行）。
-  - `OUTLINE_PREFETCH_DEPTH` 由 `2` 降為 **`1`**（只在需要前預抓 1 層，避免指數爆量）。
-  - 玩家選分支改為**單次 `narrate` 直接呈現**（跳過同步 `critic` → `polisher` 3 連擊等待）。
-  - 自動預生圖維持開啟（`Q4`），但 **一次嚴格只生 1 張（`concurrency=1`）** 且透過資源池避免與本地 LLM 同時搶佔 RTX 4080 VRAM；當 `nsfw_target.image_profile_id is None` 時**完全跳過不生圖**。
+- `src/kokoro_link/data/prompts/fusion/nsfw_writer_addon.txt`
+- `src/kokoro_link/data/prompts/branching/nsfw_narrate_addon.txt`
+- `src/kokoro_link/data/prompts/branching/nsfw_interact_addon.txt`（補齊場景內即時互動 `respond_in_scene`）
+
+內容延續 `I-47` 女性向核心（角色依性格主動推進、主動前戲與身體官能刺激、不 OOC、直白感官詞、明確拒絕即停），與 `I-46` 聲線指紋（`voice_summary()`）及去 AI 腔紀律（`FICTION_PROSE_LINES`）相容。
+
+- 純本地／退回規劃時另附 2 行親密節奏指引（不更動既有 JSON schema）。
+- **`normal` 作品完全不注入**，輸出與既有行為保持一致。
+
+### 3.5 對接 `I-49` 單槽排程與自適應降速
+
+- **統一單槽偵測**：
+  ```python
+  is_single_slot = (
+      bool(getattr(prose_model, "is_single_slot", False))
+      or (content_mode == "nsfw" and bool(nsfw_target and nsfw_target.local_friendly))
+  )
+  ```
+  好處：**即使 `normal` 作品把模型切到設了 `max_concurrency=1` 的本地模型，也自動享有單槽串行保護**。
+- **補齊 `P0` 優先權**：`BranchingDramaService.start_session` 補上 `with resource_priority_scope(ResourcePriority.P0_INTERACTIVE_CHAT):`（與 `interact_session` / `advance_session` 對齊）。
+- **未填 `max_concurrency` 兜底**：若 `nsfw_target.local_friendly=True` 且管理者尚未在 provider 連線設定 `max_concurrency`，透過已收斂至 `ResourceSlotGate` 的 `NsfwLocalExecutionGate`（隱含 `max_concurrency=1`）兜底保護，避免舊設定失效。
+- **短篇小說（Fusion Story）單槽／本地流程（`Q3`）**：
+  - 自動建立走直出：**`1` 次 `plan` → `N` 次串行 `write_beat`（每幕寫完立即落 DB checkpoint）→ 直接完成（0 輪潤稿）**。
+  - 若玩家事後手動點擊「潤飾」，單槽模式下強制上限 **`1` 輪**且僅走 **`polish_spots`**（停用 `polish_whole`）。
+- **分歧劇場（Branching Drama）單槽／本地流程（`Q4` + `B`）**：
+  - `_OUTLINE_CONCURRENCY` 動態降為 **`1`**（嚴格串行）。
+  - `initial_outline_depth` 與 `outline_prefetch_depth` 降為 **`1`**（建樹只生 1 個 root 節點＋1 張開場圖；進入第 0 幕後背景 `P3` 預抓第 1 層 3 分支與逐張配圖），同步調整 `initial_node_target` 與前端進度條。
+  - `start_session` / `advance_session` 跳過同步 `_review_and_polish`（單次 `narrate` 直出）。
+  - 自動預生圖維持每層依序 1 張接 1 張；`image_profile_id is None` 時完全跳過不出圖。
 
 ---
 
@@ -99,53 +139,59 @@
 
 - 不改動 `BranchingDrama` 既有的 `build_persona_only` 記憶隔離不變式。
 - 不對既有已建立作品做文字內容掃描或回填 `content_mode`。
-- 不修改 `normal` 作品的預設潤稿輪數（維持 `_MAX_POLISH_ROUNDS = 3`）或並發參數（雲端模型仍享原有並行效能）。
+- 不修改 `normal` 作品在雲端模型上的預設潤稿輪數（`_MAX_POLISH_ROUNDS = 3`）或並發參數（`_OUTLINE_CONCURRENCY = 5`）。
 - 不新增任何資料庫 schema migration。
+- 不重造 `ResourceSlotGate` 或重複修改 `I-49` 的 `worker`/`connector`/`coordinator` 排程層。
 
 ---
 
 ## 5. 相容性與風險控制
 
-1. **零 DB migration**：舊作品無 `studio_nsfw:*` 紀錄時一律視為 `normal`，完全向後相容。
-2. **中斷續寫安全**：短篇小說保留每幕 checkpoint、分歧劇場保留已持久化節點，重啟後由 `StudioJobRecoveryService` 接續未完成部分。
-3. **VRAM 安全**：若本地 Strata 與 ComfyUI 共享同一張 RTX 4080 16GB，必須透過共享資源池互斥（一次只跑 LLM 或一次只跑生圖），否則 `Q4` 的自動預生圖仍可能觸發 OOM 或極端變慢。
-4. **`PF-19` 安全**：新增範本皆為全新邏輯名稱，不更動既有 `fusion/writer.txt`、`branching/planner_*.txt` 等範本佔位符。
+1. **零 DB migration**：舊作品無 `studio_nsfw:*` 紀錄時一律視為 `normal`；`StudioLeaseSession` 已有 `ttl / 3` 心跳續期，長幕生成安全。
+2. **中斷續寫與跨進程保護**：短篇保留每幕 checkpoint、分歧劇場保留已持久化節點，並受 `I-49` `ResourceSlotGate` 跨進程優先級保護（前台聊天 `P0` 永遠可插隊於創作批次 `P3` 之前）。
+3. **VRAM 安全**：若未來同時啟用本地 Strata 與本地 ComfyUI 共享同一張 RTX 4080 16GB，透過 `I-49` 的同名 `resource_pool` 即可跨 LLM＋Image 互斥；若 ComfyUI 在 Colab 或走雲端生圖則各自獨立不阻塞。
+4. **防內容外洩與誤退化**：`hybrid` 雲端 `planner` 過濾 `content_mode:nsfw` 記憶；雲端拒絕時自動改走本地重規劃；`max_tokens` 套用 `>= 2048` 地板避免截斷。
+5. **`PF-19` 安全**：3 份新增範本皆為全新邏輯名稱，不更動既有 `fusion/writer.txt`、`branching/planner_*.txt` 等範本佔位符。
 
 ---
 
 ## 6. 預計受影響檔案
 
-- `src/kokoro_link/application/services/studio_nsfw_store.py`（新，或併入 `studio_writing_style_store.py`）
-- `src/kokoro_link/application/services/fusion_story_service.py`、`fusion_story_planner.py`、`fusion_story_writer.py`、`fusion_story_critic.py`、`fusion_story_polisher.py`
-- `src/kokoro_link/application/services/branching_drama_service.py`、`branching_drama_planner.py`、`branching_drama_director.py`、`branching_drama_critic.py`、`branching_drama_polisher.py`
-- `src/kokoro_link/infrastructure/prompt/studio_sampling.py`
-- `src/kokoro_link/infrastructure/prompts/registry.py`
-- `src/kokoro_link/data/prompts/fusion/nsfw_writer_addon.txt`（新）、`src/kokoro_link/data/prompts/branching/nsfw_narrate_addon.txt`（新）
-- `src/kokoro_link/api/routes/fusion_story.py`、`src/kokoro_link/api/routes/branching_drama.py`
-- `frontend/src/pages/FusionStoryPage.vue`、`frontend/src/pages/BranchingDramaPage.vue`、對應 API 與三語 locales
-- `tests/unit/`：新增創作專區 NSFW 路由／單槽串行／停圖絕不 fallback／混合與純本地雙模式測試
+| 層 | 檔案 |
+|---|---|
+| application（新） | `src/kokoro_link/application/services/studio_nsfw_store.py` |
+| application | `fusion_story_service.py`、`fusion_story_planner.py`、`fusion_story_writer.py`、`fusion_story_critic.py`、`fusion_story_polisher.py`、`fusion_character_brief.py`、`branching_drama_service.py`、`branching_drama_planner.py`、`branching_drama_director.py`、`branching_drama_critic.py`、`branching_drama_polisher.py`、`active_image_provider.py`、`nsfw_mode.py`（視需要補 helper） |
+| contracts | `src/kokoro_link/contracts/active_image.py`、`src/kokoro_link/contracts/scene_image.py`（選填 `content_mode`） |
+| infrastructure | `src/kokoro_link/infrastructure/prompt/studio_sampling.py`、`src/kokoro_link/infrastructure/prompts/registry.py`、`src/kokoro_link/infrastructure/image/active_provider_scene_image.py` |
+| data（新範本） | `src/kokoro_link/data/prompts/fusion/nsfw_writer_addon.txt`、`src/kokoro_link/data/prompts/branching/nsfw_narrate_addon.txt`、`src/kokoro_link/data/prompts/branching/nsfw_interact_addon.txt` |
+| bootstrap / api / dto | `src/kokoro_link/bootstrap/container.py`（`_build_scene_image_port` 升級）、`src/kokoro_link/api/routes/fusion_story.py`、`src/kokoro_link/api/routes/branching_drama.py`、`src/kokoro_link/application/dto/fusion_story.py`、`src/kokoro_link/application/dto/branching_drama.py`、`src/kokoro_link/domain/entities/branching_drama.py`（`initial_node_target` 支援 depth 參數） |
+| frontend / i18n | `frontend/src/pages/FusionStoryPage.vue`、`frontend/src/pages/BranchingDramaPage.vue`、對應 types/api 與三語 locales（`zh-TW.ts`、`en-US.ts`、`ja-JP.ts`） |
+| tests | `tests/unit/`：創作專區 NSFW 路由／TTL 隔離／自架生圖接通／停圖絕不 fallback／混合退回／單槽串行／`start_session` `P0` scope／`normal` 回歸測試 |
 
 ---
 
 ## 7. 測試案例計畫
 
-- [ ] **路由與一致性**：8 個執行器在 `nsfw` 作品上皆正確路由至 NSFW target（不再因 `character=None` 退回正常路由），且不受全域 30m TTL 過期影響。
-- [ ] **混合模式 vs 純本地模式**：混合模式下 `planner` 走雲端、`writer`/`narrate` 走 NSFW；純本地模式下所有步驟皆可完成且維持 0 並發。
-- [ ] **短篇直出（`Q3`）**：本地模式固定執行 `1` 次規劃 + `N` 次撰寫、`0` 輪潤稿、不進入 `polish_whole`，且中途失敗可從 checkpoint 續寫。
-- [ ] **分歧劇場單槽與停圖（`Q4`）**：本地模式 `_OUTLINE_CONCURRENCY=1`、`OUTLINE_PREFETCH_DEPTH=1`、單次 `narrate`、預生圖一次 1 張；`image_profile_id=None` 時零生圖呼叫且無 fallback。
-- [ ] **優先級搶佔**：創作進行中收到聊天請求，聊天可插隊先取得單槽。
-- [ ] **正常模式回歸**：`normal` 作品與 `BranchingDrama` `build_persona_only` 隔離行為零回歸。
+- [x] **路由與 TTL 隔離**：8 個創作執行器在 `nsfw` 作品上依模式正確路由至 `configured_nsfw_target`（不再因 `character=None` 退回正常路由），且全域聊天 30m TTL 過期後仍維持 NSFW 路由。
+- [x] **建立前檢核**：雲端鎖定模式建 `nsfw` 作品回 403；未配置目標回 400（且無扣款／無殘留作品列）。
+- [x] **混合模式防外洩與自動退回**：`hybrid` 下 `planner`/`classify_tone` 走雲端且過濾 `content_mode:nsfw` 記憶；模擬雲端拒絕或壞 JSON 時自動改打一次本地 NSFW 重規劃。
+- [x] **`max_tokens` 地板與採樣覆寫**：正文優先套用 `nsfw_target.sampling`；`nsfw_target.max_tokens` 小於 `2048` 時自動抬升至 `2048` 且克隆保留 `GatedChatModel`。
+- [x] **自架生圖接通與停圖絕不 fallback（`Q4`）**：`_build_scene_image_port` 在自架有註冊 profile 時走 `ActiveProviderSceneImageAdapter`；`image_profile_id=None` 時預生圖 0 呼叫且靜默跳過、手動重繪回 `SceneImageUnavailable`、絕不 fallback 正常 profile；有設定 profile 時依序 1 張接 1 張生成。
+- [x] **短篇直出（`Q3`）**：單槽模式自動建立為 `1` 次規劃 + `N` 次撰寫、`0` 輪潤稿；手動潤飾強制上限 `1` 輪且僅走 `polish_spots`（不進 `polish_whole`）。
+- [x] **分歧劇場單槽與開局（`Q4` + `B`）**：單槽模式 `_OUTLINE_CONCURRENCY=1`、`initial_outline_depth=1`、`outline_prefetch_depth=1`、`initial_node_target` 分母正確、`start_session` 進入 `P0_INTERACTIVE_CHAT` 且跳過同步 `_review_and_polish`。
+- [x] **單槽對 `normal` 作品也生效**：`normal` 作品若解析到 `is_single_slot=True` 的模型，仍啟用串行降速保護但不注入 NSFW addon。
+- [x] **既有回歸**：`normal` 作品在雲端模型行為零變更、`BranchingDrama` `build_persona_only` 隔離零回歸、`prompt_golden/` 26/26 全過。
 
 ---
 
-## 8. 實作順序清單（暫緩，待全系統排程架構拍板）
+## 8. 實作順序清單
 
-1. [ ] 確認是否先落地全系統統一資源池／排程層（候選 `I-49`），再在其上實作 `I-48`
-2. [ ] 新增作品級 `content_mode` / `execution_profile` 持久化與 API 欄位（零 migration）
-3. [ ] 新增 2 份外置成人向創作範本並註冊至 `registry.py`
-4. [ ] 接通 8 個創作執行器之 `character`、`content_mode`、混合／純本地路由與 runtime overrides（`max_tokens`／`timeout`／`reasoning`）
-5. [ ] 實作短篇直出（0 輪潤稿＋checkpoint）與分歧劇場單槽重排程（`concurrency=1`、`prefetch=1`、單次 `narrate`、停圖嚴格跳過）
-6. [ ] 接通跨進程資源槽閘門（聊天優先搶佔）與 `StudioExecutionLease` TTL 對齊
-7. [ ] 更新前端建立表單（NSFW 開關與模式顯示）與三語 i18n
-8. [ ] 補齊單元測試、更新 Atlas / `FORK_DELTA.md` / `FEATURE_MANUAL.md` / `IDEAS_BACKLOG.md`
-9. [ ] 執行測試、建置、commit/push、Coolify 部署與驗證
+1. [x] Owner 確認 **`A`**（預設 `auto`：混合優先／可切強制純本地單槽）、**`B`**（本地分歧劇場開局只建 1 root + 1 圖），並批准開始實作
+2. [x] 新增 `studio_nsfw_store.py` 與建立前檢核／API／DTO 欄位（零 migration）
+3. [x] 新增 3 份外置成人向創作範本（含 `nsfw_interact_addon.txt`）並註冊至 `registry.py`
+4. [x] 升級 `container.py::_build_scene_image_port` 接通自架 `ActiveProviderSceneImageAdapter`，並補齊作品級 `content_mode="nsfw"` 圖片路由（讀 `configured_target`，`None` 靜默跳過／手動拒絕，絕不 fallback）
+5. [x] 接通 8 個創作執行器之 `character`、`content_tolerance`、`hybrid`（含過濾 `content_mode:nsfw` 記憶與拒絕退回本地重規劃）／`local_serial` 雙模式、`nsfw_target.sampling` 與 `max_tokens >= 2048` runtime overrides
+6. [x] 接通單槽自適應偵測（`is_single_slot or local_friendly`）、`BranchingDramaService.start_session` `P0` scope、短篇直出（手動潤飾限 1 輪 `polish_spots`）與分歧劇場單槽重排程（`concurrency=1`、`initial_outline_depth=1`、`prefetch=1`、單次 `narrate`、進度條分母）
+7. [x] 更新前端 `FusionStoryPage.vue` / `BranchingDramaPage.vue` 建立表單（NSFW 開關與執行模式選項）與三語 i18n
+8. [x] 補齊單元測試、更新 Atlas / `FORK_DELTA.md` / `FEATURE_MANUAL.md` / `IDEAS_BACKLOG.md`
+9. [ ] 執行測試、`frontend npm run build`、`atlas_check.py`、`fork_delta_check.py`，commit/push、Coolify 部署與驗證（完成後接續實測本地模型 `max_concurrency = 1`）

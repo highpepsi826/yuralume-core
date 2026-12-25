@@ -307,6 +307,7 @@ Scene Access 會先比對角色所在場景與你最近的對話／狀態，否�
 
 - 分歧劇場有分支地圖、你的角色定位與結局出口；重畫場景圖有獨立計價。
 - 每張功能卡可就地展開「能幹嘛／怎麼玩／成果可以轉去哪」。
+- **〔FORK〕成人向（NSFW）作品模式與單槽本地排程（`I-48`／`F-41`）** — 當後台已設定 NSFW 路由目標且非雲端鎖定模式時，短篇小說與分歧劇場的建立表單會顯示 **「成人向（NSFW 模式）」** 開關，建立時永久鎖定作品內容模式（不受聊天 30 分鐘閒置逾時影響）。提供兩種執行模式：**`自動（混合優先，拒絕時退回本地）`**（獨立雲端規劃器負責大綱並自動過濾 `content_mode:nsfw` 記憶，遇拒絕則自動退回一次本地 NSFW 重規劃；否則自動切純本地串行）與 **`強制純本地單槽（串行直出）`**。當解析到的模型為單槽本地（`max_concurrency=1` 或 `local_friendly`）時：短篇小說改為直出（`1` 次規劃＋`N` 次撰寫，0 輪潤稿；手動「潤飾」上限 1 輪且僅做局部潤飾）；分歧劇場建立時只生 1 個開場節點＋1 張開場圖（進入第 0 幕後再背景 `P3` 預抓第 1 層分支），且開局／推進採單次直出並享有 `P0` 聊天優先權；若 NSFW 目標設為不出圖（`image_profile_id=None`），分歧劇場會靜默跳過場景預生圖且絕不退回正常生圖。
 
 ---
 
@@ -520,6 +521,7 @@ Observability 追蹤聊天、背景／輔助 LLM、圖片、影片、TTS 用量�
 | Node 基礎映像 | 固定到 22.23.4（2026-10 安全更新） | `f966a6d` |
 | ComfyUI Workflow（自架） | 內建通用 API Workflow 轉接層（文生圖／圖生圖參考圖／LoRA／驗證 Header／`/api/jobs` 相容），免外部 Gateway | 見 `COMFYUI_WORKFLOW_PROVIDER_IMPLEMENTATION_REFERENCE.md` |
 | 統一供應商資源槽排程（`I-49`） | 跨進程 PG 租約 `ResourceSlotGate`（`P0–P4`、雲端留空零開銷、選填共用池、worker `P4` 忙線退讓 `+30s`、`connector` 對齊 `postgres`），並於 `/admin/observability`「排程與資源槽」分頁即時監控 | 見 `UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md` |
+| 創作專區 NSFW 與單槽本地排程（`I-48`） | 作品級 `studio_nsfw:*` 快照（不受 30m TTL 影響）、8 執行器路由＋混合拒絕退回、自架 `_build_scene_image_port` 接通與停圖絕不 fallback、短篇直出＋分歧劇場單槽開局 | 見 `STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md` |
 
 ### 14.3 文件與流程
 

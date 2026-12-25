@@ -1,4 +1,8 @@
-import type { FusionToArcOperatorMode } from '@/types/fusionStory'
+import type {
+  FusionToArcOperatorMode,
+  StudioContentMode,
+  StudioExecutionProfile,
+} from '@/types/fusionStory'
 
 import type { StudioWritingStyle } from '@/utils/api/studioWritingStyle'
 
@@ -182,6 +186,8 @@ export interface BranchingDrama {
    */
   first_scene_node_id: string | null
   warning: string | null
+  content_mode?: StudioContentMode
+  execution_profile?: StudioExecutionProfile
   created_at: string
   updated_at: string
 }
@@ -192,6 +198,8 @@ export interface BranchingDramaSummary {
   title: string
   total_segments: number
   status: BranchingDramaStatus
+  content_mode?: StudioContentMode
+  execution_profile?: StudioExecutionProfile
   error_message: string | null
   error_code?: string | null
   created_at: string
@@ -229,6 +237,8 @@ export interface CreateBranchingDramaPayload extends QuotedActionPrice {
    */
   visual_style?: DramaVisualStyle
   writing_style?: StudioWritingStyle
+  content_mode?: StudioContentMode
+  execution_profile?: StudioExecutionProfile
 }
 
 /**

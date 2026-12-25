@@ -666,21 +666,28 @@ class BranchingDrama:
         """Total nodes in the full tree: (3^N - 1) / 2 where N = total_segments."""
         return (BRANCH_FACTOR ** self.total_segments - 1) // (BRANCH_FACTOR - 1)
 
-    def initial_node_target(self) -> int:
+    def initial_node_target(
+        self, *, initial_outline_depth: int | None = None,
+    ) -> int:
         """Node count pre-generated synchronously at creation time.
 
         Mirrors the layer loop in ``BranchingDramaService._generate_tree``:
         only the root plus each complete ``BRANCH_FACTOR``-wide layer down
-        to ``OUTLINE_PREFETCH_DEPTH`` (bounded by the tree's own depth) is
-        generated before the drama is handed back — deeper layers are
-        lazily generated as the player approaches them. Unlike
-        ``expected_node_count()`` (the full-tree total), this is the right
-        denominator for an early-generation progress bar: with the default
-        6-segment tree the full total is 364 nodes but only 4 (root + 3
-        children) are ever produced during the ``generating_outlines``
-        phase, so dividing by the full total pins the bar at ~1%.
+        to ``initial_outline_depth`` (default ``OUTLINE_PREFETCH_DEPTH``,
+        bounded by the tree's own depth) is generated before the drama is
+        handed back — deeper layers are lazily generated as the player
+        approaches them. Unlike ``expected_node_count()`` (the full-tree
+        total), this is the right denominator for an early-generation
+        progress bar: with the default 6-segment tree the full total is
+        364 nodes but only 4 (root + 3 children) are produced at depth 2,
+        or 1 (root only) at depth 1 in single-slot local mode (I-48).
         """
-        initial_depth = min(OUTLINE_PREFETCH_DEPTH, self.total_segments)
+        depth_cap = (
+            OUTLINE_PREFETCH_DEPTH
+            if initial_outline_depth is None
+            else max(0, int(initial_outline_depth))
+        )
+        initial_depth = min(depth_cap, self.total_segments)
         if initial_depth <= 0:
             return 0
         return (BRANCH_FACTOR ** initial_depth - 1) // (BRANCH_FACTOR - 1)

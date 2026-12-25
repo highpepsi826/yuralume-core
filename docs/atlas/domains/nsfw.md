@@ -6,6 +6,7 @@ verified_at: 2026-11-22
 sources:
   - src/kokoro_link/application/services/nsfw_mode.py
   - src/kokoro_link/application/services/nsfw_local_gate.py
+  - src/kokoro_link/application/services/studio_nsfw_store.py
   - src/kokoro_link/application/services/messaging_dispatcher.py
   - src/kokoro_link/domain/value_objects/content_flow.py
   - src/kokoro_link/domain/entities/conversation.py
@@ -36,6 +37,7 @@ symbols:
   - src/kokoro_link/application/services/nsfw_mode.py::NsfwModeService
   - src/kokoro_link/application/services/nsfw_mode.py::NsfwModeTarget
   - src/kokoro_link/application/services/nsfw_local_gate.py::NsfwLocalExecutionGate
+  - src/kokoro_link/application/services/studio_nsfw_store.py::StudioNsfwConfig
   - src/kokoro_link/application/services/messaging_dispatcher.py::_maybe_handle_nsfw_command
   - src/kokoro_link/domain/value_objects/content_flow.py::sanitize_messages_for_tolerance
   - src/kokoro_link/domain/value_objects/content_flow.py::content_tolerance_for_route
@@ -151,6 +153,31 @@ Rule B 例外：呼叫端明確帶 `content_tolerance=community` 時，即使 fe
 `structural_features` 內，`nsfw_content` 分支仍會把呼叫改到**已配置但未啟用**
 的 target。這是上游既有行為，未改動；分流不覆蓋它。
 
+### 輔助呼叫的 tolerance 分離（PF-20 已修，查證於 2026-12-06）
+
+`content_tolerance_for_llm_provider` 的 frontier 白名單只有六個 id
+（`anthropic`、`gemini`、`google_gemini`、`openai`、`openrouter`、`xai`）。
+**其他一律是 `community`**，包括每一個 `custom_openai_compatible*` 連線。
+主聊天模型掛在中轉／自架 provider 時，主聊天本身的 `content_tolerance`
+（`chat_service._content_tolerance_for_model`）為 `community`。
+
+PF-20 修正前，三個輔助呼叫（`_load_register_profile`、`_novelty_context_factory`、
+`_precompute_material_digest`／`_load_cached_prompt_material_digest`）直接吃進
+主模型的 `content_tolerance`，導致在 NORMAL 回合也被 `active_llm_provider` 的
+`nsfw_content` 分支劫持到已配置的 NSFW target（無視 `feature_models` 與
+`structural_features`）。
+
+**現狀（PF-20 已修）：**
+- 與 `image_recognition` 對齊，這三個輔助呼叫在 `chat_service.py` 兩條回合路徑
+  （串流與工具）以及 `_resolve_digest_content_tolerance` 改用內容模式驅動的
+  `routing_content_tolerance = _content_tolerance_for_content_mode(content_mode)`
+  （`NORMAL` → `frontier`、`NSFW` → `community`），不再借用主聊天 provider 的
+  `content_tolerance`。
+- `_load_register_profile` 與 `_novelty_context_factory` 在抽取近期訊息前都會先
+  執行 `sanitize_messages_for_tolerance(..., content_tolerance=...)`，確保 NORMAL
+  回合若歷史殘留舊 NSFW 訊息仍以 `safe_summary` 替換或丟棄（fail-closed）。
+- 設計與驗證見 `docs/archive/AUX_LLM_NSFW_ROUTING_FIX_REFERENCE.md`（2026-12-12 Owner 實測驗證通過已結案）。
+
 ## 外送前清洗
 
 `content_tolerance` 只有兩個值：
@@ -262,6 +289,7 @@ NSFW mode 不只換模型，也換**寫作方向**。`content_mode` 從 `chat_se
 | Prompt Playground | 走同一套 tolerance 判定 | `prompt_playground_service.py` |
 | 雲端模式 | 開關與 target 寫入皆 403，回應 `locked: true` | `api/routes/nsfw_mode.py` |
 | Telegram 快捷指令 | 授權私訊（`messaging`／`stage`）精確比對 `/nsfw`、`/nsfw on`、`/nsfw off`（雲端模式拒絕）；直接回覆狀態，**不寫入 `messages`** 亦不呼叫 `ChatService`（查證於 2026-12-25，by Antigravity） | `messaging_dispatcher.py::_maybe_handle_nsfw_command` |
+| 創作專區作品級 NSFW（`I-48`／`F-41`） | 短篇小說與分歧劇場建立時將 `content_mode`／`execution_profile` 鎖定於 `app_runtime_settings`（`studio_nsfw:*`，零 migration），全程讀 `configured_target`（不受聊天 30m TTL 影響）、圖片 `image_profile_id=None` 時靜默跳圖且絕不 fallback、`hybrid` 雲端規劃器過濾 `content_mode:nsfw` 記憶並在拒絕時退回本地重規劃（查證於 2026-12-26，by Antigravity） | `studio_nsfw_store.py::StudioNsfwConfig` |
 | 前端 | `useNsfwMode` 模組層 singleton，內建 30 秒時鐘算倒數；`NsfwModeAtmosphere` 在 ChatPanel 疊氛圍層 | `frontend/src/composables/` |
 
 ## 不變式
@@ -292,3 +320,20 @@ NSFW mode 不只換模型，也換**寫作方向**。`content_mode` 從 `chat_se
 - **無年齡確認閘門**。唯一守門是「Admin 已先配置 target」，UI 層沒有任何確認步驟。
 - **`nsfw_content` 會在使用者未開 mode 時改路由**。只要歷史裡有標記訊息且當下
   provider 是 frontier，就會切到社群模型。安全上正確，但使用者不會知道模型換了。
+  更寬的一條見上節：主模型只要是自訂 provider（非六個 frontier id），普通回合的
+  `register_profile`／`novelty_gate`／`prompt_material_digest` 就會被改路由，
+  與訊息標記完全無關。
+- **摘要重試失敗後仍為 fail-closed**。`I-47` 已補齊 1 次退避重試、`summarize_pair()`
+  單次合併 JSON（失敗退回串行單筆），以及結構化診斷事件 `nsfw.safe_summary`（原 `PF-08`
+  已移除）；兩次皆失敗時仍回傳空字串，對 frontier 模型保持隱形以確保不外洩原文。
+- **`content_mode` 不可回填**這條規則寫得很硬。未來若想做「事後標記舊訊息」的
+  遷移，必須先改這個不變式，且需要 owner 明確批准。
+- **分流清單的灰區尚未以實測證據決策**。翻譯、場景寫作、改寫、判讀、圖片／
+  影片等 feature 仍全部走 target；要放行必須先用 diagnostic export 確認輸入
+  不含對話原文。
+  - **翻譯類（含 `tts_translate`）已由 owner 於 2026-11-22 明確決定維持在
+    NSFW target**，不列入分流。理由是翻譯可能拿到需要原文才能處理的內容，
+    放回一般路由反而會失敗。這是產品決定，不是待辦；不要「順手」把它加進
+    `structural_features`。
+- **分流只影響 LLM 路由**。圖片 profile 的選擇不受 `structural_features`
+  影響，NSFW 模式期間仍沿用 target 的 `image_profile_id`。

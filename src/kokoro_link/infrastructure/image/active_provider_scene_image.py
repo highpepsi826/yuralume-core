@@ -72,15 +72,26 @@ class ActiveProviderSceneImageAdapter:
         positive: str,
         aspect: str = DEFAULT_SCENE_ASPECT,
         character: "Character | None" = None,
+        content_mode: str | None = None,
     ) -> bytes:
         if character is None:
             raise SceneImageError(
                 "scene image: no character anchor supplied — the hosted "
                 "image provider needs one to resolve billing and routing",
             )
-        provider = await self._image_provider.resolve(
-            self._feature_key, character=character,
-        )
+        try:
+            provider = await self._image_provider.resolve(
+                self._feature_key,
+                character=character,
+                content_mode=content_mode,
+            )
+        except TypeError as exc:
+            if "content_mode" not in str(exc):
+                raise
+            provider = await self._image_provider.resolve(
+                self._feature_key,
+                character=character,
+            )
         if provider is None:
             raise SceneImageError(
                 "scene image: no image provider resolved for feature "

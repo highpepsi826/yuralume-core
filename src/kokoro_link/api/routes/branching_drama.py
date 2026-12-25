@@ -146,6 +146,51 @@ async def _resolve_operator_primary_language(
 # ── drama CRUD ────────────────────────────────────────────────────────
 
 
+async def _drama_response(
+    service: BranchingDramaService,
+    drama,
+    *,
+    generated_node_count: int = 0,
+    first_scene_image_path: str | None = None,
+    first_scene_node_id: str | None = None,
+) -> BranchingDramaResponse:
+    content_mode = "normal"
+    execution_profile = "auto"
+    initial_outline_depth: int | None = None
+    getter = getattr(service, "get_nsfw_config", None)
+    if callable(getter):
+        cfg = await getter(drama.id)
+        content_mode = cfg.content_mode
+        execution_profile = cfg.execution_profile
+    slot_probe = getattr(service, "is_single_slot_for_drama", None)
+    if callable(slot_probe) and await slot_probe(drama):
+        initial_outline_depth = 1
+    return BranchingDramaResponse.from_domain(
+        drama,
+        generated_node_count=generated_node_count,
+        first_scene_image_path=first_scene_image_path,
+        first_scene_node_id=first_scene_node_id,
+        content_mode=content_mode,
+        execution_profile=execution_profile,
+        initial_outline_depth=initial_outline_depth,
+    )
+
+
+async def _drama_summary(
+    service: BranchingDramaService,
+    drama,
+) -> BranchingDramaSummaryResponse:
+    getter = getattr(service, "get_nsfw_config", None)
+    if callable(getter):
+        cfg = await getter(drama.id)
+        return BranchingDramaSummaryResponse.from_domain(
+            drama,
+            content_mode=cfg.content_mode,
+            execution_profile=cfg.execution_profile,
+        )
+    return BranchingDramaSummaryResponse.from_domain(drama)
+
+
 @router.post(
     "/branching-dramas",
     response_model=BranchingDramaResponse,
@@ -185,13 +230,20 @@ async def create_branching_drama(
                     if payload.writing_style is not None
                     else None
                 ),
+                content_mode=payload.content_mode,
+                execution_profile=payload.execution_profile,
             )
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
-    return BranchingDramaResponse.from_domain(drama)
+    return await _drama_response(service, drama)
 
 
 @router.get(
@@ -207,7 +259,7 @@ async def list_branching_dramas(
     dramas = await service.list_recent(limit=limit)
     character_service = getattr(container, "character_service", None)
     if character_service is None:
-        return [BranchingDramaSummaryResponse.from_domain(d) for d in dramas]
+        return [await _drama_summary(service, d) for d in dramas]
     try:
         my_chars = await character_service.list_characters(
             user_id=current_user_id,
@@ -222,7 +274,7 @@ async def list_branching_dramas(
         d for d in dramas
         if all(cid in owned_ids for cid in d.character_ids)
     ]
-    return [BranchingDramaSummaryResponse.from_domain(d) for d in filtered]
+    return [await _drama_summary(service, d) for d in filtered]
 
 
 @router.get(
@@ -238,7 +290,8 @@ async def get_branching_drama(
     service = _require_service(container)
     node_count = await service.count_nodes(drama_id)
     root_node = await service.get_root_node(drama_id)
-    return BranchingDramaResponse.from_domain(
+    return await _drama_response(
+        service,
         drama,
         generated_node_count=node_count,
         first_scene_image_path=(

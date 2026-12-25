@@ -51,6 +51,8 @@ sources:
   - src/kokoro_link/application/services/studio_writing_style_store.py
   - src/kokoro_link/infrastructure/prompt/studio_sampling.py
   - src/kokoro_link/infrastructure/app_runtime_settings/schemas.py
+  - src/kokoro_link/application/services/studio_execution_lease.py
+  - src/kokoro_link/application/services/studio_nsfw_store.py
 symbols:
   - src/kokoro_link/application/services/feature_keys.py::FEATURE_GROUP_MEMBERS
   - src/kokoro_link/application/services/active_llm_provider.py::PreferenceBackedActiveLLMProvider
@@ -105,7 +107,12 @@ symbols:
   - src/kokoro_link/infrastructure/prompt/studio_writing_style.py::StudioWritingStyle
   - src/kokoro_link/application/services/studio_writing_style_store.py::read_default_studio_writing_style
   - src/kokoro_link/infrastructure/prompt/studio_sampling.py::generate_with_studio_sampling
+  - src/kokoro_link/infrastructure/prompt/studio_sampling.py::generate_with_studio_model
   - src/kokoro_link/infrastructure/app_runtime_settings/schemas.py::StudioSamplingRuntimeConfig
+  - src/kokoro_link/bootstrap/container.py::_build_scene_image_port
+  - src/kokoro_link/application/services/studio_execution_lease.py::StudioLeaseSession
+  - src/kokoro_link/application/services/studio_nsfw_store.py::StudioNsfwConfig
+  - src/kokoro_link/application/services/studio_nsfw_store.py::resolve_studio_execution_plan
 ---
 
 # 改動地圖
@@ -682,6 +689,17 @@ PG integration suite。
 - **執行位置與鎖**：`FusionStoryService` 與 `BranchingDramaService` 均在 `app` API 進程內以 `asyncio.create_task` 執行，僅以 per-target `StudioExecutionLease`（TTL 120s，防多副本重跑同一作品）保護，**未接入 `NsfwLocalExecutionGate`**，故與聊天前台或多個創作任務間無跨任務單槽排隊。
 - **短篇小說（Fusion Story）呼叫與逾時瓶頸**：`plan`（預設 8 幕／6,400 字）＋ `write_all`（串行 8 幕，每幕完即寫 DB checkpoint）＋ `_stage_polish`（Critic-first 最多 3 輪；進 `polish_whole` 會要求單次輸出 6,400–10,000+ 字全文，在非串流 `read=300s` 下極易超時／截斷；進 `polish_spot` 每輪最多 10 段逐一重寫，全流程可達 10–42 次長文本 LLM 呼叫）。
 - **分歧劇場（Branching Drama）並發與預抓瓶頸**：建立時 `_generate_layer` 以 `_OUTLINE_CONCURRENCY = 5` 用 `asyncio.gather` 並發打 5 筆 LLM（預抓 `OUTLINE_PREFETCH_DEPTH = 2` 層），並串行預生 `IMAGE_PREFETCH_DEPTH = 2` 層共 4 張場景圖（與本地 LLM 共用 VRAM 易打架）；玩家每次選分支須串行等待 `narrate` → `critic` → `polisher`（3 次阻塞呼叫）並立刻在背景 `_spawn(_run_prefetch)` 預抓往下 2 層子樹大綱與圖片，與 `respond_in_scene`／`classify` 互搶單槽本地模型。
+
+**`I-49` 上線後之自架生圖、優先權 scope 與租約心跳查證（查證於 `fcb7f7d`，2026-12-26，by Antigravity）：**
+- **自架場景圖繞過 `ActiveImageProviderPort`**：`container.py::_build_scene_image_port` 目前僅在 `settings.cloud.active=True` 時接線 `ActiveProviderSceneImageAdapter`；自架模式（含 OVHcloud 正式機 `settings.cloud.active=False`）僅檢查舊 `settings.comfyui.enabled` → `ComfySceneImageAdapter`，而後者忽略 `character`、`nsfw_mode_target.image_profile_id` 與後台圖片 profile（也未經 `GatedImageProvider`）。
+- **`BranchingDramaService` 優先權 scope**：`I-49` 已於建立／prefetch 掛上 `P3_STUDIO_BATCH`、`interact_session`／`advance_session` 掛上 `P0_INTERACTIVE_CHAT`、`_redraw_node_image` 掛上 `P1_INTERACTIVE_MEDIA`；唯獨 `start_session` 尚未進入 `resource_priority_scope`（目前落回預設 `P4_BACKGROUND_MAINTENANCE`）。
+- **`StudioLeaseSession` 心跳行為**：`studio_execution_lease.py::StudioLeaseSession` 開啟期間已具備背景心跳續期（每 `ttl / 3`＝預設 `40s`，`max_lifetime=None`），長幕生成不會無故掉租約。
+
+**創作專區 NSFW 與單槽本地排程實作（`I-48`／`F-41`，查證於實作完成，2026-12-26，by Antigravity）：**
+- **作品級 NSFW 快照與 TTL 隔離**：`studio_nsfw_store.py::StudioNsfwConfig` 重用 `app_runtime_settings`（`studio_nsfw:fusion:{id}`、`studio_nsfw:drama:{id}`，零 migration），建立前同步檢核（雲端鎖定 403、未配置目標 400）；建立後走 `configured_target`（不受聊天 30 分鐘 TTL 影響），`normal` 作品維持不吃全域 NSFW 路由。
+- **8 執行器與混合模式**：全部 8 個創作執行器接通 `character`／`content_tolerance`／`nsfw_target` runtime overrides（`studio_sampling.py::generate_with_studio_model`，`max_tokens >= 2048` 地板、正文優先 `nsfw_target.sampling`），新增 3 份外置範本（`fusion/nsfw_writer_addon`、`branching/nsfw_narrate_addon`、`branching/nsfw_interact_addon`）；`hybrid` 雲端 `planner` 過濾 `content_mode:nsfw` 記憶並在拒絕或壞 JSON 時退回一次本地 NSFW 重規劃。
+- **自架生圖與 `start_session` `P0` 修正**：`container.py::_build_scene_image_port` 在 `ActiveImageProvider.has_registered_profiles()` 為真時接通 `ActiveProviderSceneImageAdapter`；作品級 `content_mode="nsfw"` 讀取 `configured_target`，`image_profile_id=None` 時預生圖靜默跳過、手動重繪回 `SceneImageUnavailable`（絕不 fallback）。`BranchingDramaService.start_session` 已補掛 `P0_INTERACTIVE_CHAT`。
+- **單槽自適應調度**：`resolve_studio_execution_plan` 依 `is_single_slot or (nsfw and local_friendly)` 判斷（`normal` 作品切到本地單槽亦適用）——短篇小說自動建立改直出（0 輪潤稿）、手動潤飾限 1 輪 `spot_only`；分歧劇場降為 `_OUTLINE_CONCURRENCY=1`、`initial_outline_depth=1`（`initial_node_target` 同步）、`outline_prefetch_depth=1`、開局與推進跳過同步 `_review_and_polish`。
 
 **不可違反：**
 - `BranchingDrama` 必須維持 `build_persona_only` 隔離聊天記憶（`voice_summary()` 亦僅含人設欄位）。

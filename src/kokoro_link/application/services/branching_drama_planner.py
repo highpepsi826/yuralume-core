@@ -31,12 +31,18 @@ from kokoro_link.domain.entities.branching_drama import (
     TONE_SUNNY,
     VALID_TONES,
 )
+from kokoro_link.domain.value_objects.content_flow import (
+    CONTENT_TOLERANCE_COMMUNITY,
+)
 from kokoro_link.infrastructure.prompt.drama_operator_position_lines import (
     STAGE_PLANNER,
     render_drama_operator_position_block,
 )
 from kokoro_link.infrastructure.prompt.operator_language import (
     render_operator_language_hint,
+)
+from kokoro_link.infrastructure.prompt.studio_sampling import (
+    generate_with_studio_model,
 )
 from kokoro_link.infrastructure.prompts import get_default_loader
 from kokoro_link.llm_output import (
@@ -48,6 +54,17 @@ from kokoro_link.llm_output import (
 
 _LOGGER = logging.getLogger(__name__)
 _FENCE_RE = re.compile(r"```(?:\w+)?\n?")
+
+
+class BranchingPlannerAttemptFailed(RuntimeError):
+    """Raised when ``raise_on_failure=True`` so Hybrid callers can retry locally."""
+
+
+_NSFW_BRANCHING_PACING_NOTE = (
+    "成人向親密節奏指引（維持上方 JSON 結構不變）："
+    "請在劇情分支中自然保留成人親密張力與角色主動推進的身體距離，"
+    "不回避親密發展與前戲鋪陳。"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,14 +95,27 @@ class BranchingDramaPlanner:
         operator_primary_language: str = "zh-TW",
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
+        character: Any | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
+        raise_on_failure: bool = False,
     ) -> tuple[str, NodeOutline]:
         """Returns (drama_title, root_outline)."""
-        if await self._resolver.is_fake():
+        if await self._resolver.is_fake(
+            character=character,
+            content_tolerance=content_tolerance,
+        ):
             return _synthetic_root(
                 prompt, briefs,
                 operator_primary_language=operator_primary_language,
             )
 
+        include_nsfw_note = (
+            content_mode == "nsfw"
+            and content_tolerance == CONTENT_TOLERANCE_COMMUNITY
+        )
         system = _build_root_prompt(
             prompt=prompt,
             briefs=briefs,
@@ -93,11 +123,22 @@ class BranchingDramaPlanner:
             operator_primary_language=operator_primary_language,
             operator_position=operator_position,
             operator_note=operator_note,
+            include_nsfw_pacing_note=include_nsfw_note,
         )
         try:
-            raw = await self._resolver.generate(system)
-        except Exception:
+            raw = await generate_with_studio_model(
+                self._resolver,
+                system,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                apply_prose_sampling=False,
+                resource_slot_gate=resource_slot_gate,
+            )
+        except Exception as exc:
             _LOGGER.exception("branching drama: root plan LLM failed")
+            if raise_on_failure:
+                raise BranchingPlannerAttemptFailed(str(exc)) from exc
             return _synthetic_root(
                 prompt, briefs,
                 operator_primary_language=operator_primary_language,
@@ -108,6 +149,8 @@ class BranchingDramaPlanner:
         )
         if parsed is None:
             _LOGGER.warning("branching drama: unparseable root output")
+            if raise_on_failure:
+                raise BranchingPlannerAttemptFailed("unparseable root output")
             return _synthetic_root(
                 prompt, briefs,
                 operator_primary_language=operator_primary_language,
@@ -126,15 +169,28 @@ class BranchingDramaPlanner:
         operator_primary_language: str = "zh-TW",
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
+        character: Any | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
+        raise_on_failure: bool = False,
     ) -> dict[str, NodeOutline]:
         """Returns {tone: NodeOutline} for dark/sunny/neutral."""
         is_ending = depth == total_segments - 1
-        if await self._resolver.is_fake():
+        if await self._resolver.is_fake(
+            character=character,
+            content_tolerance=content_tolerance,
+        ):
             return _synthetic_children(
                 briefs, is_ending,
                 operator_primary_language=operator_primary_language,
             )
 
+        include_nsfw_note = (
+            content_mode == "nsfw"
+            and content_tolerance == CONTENT_TOLERANCE_COMMUNITY
+        )
         system = _build_children_prompt(
             prompt=prompt,
             briefs=briefs,
@@ -146,13 +202,24 @@ class BranchingDramaPlanner:
             operator_primary_language=operator_primary_language,
             operator_position=operator_position,
             operator_note=operator_note,
+            include_nsfw_pacing_note=include_nsfw_note,
         )
         try:
-            raw = await self._resolver.generate(system)
-        except Exception:
+            raw = await generate_with_studio_model(
+                self._resolver,
+                system,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                apply_prose_sampling=False,
+                resource_slot_gate=resource_slot_gate,
+            )
+        except Exception as exc:
             _LOGGER.exception(
                 "branching drama: children plan LLM failed depth=%s", depth,
             )
+            if raise_on_failure:
+                raise BranchingPlannerAttemptFailed(str(exc)) from exc
             return _synthetic_children(
                 briefs, is_ending,
                 operator_primary_language=operator_primary_language,
@@ -164,6 +231,10 @@ class BranchingDramaPlanner:
                 "branching drama: unparseable children output depth=%s",
                 depth,
             )
+            if raise_on_failure:
+                raise BranchingPlannerAttemptFailed(
+                    f"unparseable children output depth={depth}",
+                )
             return _synthetic_children(
                 briefs, is_ending,
                 operator_primary_language=operator_primary_language,
@@ -182,6 +253,7 @@ def _build_root_prompt(
     operator_primary_language: str = "zh-TW",
     operator_position: str = DEFAULT_OPERATOR_POSITION,
     operator_note: str | None = None,
+    include_nsfw_pacing_note: bool = False,
 ) -> str:
     body = get_default_loader().render(
         "branching/planner_root",
@@ -190,12 +262,15 @@ def _build_root_prompt(
         brief_block="\n\n".join(b.text for b in briefs),
         char_ids=", ".join(b.character_id for b in briefs),
     )
-    return _with_prompt_preamble(
+    assembled = _with_prompt_preamble(
         body,
         operator_primary_language=operator_primary_language,
         operator_position=operator_position,
         operator_note=operator_note,
     )
+    if include_nsfw_pacing_note:
+        assembled = f"{assembled}\n\n{_NSFW_BRANCHING_PACING_NOTE}"
+    return assembled
 
 
 def _build_children_prompt(
@@ -210,6 +285,7 @@ def _build_children_prompt(
     operator_primary_language: str = "zh-TW",
     operator_position: str = DEFAULT_OPERATOR_POSITION,
     operator_note: str | None = None,
+    include_nsfw_pacing_note: bool = False,
 ) -> str:
     ending_note = (
         "*** 這是最終段落，三種取向都必須推進到結局收束。 ***"
@@ -226,12 +302,15 @@ def _build_children_prompt(
         path_context=path_context or "（這是從開場直接推進的第一次分歧）",
         char_ids=", ".join(b.character_id for b in briefs),
     )
-    return _with_prompt_preamble(
+    assembled = _with_prompt_preamble(
         body,
         operator_primary_language=operator_primary_language,
         operator_position=operator_position,
         operator_note=operator_note,
     )
+    if include_nsfw_pacing_note:
+        assembled = f"{assembled}\n\n{_NSFW_BRANCHING_PACING_NOTE}"
+    return assembled
 
 
 def _with_prompt_preamble(

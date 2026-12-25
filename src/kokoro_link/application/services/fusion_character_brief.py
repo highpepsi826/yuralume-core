@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from kokoro_link.contracts.memory import MemoryRepositoryPort
 from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.entities.memory_item import MemoryItem
+from kokoro_link.application.services.nsfw_mode import MEMORY_TAG_NSFW_MODE
 from kokoro_link.infrastructure.prompt.character_identity import (
     render_character_identity_lines,
 )
@@ -109,8 +110,16 @@ class FusionCharacterBriefBuilder:
         self._memory_char_budget = max(200, memory_char_budget)
         self._min_salience = max(0.0, min(1.0, min_salience))
 
-    async def build(self, character: Character) -> CharacterBrief:
-        memories = await self._top_memories(character.id)
+    async def build(
+        self,
+        character: Character,
+        *,
+        exclude_nsfw_memories: bool = False,
+    ) -> CharacterBrief:
+        memories = await self._top_memories(
+            character.id,
+            exclude_nsfw_memories=exclude_nsfw_memories,
+        )
         text = _format_brief(character, memories)
         return CharacterBrief(
             character_id=character.id,
@@ -122,9 +131,17 @@ class FusionCharacterBriefBuilder:
         )
 
     async def build_many(
-        self, characters: Sequence[Character],
+        self,
+        characters: Sequence[Character],
+        *,
+        exclude_nsfw_memories: bool = False,
     ) -> list[CharacterBrief]:
-        return [await self.build(c) for c in characters]
+        return [
+            await self.build(
+                c, exclude_nsfw_memories=exclude_nsfw_memories,
+            )
+            for c in characters
+        ]
 
     def build_persona_only(self, character: Character) -> CharacterBrief:
         """Persona-only brief — skip the memory pool entirely.
@@ -150,13 +167,19 @@ class FusionCharacterBriefBuilder:
     ) -> list[CharacterBrief]:
         return [self.build_persona_only(c) for c in characters]
 
-    async def _top_memories(self, character_id: str) -> list[MemoryItem]:
+    async def _top_memories(
+        self,
+        character_id: str,
+        *,
+        exclude_nsfw_memories: bool = False,
+    ) -> list[MemoryItem]:
         return await select_brief_memories(
             self._memory_repository,
             character_id,
             memory_limit=self._memory_limit,
             memory_char_budget=self._memory_char_budget,
             min_salience=self._min_salience,
+            exclude_nsfw_memories=exclude_nsfw_memories,
         )
 
 
@@ -167,6 +190,7 @@ async def select_brief_memories(
     memory_limit: int = _DEFAULT_MEMORY_LIMIT,
     memory_char_budget: int = _DEFAULT_MEMORY_CHAR_BUDGET,
     min_salience: float = _DEFAULT_MIN_SALIENCE,
+    exclude_nsfw_memories: bool = False,
 ) -> list[MemoryItem]:
     """Salience-ranked, char-budgeted memory slice for one character.
 
@@ -198,6 +222,11 @@ async def select_brief_memories(
     # Salience desc → recency desc as the tie-breaker. ``query`` already
     # returns recent-first; salience sort is stable so older high-salience
     # memories still rank above newer low-salience.
+    if exclude_nsfw_memories:
+        recent = [
+            m for m in recent
+            if MEMORY_TAG_NSFW_MODE not in (m.tags or ())
+        ]
     ranked = sorted(recent, key=lambda m: m.salience, reverse=True)
     # Apply char budget across the top-K.
     budget = memory_char_budget

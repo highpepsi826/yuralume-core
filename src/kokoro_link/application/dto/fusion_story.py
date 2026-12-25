@@ -139,9 +139,17 @@ class FusionStoryResponse(BaseModel):
     versions: list[FusionStoryVersionResponse]
     created_at: datetime
     updated_at: datetime
+    content_mode: str = "normal"
+    execution_profile: str = "auto"
 
     @classmethod
-    def from_domain(cls, story: FusionStory) -> "FusionStoryResponse":
+    def from_domain(
+        cls,
+        story: FusionStory,
+        *,
+        content_mode: str = "normal",
+        execution_profile: str = "auto",
+    ) -> "FusionStoryResponse":
         return cls(
             id=story.id,
             character_ids=list(story.character_ids),
@@ -164,6 +172,8 @@ class FusionStoryResponse(BaseModel):
             ],
             created_at=story.created_at,
             updated_at=story.updated_at,
+            content_mode=content_mode,
+            execution_profile=execution_profile,
         )
 
 
@@ -188,10 +198,16 @@ class FusionStorySummaryResponse(BaseModel):
     when ready, else the sum of written beats."""
     created_at: datetime
     updated_at: datetime
+    content_mode: str = "normal"
+    execution_profile: str = "auto"
 
     @classmethod
     def from_domain(
-        cls, story: FusionStory,
+        cls,
+        story: FusionStory,
+        *,
+        content_mode: str = "normal",
+        execution_profile: str = "auto",
     ) -> "FusionStorySummaryResponse":
         full = (story.full_text or "").strip()
         total_chars = (
@@ -212,6 +228,8 @@ class FusionStorySummaryResponse(BaseModel):
             total_chars=total_chars,
             created_at=story.created_at,
             updated_at=story.updated_at,
+            content_mode=content_mode,
+            execution_profile=execution_profile,
         )
 
 
@@ -236,6 +254,24 @@ class CreateFusionStoryRequest(QuotedActionPriceMixin):
     character_ids: list[str] = Field(..., min_length=1, max_length=5)
     prompt: str = Field(..., min_length=1, max_length=2000)
     writing_style: StudioWritingStylePayload | None = None
+    content_mode: str = Field(default="normal")
+    execution_profile: str = Field(default="auto")
+
+    @field_validator("content_mode")
+    @classmethod
+    def _check_content_mode(cls, value: str) -> str:
+        from kokoro_link.application.services.studio_nsfw_store import (
+            normalize_studio_content_mode,
+        )
+        return normalize_studio_content_mode(value, strict=True)
+
+    @field_validator("execution_profile")
+    @classmethod
+    def _check_execution_profile(cls, value: str) -> str:
+        from kokoro_link.application.services.studio_nsfw_store import (
+            normalize_studio_execution_profile,
+        )
+        return normalize_studio_execution_profile(value, strict=True)
 
 
 class IterateOutlineRequest(QuotedActionPriceMixin):

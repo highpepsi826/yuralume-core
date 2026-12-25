@@ -77,13 +77,21 @@ class BranchingDramaPolisher:
         previous_turns: Sequence[DramaSessionTurn] = (),
         operator_primary_language: str = "zh-TW",
         writing_style: StudioWritingStyle | None = None,
+        character: Any | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
     ) -> str:
         narration_text = (narration_text or "").strip()
         if not narration_text:
             return narration_text
         if not critique.has_issues():
             return narration_text
-        if await self._resolver.is_fake():
+        if await self._resolver.is_fake(
+            character=character,
+            content_tolerance=content_tolerance,
+        ):
             return narration_text
 
         full_prompt = _build_prompt(
@@ -94,12 +102,17 @@ class BranchingDramaPolisher:
             previous_turns=previous_turns,
             operator_primary_language=operator_primary_language,
             writing_style=writing_style,
+            content_mode=content_mode,
         )
         try:
             raw = await generate_with_studio_sampling(
                 self._resolver,
                 full_prompt,
                 self._sampling_settings_provider,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                resource_slot_gate=resource_slot_gate,
             )
         except Exception:
             _LOGGER.exception("drama polisher LLM call failed")
@@ -154,6 +167,7 @@ def _build_prompt(
     previous_turns: Sequence[DramaSessionTurn],
     operator_primary_language: str = "zh-TW",
     writing_style: StudioWritingStyle | None = None,
+    content_mode: str = "normal",
 ) -> str:
     cast = "、".join(b.short_label() for b in briefs) or "（未指定）"
     brief_block = "\n\n".join(b.text for b in briefs) or "（無）"
@@ -178,4 +192,9 @@ def _build_prompt(
         style_block=render_studio_writing_style_block(writing_style) + "\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
-    return f"{language_hint}\n\n{body}" if language_hint else body
+    assembled = f"{language_hint}\n\n{body}" if language_hint else body
+    if content_mode == "nsfw":
+        addon = get_default_loader().render("branching/nsfw_narrate_addon").strip()
+        if addon:
+            assembled = f"{assembled}\n\n{addon}"
+    return assembled

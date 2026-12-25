@@ -50,6 +50,9 @@ from kokoro_link.domain.value_objects.fusion_critique import (
     SEVERITY_SEVERE,
 )
 from kokoro_link.domain.value_objects.fusion_outline import FusionOutline
+from kokoro_link.infrastructure.prompt.studio_sampling import (
+    generate_with_studio_model,
+)
 from kokoro_link.infrastructure.prompts import get_default_loader
 from kokoro_link.llm_output import (
     extract_object_outcome,
@@ -91,6 +94,10 @@ class FusionStoryCritic:
         briefs: Sequence[CharacterBrief],
         round_index: int = 0,
         previous_critique: FusionStoryCritique | None = None,
+        character: Any | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        resource_slot_gate: Any | None = None,
     ) -> FusionStoryCritique:
         """Return the critic's verdict on ``draft_text``.
 
@@ -103,7 +110,10 @@ class FusionStoryCritic:
         """
         if not draft_text.strip():
             return FusionStoryCritique.clean()
-        if await self._resolver.is_fake():
+        if await self._resolver.is_fake(
+            character=character,
+            content_tolerance=content_tolerance,
+        ):
             return FusionStoryCritique.clean()
 
         paragraphs = _split_paragraphs(draft_text)
@@ -116,7 +126,15 @@ class FusionStoryCritic:
             previous_critique=previous_critique,
         )
         try:
-            raw = await self._resolver.generate(full_prompt)
+            raw = await generate_with_studio_model(
+                self._resolver,
+                full_prompt,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                apply_prose_sampling=False,
+                resource_slot_gate=resource_slot_gate,
+            )
         except Exception:
             _LOGGER.exception("fusion critic LLM call failed")
             return FusionStoryCritique.clean()

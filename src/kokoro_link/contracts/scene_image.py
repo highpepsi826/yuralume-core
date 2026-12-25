@@ -58,6 +58,7 @@ class SceneImagePort(Protocol):
         positive: str,
         aspect: str = DEFAULT_SCENE_ASPECT,
         character: "Character | None" = None,
+        content_mode: str | None = None,
     ) -> bytes:
         """Render one scene image and return its raw bytes.
 

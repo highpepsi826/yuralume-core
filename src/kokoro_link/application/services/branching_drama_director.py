@@ -46,12 +46,14 @@ from kokoro_link.infrastructure.prompt.prose_naturalness import (
     render_fiction_prose_block,
 )
 from kokoro_link.infrastructure.prompt.studio_sampling import (
+    generate_with_studio_model,
     generate_with_studio_sampling,
 )
 from kokoro_link.infrastructure.prompt.studio_writing_style import (
     StudioWritingStyle,
     render_studio_writing_style_block,
 )
+from kokoro_link.infrastructure.prompts import get_default_loader
 from kokoro_link.llm_output import (
     OBJECT_REGION,
     ParseReason,
@@ -96,8 +98,16 @@ class BranchingDramaDirector:
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
         writing_style: StudioWritingStyle | None = None,
+        character: Any | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
     ) -> str:
-        if await self._resolver.is_fake():
+        if await self._resolver.is_fake(
+            character=character,
+            content_tolerance=content_tolerance,
+        ):
             return _synthetic_narration(node)
 
         prompt = _build_narrate_prompt(
@@ -109,12 +119,17 @@ class BranchingDramaDirector:
             operator_position=operator_position,
             operator_note=operator_note,
             writing_style=writing_style,
+            content_mode=content_mode,
         )
         try:
             raw = await generate_with_studio_sampling(
                 self._resolver,
                 prompt,
                 self._sampling_settings_provider,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                resource_slot_gate=resource_slot_gate,
             )
         except Exception:
             _LOGGER.exception(
@@ -135,6 +150,11 @@ class BranchingDramaDirector:
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
         writing_style: StudioWritingStyle | None = None,
+        character: Any | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
     ) -> tuple[str, str | None]:
         """Generate an in-scene response and optionally suggest advancement.
 
@@ -142,7 +162,10 @@ class BranchingDramaDirector:
         ``None`` when the beat still has room to explore, or a short
         phrase (for the advance button) when it feels complete.
         """
-        if await self._resolver.is_fake():
+        if await self._resolver.is_fake(
+            character=character,
+            content_tolerance=content_tolerance,
+        ):
             return f"（場景回應：{player_input}）", None
 
         prompt = _build_scene_response_prompt(
@@ -155,9 +178,18 @@ class BranchingDramaDirector:
             operator_position=operator_position,
             operator_note=operator_note,
             writing_style=writing_style,
+            content_mode=content_mode,
         )
         try:
-            raw = await self._resolver.generate(prompt)
+            raw = await generate_with_studio_model(
+                self._resolver,
+                prompt,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                apply_prose_sampling=False,
+                resource_slot_gate=resource_slot_gate,
+            )
         except Exception:
             _LOGGER.exception(
                 "branching drama: respond_in_scene failed node=%s", node.id,
@@ -170,8 +202,15 @@ class BranchingDramaDirector:
         *,
         exchanges: Sequence[Exchange],
         children: dict[str, DramaNode],
+        character: Any | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        resource_slot_gate: Any | None = None,
     ) -> str:
-        if await self._resolver.is_fake():
+        if await self._resolver.is_fake(
+            character=character,
+            content_tolerance=content_tolerance,
+        ):
             return TONE_NEUTRAL
 
         prompt = _build_classify_prompt(
@@ -179,7 +218,15 @@ class BranchingDramaDirector:
             children=children,
         )
         try:
-            raw = await self._resolver.generate(prompt)
+            raw = await generate_with_studio_model(
+                self._resolver,
+                prompt,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                apply_prose_sampling=False,
+                resource_slot_gate=resource_slot_gate,
+            )
         except Exception:
             _LOGGER.exception("branching drama: classify failed")
             return TONE_NEUTRAL
@@ -200,6 +247,7 @@ def _build_narrate_prompt(
     operator_position: str = DEFAULT_OPERATOR_POSITION,
     operator_note: str | None = None,
     writing_style: StudioWritingStyle | None = None,
+    content_mode: str = "normal",
 ) -> str:
     appearing_ids = set(node.appearing_character_ids)
     relevant_briefs = [b for b in briefs if b.character_id in appearing_ids]
@@ -263,7 +311,12 @@ def _build_narrate_prompt(
         render_studio_writing_style_block(writing_style),
     ])
     language_hint = render_operator_language_hint(operator_primary_language)
-    return f"{language_hint}\n\n{body}" if language_hint else body
+    assembled = f"{language_hint}\n\n{body}" if language_hint else body
+    if content_mode == "nsfw":
+        addon = get_default_loader().render("branching/nsfw_narrate_addon").strip()
+        if addon:
+            assembled = f"{assembled}\n\n{addon}"
+    return assembled
 
 
 def _build_scene_response_prompt(
@@ -277,6 +330,7 @@ def _build_scene_response_prompt(
     operator_position: str = DEFAULT_OPERATOR_POSITION,
     operator_note: str | None = None,
     writing_style: StudioWritingStyle | None = None,
+    content_mode: str = "normal",
 ) -> str:
     appearing_ids = set(node.appearing_character_ids)
     relevant_briefs = [b for b in briefs if b.character_id in appearing_ids]
@@ -330,6 +384,11 @@ def _build_scene_response_prompt(
         render_fiction_prose_block(compact=True),
         "",
         render_studio_writing_style_block(writing_style),
+        *(
+            ["", get_default_loader().render("branching/nsfw_interact_addon").strip()]
+            if content_mode == "nsfw"
+            else []
+        ),
         "",
         "你的回覆必須是以下 JSON 格式（不加 markdown 標記）：",
         '{"response": "場景回應文字", "advance_hint": null}',

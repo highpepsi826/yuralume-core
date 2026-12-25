@@ -2446,7 +2446,10 @@ def _build_scene_image_port(
     the service sees one port. Neither configured → ``None``, which the
     service already treats as "skip images", unchanged.
     """
-    if settings.cloud.active:
+    has_profiles = bool(
+        getattr(active_image_provider, "has_registered_profiles", lambda: False)(),
+    )
+    if settings.cloud.active or has_profiles:
         return ActiveProviderSceneImageAdapter(
             image_provider=active_image_provider,
             feature_key=FEATURE_BRANCHING_DRAMA_SCENE,
@@ -6711,6 +6714,9 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         action_billing=action_billing_service,
         activity_anchor=character_activity_anchor,
         runtime_settings_repository=runtime_settings_repository,
+        nsfw_mode_service=nsfw_mode_service,
+        resource_slot_gate=resource_slot_gate,
+        cloud_nsfw_locked=app_settings.cloud.active,
     )
     # Fusion material-richness stats (Creator Studio C1-P1). Shares
     # ``select_brief_memories`` with the brief builder above so the picker
@@ -6984,6 +6990,9 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         action_billing=action_billing_service,
         activity_anchor=character_activity_anchor,
         runtime_settings_repository=runtime_settings_repository,
+        nsfw_mode_service=nsfw_mode_service,
+        resource_slot_gate=resource_slot_gate,
+        cloud_nsfw_locked=app_settings.cloud.active,
     )
 
     # BD7 — the exit from a finished playthrough: the line the player

@@ -30,7 +30,11 @@ import { refreshCloudCreditsAfterAction } from '@/composables/useCloudCredits'
 import CloudCreditsBadge from '@/components/CloudCreditsBadge.vue'
 import type { Character } from '@/types/character'
 import type { TemplateDraftPayload } from '@/types/arcTemplateIntake'
-import type { FusionToArcOperatorMode } from '@/types/fusionStory'
+import type {
+  FusionToArcOperatorMode,
+  StudioContentMode,
+  StudioExecutionProfile,
+} from '@/types/fusionStory'
 import type {
   BranchingDrama,
   BranchingDramaSummary,
@@ -62,6 +66,7 @@ import DramaSceneGalleryPanel from '@/components/branching-drama/DramaSceneGalle
 import ArcTemplateIntakeWizard from '@/components/ArcTemplateIntakeWizard.vue'
 import StudioCreatorPanel from '@/components/studio/StudioCreatorPanel.vue'
 import StudioWritingStylePicker from '@/components/studio/StudioWritingStylePicker.vue'
+import StudioNsfwOptions from '@/components/studio/StudioNsfwOptions.vue'
 import {
   DEFAULT_STUDIO_WRITING_STYLE,
   getStudioWritingStyle,
@@ -101,6 +106,8 @@ const selectedDrama = ref<BranchingDrama | null>(null)
 const selectedCharacterIds = ref<string[]>([])
 const promptText = ref('')
 const writingStyle = ref<StudioWritingStyle>({ ...DEFAULT_STUDIO_WRITING_STYLE })
+const contentMode = ref<StudioContentMode>('normal')
+const executionProfile = ref<StudioExecutionProfile>('auto')
 const totalSegments = ref(6)
 const operatorPosition = ref<DramaOperatorPosition>(
   DEFAULT_DRAMA_OPERATOR_POSITION,
@@ -630,6 +637,8 @@ async function handleCreate() {
       operator_note: operatorNote.value.trim() || null,
       visual_style: visualStyle.value,
       writing_style: writingStyle.value,
+      content_mode: contentMode.value,
+      execution_profile: executionProfile.value,
     })
     selectedDrama.value = created
     selectedCharacterIds.value = []
@@ -905,6 +914,7 @@ onBeforeUnmount(stopPolling)
               <div class="bd-page__drama-title">{{ drama.title }}</div>
               <div class="bd-page__drama-meta">
                 <BranchingDramaStatusBadge :status="statusOf(drama.status)" />
+                <span v-if="drama.content_mode === 'nsfw'" class="bd-page__nsfw-badge">{{ t('studio.nsfw.badge') }}</span>
                 <span>{{ t('branchingDrama.page.segmentCountCompact', { count: drama.total_segments }) }}</span>
               </div>
               <div class="bd-page__drama-chars">
@@ -942,6 +952,7 @@ onBeforeUnmount(stopPolling)
               <h2 class="display-title display-title--gradient">{{ selectedDrama.title }}</h2>
               <div class="bd-page__detail-meta">
                 <BranchingDramaStatusBadge :status="statusOf(selectedDrama.status)" />
+                <span v-if="selectedDrama.content_mode === 'nsfw'" class="bd-page__nsfw-badge">{{ t('studio.nsfw.badge') }}</span>
                 <span>{{ t('branchingDrama.page.segmentCount', { count: selectedDrama.total_segments }) }}</span>
                 <span>{{ t('branchingDrama.page.nodeCount', { count: selectedDrama.expected_node_count }) }}</span>
               </div>
@@ -1157,6 +1168,13 @@ onBeforeUnmount(stopPolling)
           </div>
           <div class="bd-page__field">
             <StudioWritingStylePicker v-model="writingStyle" />
+          </div>
+          <div class="bd-page__field">
+            <StudioNsfwOptions
+              v-model:content-mode="contentMode"
+              v-model:execution-profile="executionProfile"
+              show-image-disabled-hint
+            />
           </div>
           <div class="bd-page__field bd-page__field--inline">
             <label class="field-label">{{ t('branchingDrama.page.totalSegmentsLabel') }}</label>
@@ -1390,6 +1408,18 @@ onBeforeUnmount(stopPolling)
   gap: 8px;
   font-size: 11px;
   color: rgba(255, 255, 255, 0.5);
+}
+.bd-page__nsfw-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #ffd5e5;
+  background: rgba(214, 72, 128, 0.28);
+  border: 1px solid rgba(214, 72, 128, 0.6);
 }
 .bd-page__drama-chars {
   font-size: 12px;

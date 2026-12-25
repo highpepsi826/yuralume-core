@@ -38,6 +38,8 @@ from kokoro_link.contracts.active_image import ActiveImageProviderPort
 from kokoro_link.contracts.image_provider import ImageProviderPort
 from kokoro_link.contracts.repositories import PreferencesRepositoryPort
 from kokoro_link.application.services.nsfw_mode import (
+    CONTENT_MODE_NORMAL,
+    CONTENT_MODE_NSFW,
     NsfwModeService,
     NsfwModeTarget,
 )
@@ -66,14 +68,20 @@ class PreferenceBackedActiveImageProvider(ActiveImageProviderPort):
         self._preferences = preferences
         self._nsfw_mode_service = nsfw_mode_service
 
+    def has_registered_profiles(self) -> bool:
+        return bool(self._registry.profile_ids)
+
     async def resolve(
         self,
         feature_key: str | None = None,
         *,
         character: Character | None = None,
+        content_mode: str | None = None,
     ) -> ImageProviderPort | None:
         profile_id = await self.resolve_profile_id(
-            feature_key, character=character,
+            feature_key,
+            character=character,
+            content_mode=content_mode,
         )
         event("routing.image", character_id=getattr(character, "id", None),
               feature_key=feature_key, profile_id=profile_id,
@@ -102,13 +110,51 @@ class PreferenceBackedActiveImageProvider(ActiveImageProviderPort):
         feature_key: str | None = None,
         *,
         character: Character | None = None,
+        content_mode: str | None = None,
     ) -> str | None:
         def selected(value, source):
             event("routing.image_profile", character_id=getattr(character, "id", None),
                   feature_key=feature_key, profile_id=value, routing_source=source)
             return value
 
-        nsfw_target = await self._read_nsfw_target(character=character)
+        # Work-level NSFW pinning (I-48): read configured target regardless
+        # of the global 30m chat TTL, and strictly refuse fallback.
+        normalized_mode = (
+            content_mode.strip().lower()
+            if isinstance(content_mode, str) and content_mode.strip()
+            else None
+        )
+        if normalized_mode == CONTENT_MODE_NSFW:
+            nsfw_target = await self._read_configured_nsfw_target(
+                character=character,
+            )
+            if nsfw_target is None:
+                _LOGGER.info(
+                    "active image: NSFW content requires configured target; "
+                    "refusing fallback",
+                )
+                return selected(None, "nsfw_content")
+            nsfw_profile_id = nsfw_target.image_profile_id
+            if nsfw_profile_id is None:
+                _LOGGER.info(
+                    "active image: NSFW content image generation is disabled "
+                    "by operator; refusing fallback",
+                )
+                return selected(None, "nsfw_content")
+            if self._registry.get_profile(nsfw_profile_id) is None:
+                _LOGGER.error(
+                    "active image: NSFW content profile %r is not registered; "
+                    "refusing fallback",
+                    nsfw_profile_id,
+                )
+                return selected(None, "nsfw_content")
+            return selected(nsfw_profile_id, "nsfw_content")
+
+        nsfw_target = (
+            None
+            if normalized_mode == CONTENT_MODE_NORMAL
+            else await self._read_nsfw_target(character=character)
+        )
         if nsfw_target is not None:
             nsfw_profile_id = nsfw_target.image_profile_id
             if nsfw_profile_id is None:
@@ -211,3 +257,21 @@ class PreferenceBackedActiveImageProvider(ActiveImageProviderPort):
         return await self._nsfw_mode_service.active_target(
             user_id=getattr(character, "user_id", None),
         )
+
+    async def _read_configured_nsfw_target(
+        self,
+        *,
+        character: Character | None,
+    ) -> NsfwModeTarget | None:
+        if self._nsfw_mode_service is None:
+            return None
+        user_id = getattr(character, "user_id", None) if character is not None else None
+        getter = getattr(self._nsfw_mode_service, "configured_target", None)
+        if callable(getter) and user_id:
+            target = await getter(user_id=user_id)
+            if target is not None:
+                return target
+        fallback = getattr(self._nsfw_mode_service, "get_global_target", None)
+        if callable(fallback):
+            return await fallback()
+        return None

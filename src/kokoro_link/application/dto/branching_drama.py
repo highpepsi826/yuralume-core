@@ -62,6 +62,8 @@ class CreateBranchingDramaRequest(BaseModel):
     )
     visual_style: str | None = Field(default=None, max_length=32)
     writing_style: StudioWritingStylePayload | None = None
+    content_mode: str = Field(default="normal")
+    execution_profile: str = Field(default="auto")
     """Which look this drama's scene images are drawn in (BD10).
 
     Optional rather than required, and ``None`` is *not* "anime": it means
@@ -97,6 +99,22 @@ class CreateBranchingDramaRequest(BaseModel):
         style nobody picked.
         """
         return normalise_drama_visual_style(value)
+
+    @field_validator("content_mode")
+    @classmethod
+    def _check_content_mode(cls, value: str) -> str:
+        from kokoro_link.application.services.studio_nsfw_store import (
+            normalize_studio_content_mode,
+        )
+        return normalize_studio_content_mode(value, strict=True)
+
+    @field_validator("execution_profile")
+    @classmethod
+    def _check_execution_profile(cls, value: str) -> str:
+        from kokoro_link.application.services.studio_nsfw_store import (
+            normalize_studio_execution_profile,
+        )
+        return normalize_studio_execution_profile(value, strict=True)
 
 
 class InteractSessionRequest(BaseModel):
@@ -357,6 +375,8 @@ class BranchingDramaResponse(BaseModel):
     warning: str | None = None
     created_at: datetime
     updated_at: datetime
+    content_mode: str = "normal"
+    execution_profile: str = "auto"
 
     @classmethod
     def from_domain(
@@ -366,6 +386,9 @@ class BranchingDramaResponse(BaseModel):
         generated_node_count: int = 0,
         first_scene_image_path: str | None = None,
         first_scene_node_id: str | None = None,
+        content_mode: str = "normal",
+        execution_profile: str = "auto",
+        initial_outline_depth: int | None = None,
     ) -> BranchingDramaResponse:
         warning = None
         if drama.total_segments >= SEGMENTS_WARNING_THRESHOLD:
@@ -387,13 +410,17 @@ class BranchingDramaResponse(BaseModel):
             operator_note=drama.operator_note,
             visual_style=drama.visual_style,
             expected_node_count=drama.expected_node_count(),
-            initial_node_target=drama.initial_node_target(),
+            initial_node_target=drama.initial_node_target(
+                initial_outline_depth=initial_outline_depth,
+            ),
             generated_node_count=generated_node_count,
             first_scene_image_path=first_scene_image_path,
             first_scene_node_id=first_scene_node_id,
             warning=warning,
             created_at=drama.created_at,
             updated_at=drama.updated_at,
+            content_mode=content_mode,
+            execution_profile=execution_profile,
         )
 
 
@@ -407,10 +434,16 @@ class BranchingDramaSummaryResponse(BaseModel):
     error_code: str | None = None
     created_at: datetime
     updated_at: datetime
+    content_mode: str = "normal"
+    execution_profile: str = "auto"
 
     @classmethod
     def from_domain(
-        cls, drama: BranchingDrama,
+        cls,
+        drama: BranchingDrama,
+        *,
+        content_mode: str = "normal",
+        execution_profile: str = "auto",
     ) -> BranchingDramaSummaryResponse:
         return cls(
             id=drama.id,
@@ -422,6 +455,8 @@ class BranchingDramaSummaryResponse(BaseModel):
             error_code=drama.error_code,
             created_at=drama.created_at,
             updated_at=drama.updated_at,
+            content_mode=content_mode,
+            execution_profile=execution_profile,
         )
 
 

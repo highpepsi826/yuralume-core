@@ -66,6 +66,7 @@ from kokoro_link.application.services.branching_drama_gallery import (
 )
 from kokoro_link.application.services.branching_drama_planner import (
     BranchingDramaPlanner,
+    BranchingPlannerAttemptFailed,
     NodeOutline,
 )
 from kokoro_link.application.services.branching_drama_polisher import (
@@ -157,12 +158,27 @@ from kokoro_link.domain.entities.character import Character
 from kokoro_link.domain.value_objects.visual_generation_style import (
     normalise_visual_generation_style,
 )
+from kokoro_link.application.services.studio_nsfw_store import (
+    STUDIO_CONTENT_MODE_NORMAL,
+    STUDIO_EXECUTION_AUTO,
+    StudioExecutionPlan,
+    StudioNsfwConfig,
+    read_branching_drama_nsfw_config,
+    resolve_configured_nsfw_target,
+    resolve_studio_execution_plan,
+    validate_studio_nsfw_creation,
+    write_branching_drama_nsfw_config,
+)
 from kokoro_link.application.services.studio_writing_style_store import (
     read_branching_drama_writing_style,
     read_default_studio_writing_style,
     write_branching_drama_writing_style,
 )
+from kokoro_link.contracts.resource_gate import ResourceSlotGatePort
 from kokoro_link.contracts.runtime_settings import RuntimeSettingsRepositoryPort
+from kokoro_link.domain.value_objects.content_flow import (
+    CONTENT_TOLERANCE_COMMUNITY,
+)
 from kokoro_link.infrastructure.prompt.character_identity import (
     render_character_visual_identity_lines,
 )
@@ -188,6 +204,12 @@ _OPTIONAL_COLLABORATOR_KWARGS = frozenset({
     "operator_position",
     "operator_note",
     "writing_style",
+    "character",
+    "content_tolerance",
+    "nsfw_target",
+    "content_mode",
+    "resource_slot_gate",
+    "raise_on_failure",
 })
 """Kwargs the planner / director / critic gained after their first ship.
 
@@ -314,6 +336,9 @@ class _PipelineContext:
     root did. ``None`` is a pre-BD10 drama and routes
     :meth:`_build_scene_prompt` back to the legacy ``characters[0]``
     resolution — a fallback, not a default."""
+    nsfw_config: StudioNsfwConfig | None = None
+    user_id: str | None = None
+    execution_plan: StudioExecutionPlan | None = None
 
 
 class BranchingDramaService:
@@ -352,6 +377,9 @@ class BranchingDramaService:
         # working unchanged.
         activity_anchor: CharacterActivityAnchor | None = None,
         runtime_settings_repository: RuntimeSettingsRepositoryPort | None = None,
+        nsfw_mode_service: Any | None = None,
+        resource_slot_gate: ResourceSlotGatePort | None = None,
+        cloud_nsfw_locked: bool = False,
     ) -> None:
         self._repo = repository
         self._character_service = character_service
@@ -393,6 +421,9 @@ class BranchingDramaService:
         ) = action_billing or NullActionBillingService()
         self._activity_anchor = activity_anchor
         self._runtime_settings_repository = runtime_settings_repository
+        self._nsfw_mode_service = nsfw_mode_service
+        self._resource_slot_gate = resource_slot_gate
+        self._cloud_nsfw_locked = bool(cloud_nsfw_locked)
         self._tasks: dict[int, asyncio.Task] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         # Nodes this process is currently redrawing by hand (BD6). Not a
@@ -441,6 +472,61 @@ class BranchingDramaService:
         await self._repo.delete(drama_id)
         self._locks.pop(drama_id, None)
 
+    async def get_nsfw_config(self, drama_id: str) -> StudioNsfwConfig:
+        return await read_branching_drama_nsfw_config(
+            self._runtime_settings_repository, drama_id,
+        )
+
+    async def is_single_slot_for_drama(self, drama: BranchingDrama) -> bool:
+        try:
+            characters = await self._resolve_characters(drama.character_ids)
+        except ValueError:
+            characters = []
+        config = await self.get_nsfw_config(drama.id)
+        plan = await resolve_studio_execution_plan(
+            config=config,
+            characters=characters,
+            nsfw_mode_service=self._nsfw_mode_service,
+            prose_stage=self._director,
+            planner_stage=self._planner,
+        )
+        return plan.is_single_slot
+
+    async def _ensure_execution_plan(
+        self, ctx: _PipelineContext,
+    ) -> StudioExecutionPlan:
+        if ctx.execution_plan is not None:
+            return ctx.execution_plan
+        config = ctx.nsfw_config or StudioNsfwConfig()
+        plan = await resolve_studio_execution_plan(
+            config=config,
+            characters=ctx.characters,
+            nsfw_mode_service=self._nsfw_mode_service,
+            prose_stage=self._director,
+            planner_stage=self._planner,
+            user_id=ctx.user_id,
+        )
+        ctx.execution_plan = plan
+        return plan
+
+    async def _nsfw_images_disabled(
+        self,
+        nsfw_config: StudioNsfwConfig,
+        *,
+        characters: Sequence[Character],
+        user_id: str | None = None,
+    ) -> bool:
+        if not nsfw_config.is_nsfw:
+            return False
+        target = await resolve_configured_nsfw_target(
+            self._nsfw_mode_service,
+            characters=characters,
+            user_id=user_id,
+        )
+        if target is None or getattr(target, "image_profile_id", None) is None:
+            return True
+        return False
+
     # ── create ────────────────────────────────────────────────────
 
     async def create(
@@ -455,6 +541,8 @@ class BranchingDramaService:
         operator_primary_language: str = "zh-TW",
         user_id: str | None = None,
         writing_style: StudioWritingStyle | None = None,
+        content_mode: str = STUDIO_CONTENT_MODE_NORMAL,
+        execution_profile: str = STUDIO_EXECUTION_AUTO,
     ) -> BranchingDrama:
         """Persist the pending row and kick off the creation pipeline.
 
@@ -464,6 +552,15 @@ class BranchingDramaService:
         later as a job that quietly turned ``failed``.
         """
         characters = await self._resolve_characters(character_ids)
+        # Validate NSFW settings BEFORE billing or inserting the drama row.
+        nsfw_config = await validate_studio_nsfw_creation(
+            content_mode=content_mode,
+            execution_profile=execution_profile,
+            nsfw_mode_service=self._nsfw_mode_service,
+            cloud_nsfw_locked=self._cloud_nsfw_locked,
+            characters=characters,
+            user_id=user_id,
+        )
         # Operator left the prompt blank → try to seed direction from
         # the first eligible character's curated event inbox. Keeps
         # drama generation deterministic when the operator *did* write
@@ -508,6 +605,9 @@ class BranchingDramaService:
             await write_branching_drama_writing_style(
                 self._runtime_settings_repository, drama.id, resolved_writing_style,
             )
+            await write_branching_drama_nsfw_config(
+                self._runtime_settings_repository, drama.id, nsfw_config,
+            )
 
             ctx = _PipelineContext(
                 drama_id=drama.id,
@@ -522,11 +622,14 @@ class BranchingDramaService:
                 operator_position=drama.operator_position,
                 operator_note=drama.operator_note,
                 visual_style=drama.visual_style,
+                nsfw_config=nsfw_config,
+                user_id=user_id,
             )
             await self._track_and_spawn(
                 target_id=drama.id,
                 params={
                     "operator_primary_language": operator_primary_language,
+                    "user_id": user_id,
                 },
                 runner=self._run_generation_pipeline(ctx),
                 charge=charge,
@@ -649,9 +752,23 @@ class BranchingDramaService:
             # Entered even without a charge — as an explicit *clear*, so an
             # uncharged opening cannot inherit somebody else's reservation
             # and have its calls waived against it.
-            with interaction_scope(charge.context if charge else None):
+            with (
+                interaction_scope(charge.context if charge else None),
+                resource_priority_scope(ResourcePriority.P0_INTERACTIVE_CHAT),
+            ):
                 drama_writing_style = await read_branching_drama_writing_style(
                     self._runtime_settings_repository, drama.id,
+                )
+                drama_nsfw_config = await read_branching_drama_nsfw_config(
+                    self._runtime_settings_repository, drama.id,
+                )
+                plan_ctx = await resolve_studio_execution_plan(
+                    config=drama_nsfw_config,
+                    characters=characters,
+                    nsfw_mode_service=self._nsfw_mode_service,
+                    prose_stage=self._director,
+                    planner_stage=self._planner,
+                    user_id=user_id,
                 )
                 narration = await self._narrate_with_language(
                     node=root, briefs=briefs, previous_turns=(),
@@ -659,15 +776,26 @@ class BranchingDramaService:
                     operator_position=drama.operator_position,
                     operator_note=drama.operator_note,
                     writing_style=drama_writing_style,
+                    character=plan_ctx.prose_character,
+                    content_tolerance=plan_ctx.prose_content_tolerance,
+                    nsfw_target=plan_ctx.nsfw_target,
+                    content_mode=plan_ctx.content_mode,
+                    resource_slot_gate=self._resource_slot_gate,
                 )
-                narration = await self._review_and_polish(
-                    node=root, narration_text=narration, briefs=briefs,
-                    previous_turns=(),
-                    operator_primary_language=operator_primary_language,
-                    operator_position=drama.operator_position,
-                    operator_note=drama.operator_note,
-                    writing_style=drama_writing_style,
-                )
+                if not plan_ctx.is_single_slot:
+                    narration = await self._review_and_polish(
+                        node=root, narration_text=narration, briefs=briefs,
+                        previous_turns=(),
+                        operator_primary_language=operator_primary_language,
+                        operator_position=drama.operator_position,
+                        operator_note=drama.operator_note,
+                        writing_style=drama_writing_style,
+                        character=plan_ctx.prose_character,
+                        content_tolerance=plan_ctx.prose_content_tolerance,
+                        nsfw_target=plan_ctx.nsfw_target,
+                        content_mode=plan_ctx.content_mode,
+                        resource_slot_gate=self._resource_slot_gate,
+                    )
                 session = DramaSession.start(
                     drama_id=drama_id, root_node_id=root.id,
                 )
@@ -744,6 +872,17 @@ class BranchingDramaService:
                 drama_writing_style = await read_branching_drama_writing_style(
                     self._runtime_settings_repository, drama.id,
                 )
+                drama_nsfw_config = await read_branching_drama_nsfw_config(
+                    self._runtime_settings_repository, drama.id,
+                )
+                plan_ctx = await resolve_studio_execution_plan(
+                    config=drama_nsfw_config,
+                    characters=characters,
+                    nsfw_mode_service=self._nsfw_mode_service,
+                    prose_stage=self._director,
+                    planner_stage=self._planner,
+                    user_id=user_id,
+                )
                 response, advance_hint = await self._respond_with_language(
                     node=current_node,
                     briefs=briefs,
@@ -754,6 +893,11 @@ class BranchingDramaService:
                     operator_position=drama.operator_position,
                     operator_note=drama.operator_note,
                     writing_style=drama_writing_style,
+                    character=plan_ctx.prose_character,
+                    content_tolerance=plan_ctx.prose_content_tolerance,
+                    nsfw_target=plan_ctx.nsfw_target,
+                    content_mode=plan_ctx.content_mode,
+                    resource_slot_gate=self._resource_slot_gate,
                 )
 
                 session = session.with_exchange(
@@ -832,24 +976,36 @@ class BranchingDramaService:
                     c.tone: c for c in children_list if c.tone
                 }
 
-                last_turn = session.turns[-1] if session.turns else None
-                exchanges = last_turn.exchanges if last_turn else ()
-
-                tone = await self._director.classify_tone(
-                    exchanges=exchanges,
-                    children=children_by_tone,
-                )
-                next_node = children_by_tone.get(tone)
-                if next_node is None:
-                    next_node = children_list[0]
-                    tone = next_node.tone or tone
-
                 characters = await self._resolve_characters(
                     drama.character_ids,
                 )
                 briefs = self._brief_builder.build_persona_only_many(
                     characters,
                 )
+                drama_nsfw_config = await read_branching_drama_nsfw_config(
+                    self._runtime_settings_repository, drama.id,
+                )
+                plan_ctx = await resolve_studio_execution_plan(
+                    config=drama_nsfw_config,
+                    characters=characters,
+                    nsfw_mode_service=self._nsfw_mode_service,
+                    prose_stage=self._director,
+                    planner_stage=self._planner,
+                    user_id=user_id,
+                )
+
+                last_turn = session.turns[-1] if session.turns else None
+                exchanges = last_turn.exchanges if last_turn else ()
+
+                tone = await self._classify_tone_with_plan(
+                    exchanges=exchanges,
+                    children=children_by_tone,
+                    plan_ctx=plan_ctx,
+                )
+                next_node = children_by_tone.get(tone)
+                if next_node is None:
+                    next_node = children_list[0]
+                    tone = next_node.tone or tone
 
                 drama_writing_style = await read_branching_drama_writing_style(
                     self._runtime_settings_repository, drama.id,
@@ -862,15 +1018,26 @@ class BranchingDramaService:
                     operator_position=drama.operator_position,
                     operator_note=drama.operator_note,
                     writing_style=drama_writing_style,
+                    character=plan_ctx.prose_character,
+                    content_tolerance=plan_ctx.prose_content_tolerance,
+                    nsfw_target=plan_ctx.nsfw_target,
+                    content_mode=plan_ctx.content_mode,
+                    resource_slot_gate=self._resource_slot_gate,
                 )
-                narration = await self._review_and_polish(
-                    node=next_node, narration_text=narration, briefs=briefs,
-                    previous_turns=session.turns,
-                    operator_primary_language=operator_primary_language,
-                    operator_position=drama.operator_position,
-                    operator_note=drama.operator_note,
-                    writing_style=drama_writing_style,
-                )
+                if not plan_ctx.is_single_slot:
+                    narration = await self._review_and_polish(
+                        node=next_node, narration_text=narration, briefs=briefs,
+                        previous_turns=session.turns,
+                        operator_primary_language=operator_primary_language,
+                        operator_position=drama.operator_position,
+                        operator_note=drama.operator_note,
+                        writing_style=drama_writing_style,
+                        character=plan_ctx.prose_character,
+                        content_tolerance=plan_ctx.prose_content_tolerance,
+                        nsfw_target=plan_ctx.nsfw_target,
+                        content_mode=plan_ctx.content_mode,
+                        resource_slot_gate=self._resource_slot_gate,
+                    )
 
                 is_ending = next_node.depth >= drama.total_segments - 1
                 session = session.with_turn(
@@ -930,6 +1097,11 @@ class BranchingDramaService:
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
         writing_style: StudioWritingStyle | None = None,
+        character: Character | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
     ) -> str:
         """Single-round critic→polish on a freshly narrated turn.
 
@@ -953,6 +1125,10 @@ class BranchingDramaService:
                 previous_turns=previous_turns,
                 operator_position=operator_position,
                 operator_note=operator_note,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                resource_slot_gate=resource_slot_gate,
             )
         except Exception:
             _LOGGER.exception(
@@ -970,6 +1146,11 @@ class BranchingDramaService:
                 previous_turns=previous_turns,
                 operator_primary_language=operator_primary_language,
                 writing_style=writing_style,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                content_mode=content_mode,
+                resource_slot_gate=resource_slot_gate,
             )
         except Exception:
             _LOGGER.exception(
@@ -977,6 +1158,40 @@ class BranchingDramaService:
             )
             return narration_text
         return polished or narration_text
+
+    async def _classify_tone_with_plan(
+        self,
+        *,
+        exchanges: Sequence,
+        children: dict[str, DramaNode],
+        plan_ctx: StudioExecutionPlan,
+    ) -> str:
+        if plan_ctx.use_hybrid_planner:
+            try:
+                return await _call_dropping_unsupported_kwargs(
+                    self._director.classify_tone,
+                    exchanges=exchanges,
+                    children=children,
+                )
+            except Exception:
+                return await _call_dropping_unsupported_kwargs(
+                    self._director.classify_tone,
+                    exchanges=exchanges,
+                    children=children,
+                    character=plan_ctx.prose_character,
+                    content_tolerance=CONTENT_TOLERANCE_COMMUNITY,
+                    nsfw_target=plan_ctx.nsfw_target,
+                    resource_slot_gate=self._resource_slot_gate,
+                )
+        return await _call_dropping_unsupported_kwargs(
+            self._director.classify_tone,
+            exchanges=exchanges,
+            children=children,
+            character=plan_ctx.planner_character,
+            content_tolerance=plan_ctx.planner_content_tolerance,
+            nsfw_target=plan_ctx.nsfw_target if plan_ctx.planner_mode == "local" else None,
+            resource_slot_gate=self._resource_slot_gate,
+        )
 
     async def _plan_root_with_language(
         self,
@@ -987,7 +1202,52 @@ class BranchingDramaService:
         operator_primary_language: str,
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
+        plan_ctx: StudioExecutionPlan | None = None,
     ) -> tuple[str, NodeOutline]:
+        if plan_ctx is not None and plan_ctx.use_hybrid_planner:
+            try:
+                return await _call_dropping_unsupported_kwargs(
+                    self._planner.plan_root,
+                    prompt=prompt,
+                    briefs=briefs,
+                    total_segments=total_segments,
+                    operator_primary_language=operator_primary_language,
+                    operator_position=operator_position,
+                    operator_note=operator_note,
+                    raise_on_failure=True,
+                )
+            except (BranchingPlannerAttemptFailed, Exception) as exc:
+                _LOGGER.warning(
+                    "branching drama: hybrid cloud root planner failed (%s); "
+                    "retrying once on local NSFW target",
+                    exc,
+                )
+                return await _call_dropping_unsupported_kwargs(
+                    self._planner.plan_root,
+                    prompt=prompt,
+                    briefs=briefs,
+                    total_segments=total_segments,
+                    operator_primary_language=operator_primary_language,
+                    operator_position=operator_position,
+                    operator_note=operator_note,
+                    character=plan_ctx.prose_character,
+                    content_tolerance=CONTENT_TOLERANCE_COMMUNITY,
+                    nsfw_target=plan_ctx.nsfw_target,
+                    content_mode=plan_ctx.content_mode,
+                    resource_slot_gate=self._resource_slot_gate,
+                )
+        extra: dict[str, Any] = {}
+        if plan_ctx is not None:
+            if plan_ctx.planner_character is not None:
+                extra["character"] = plan_ctx.planner_character
+            if plan_ctx.planner_content_tolerance is not None:
+                extra["content_tolerance"] = plan_ctx.planner_content_tolerance
+            if plan_ctx.planner_mode == "local" and plan_ctx.nsfw_target is not None:
+                extra["nsfw_target"] = plan_ctx.nsfw_target
+            if plan_ctx.content_mode != "normal":
+                extra["content_mode"] = plan_ctx.content_mode
+            if self._resource_slot_gate is not None:
+                extra["resource_slot_gate"] = self._resource_slot_gate
         return await _call_dropping_unsupported_kwargs(
             self._planner.plan_root,
             prompt=prompt,
@@ -996,6 +1256,7 @@ class BranchingDramaService:
             operator_primary_language=operator_primary_language,
             operator_position=operator_position,
             operator_note=operator_note,
+            **extra,
         )
 
     async def _plan_children_with_language(
@@ -1010,7 +1271,59 @@ class BranchingDramaService:
         operator_primary_language: str,
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
+        plan_ctx: StudioExecutionPlan | None = None,
     ) -> dict[str, NodeOutline]:
+        if plan_ctx is not None and plan_ctx.use_hybrid_planner:
+            try:
+                return await _call_dropping_unsupported_kwargs(
+                    self._planner.plan_children,
+                    prompt=prompt,
+                    briefs=briefs,
+                    parent_summary=parent_summary,
+                    path_context=path_context,
+                    depth=depth,
+                    total_segments=total_segments,
+                    operator_primary_language=operator_primary_language,
+                    operator_position=operator_position,
+                    operator_note=operator_note,
+                    raise_on_failure=True,
+                )
+            except (BranchingPlannerAttemptFailed, Exception) as exc:
+                _LOGGER.warning(
+                    "branching drama: hybrid cloud children planner failed "
+                    "(%s); retrying once on local NSFW target depth=%s",
+                    exc,
+                    depth,
+                )
+                return await _call_dropping_unsupported_kwargs(
+                    self._planner.plan_children,
+                    prompt=prompt,
+                    briefs=briefs,
+                    parent_summary=parent_summary,
+                    path_context=path_context,
+                    depth=depth,
+                    total_segments=total_segments,
+                    operator_primary_language=operator_primary_language,
+                    operator_position=operator_position,
+                    operator_note=operator_note,
+                    character=plan_ctx.prose_character,
+                    content_tolerance=CONTENT_TOLERANCE_COMMUNITY,
+                    nsfw_target=plan_ctx.nsfw_target,
+                    content_mode=plan_ctx.content_mode,
+                    resource_slot_gate=self._resource_slot_gate,
+                )
+        extra: dict[str, Any] = {}
+        if plan_ctx is not None:
+            if plan_ctx.planner_character is not None:
+                extra["character"] = plan_ctx.planner_character
+            if plan_ctx.planner_content_tolerance is not None:
+                extra["content_tolerance"] = plan_ctx.planner_content_tolerance
+            if plan_ctx.planner_mode == "local" and plan_ctx.nsfw_target is not None:
+                extra["nsfw_target"] = plan_ctx.nsfw_target
+            if plan_ctx.content_mode != "normal":
+                extra["content_mode"] = plan_ctx.content_mode
+            if self._resource_slot_gate is not None:
+                extra["resource_slot_gate"] = self._resource_slot_gate
         return await _call_dropping_unsupported_kwargs(
             self._planner.plan_children,
             prompt=prompt,
@@ -1022,6 +1335,7 @@ class BranchingDramaService:
             operator_primary_language=operator_primary_language,
             operator_position=operator_position,
             operator_note=operator_note,
+            **extra,
         )
 
     async def _narrate_with_language(
@@ -1034,6 +1348,11 @@ class BranchingDramaService:
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
         writing_style: StudioWritingStyle | None = None,
+        character: Character | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
     ) -> str:
         return await _call_dropping_unsupported_kwargs(
             self._director.narrate,
@@ -1044,6 +1363,11 @@ class BranchingDramaService:
             operator_position=operator_position,
             operator_note=operator_note,
             writing_style=writing_style,
+            character=character,
+            content_tolerance=content_tolerance,
+            nsfw_target=nsfw_target,
+            content_mode=content_mode,
+            resource_slot_gate=resource_slot_gate,
         )
 
     async def _respond_with_language(
@@ -1058,6 +1382,11 @@ class BranchingDramaService:
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
         writing_style: StudioWritingStyle | None = None,
+        character: Character | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
     ) -> tuple[str, str | None]:
         return await _call_dropping_unsupported_kwargs(
             self._director.respond_in_scene,
@@ -1070,6 +1399,11 @@ class BranchingDramaService:
             operator_position=operator_position,
             operator_note=operator_note,
             writing_style=writing_style,
+            character=character,
+            content_tolerance=content_tolerance,
+            nsfw_target=nsfw_target,
+            content_mode=content_mode,
+            resource_slot_gate=resource_slot_gate,
         )
 
     async def _polish_with_language(
@@ -1082,6 +1416,11 @@ class BranchingDramaService:
         previous_turns: Sequence,
         operator_primary_language: str,
         writing_style: StudioWritingStyle | None = None,
+        character: Character | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        content_mode: str = "normal",
+        resource_slot_gate: Any | None = None,
     ) -> str:
         # No position kwarg here on purpose: the polisher rewrites against
         # the critique, and the critique was already produced under the
@@ -1097,6 +1436,11 @@ class BranchingDramaService:
             previous_turns=previous_turns,
             operator_primary_language=operator_primary_language,
             writing_style=writing_style,
+            character=character,
+            content_tolerance=content_tolerance,
+            nsfw_target=nsfw_target,
+            content_mode=content_mode,
+            resource_slot_gate=resource_slot_gate,
         )
 
     # ── generation pipeline ───────────────────────────────────────
@@ -1198,7 +1542,9 @@ class BranchingDramaService:
         lease: StudioLeaseSession | None = None,
     ) -> None:
         """Generate only the initial layers that never landed."""
-        initial_depth = min(OUTLINE_PREFETCH_DEPTH, ctx.total_segments)
+        plan_ctx = await self._ensure_execution_plan(ctx)
+        outline_depth = 1 if plan_ctx.is_single_slot else OUTLINE_PREFETCH_DEPTH
+        initial_depth = min(outline_depth, ctx.total_segments)
         current_layer = [root]
         for depth in range(1, initial_depth):
             # Bounded cross-replica abort between outline layers.
@@ -1224,6 +1570,7 @@ class BranchingDramaService:
         *,
         lease: StudioLeaseSession | None = None,
     ) -> None:
+        plan_ctx = await self._ensure_execution_plan(ctx)
         drama_title, root_outline = await self._plan_root_with_language(
             prompt=ctx.prompt,
             briefs=ctx.briefs,
@@ -1231,6 +1578,7 @@ class BranchingDramaService:
             operator_primary_language=ctx.operator_primary_language,
             operator_position=ctx.operator_position,
             operator_note=ctx.operator_note,
+            plan_ctx=plan_ctx,
         )
         # Lease re-verify after the root-plan await, before persisting the title /
         # root node — a stolen lease must not clobber the reclaiming owner's tree.
@@ -1247,7 +1595,10 @@ class BranchingDramaService:
         )
         await self._repo.add_nodes([root])
 
-        initial_depth = min(OUTLINE_PREFETCH_DEPTH, ctx.total_segments)
+        # I-48 B: single-slot local builds root only on create; depth 1
+        # branches are prefetched in P3 background when the player opens it.
+        outline_depth = 1 if plan_ctx.is_single_slot else OUTLINE_PREFETCH_DEPTH
+        initial_depth = min(outline_depth, ctx.total_segments)
         current_layer = [root]
         for depth in range(1, initial_depth):
             # Bounded cross-replica abort between outline layers.
@@ -1266,7 +1617,9 @@ class BranchingDramaService:
         depth: int,
         lease: StudioLeaseSession | None = None,
     ) -> list[DramaNode]:
-        semaphore = asyncio.Semaphore(_OUTLINE_CONCURRENCY)
+        plan_ctx = await self._ensure_execution_plan(ctx)
+        concurrency = 1 if plan_ctx.is_single_slot else _OUTLINE_CONCURRENCY
+        semaphore = asyncio.Semaphore(concurrency)
         results: list[list[DramaNode]] = [[] for _ in parent_nodes]
 
         async def generate_for_parent(
@@ -1284,6 +1637,7 @@ class BranchingDramaService:
                     operator_primary_language=ctx.operator_primary_language,
                     operator_position=ctx.operator_position,
                     operator_note=ctx.operator_note,
+                    plan_ctx=plan_ctx,
                 )
                 nodes: list[DramaNode] = []
                 for tone, outline in children_outlines.items():
@@ -1336,8 +1690,12 @@ class BranchingDramaService:
         drama: BranchingDrama,
         *,
         operator_primary_language: str = "zh-TW",
+        user_id: str | None = None,
     ) -> _PipelineContext:
         characters = await self._resolve_characters(drama.character_ids)
+        nsfw_config = await read_branching_drama_nsfw_config(
+            self._runtime_settings_repository, drama.id,
+        )
         return _PipelineContext(
             drama_id=drama.id,
             prompt=drama.prompt,
@@ -1348,6 +1706,8 @@ class BranchingDramaService:
             operator_position=drama.operator_position,
             operator_note=drama.operator_note,
             visual_style=drama.visual_style,
+            nsfw_config=nsfw_config,
+            user_id=user_id,
         )
 
     async def _ensure_children_exist(
@@ -1467,9 +1827,25 @@ class BranchingDramaService:
                     interaction_scope(charge.context if charge else None),
                     resource_priority_scope(ResourcePriority.P3_STUDIO_BATCH),
                 ):
-                    await self._run_prefetch(
-                        node, drama, max_depth,
+                    ctx = await self._make_context(
+                        drama,
                         operator_primary_language=operator_primary_language,
+                    )
+                    plan_ctx = await self._ensure_execution_plan(ctx)
+                    effective_outline_depth = (
+                        1 if plan_ctx.is_single_slot else OUTLINE_PREFETCH_DEPTH
+                    )
+                    effective_max_depth = min(
+                        node.depth + effective_outline_depth,
+                        drama.total_segments - 1,
+                    )
+                    await self._run_prefetch(
+                        node,
+                        drama,
+                        effective_max_depth,
+                        operator_primary_language=operator_primary_language,
+                        ctx=ctx,
+                        is_single_slot=plan_ctx.is_single_slot,
                     )
             finally:
                 await self._action_billing.settle(charge)
@@ -1483,6 +1859,8 @@ class BranchingDramaService:
         max_depth: int,
         *,
         operator_primary_language: str,
+        ctx: _PipelineContext | None = None,
+        is_single_slot: bool = False,
     ) -> None:
         """Outlines then pictures, each failing on its own without the other."""
         try:
@@ -1496,13 +1874,35 @@ class BranchingDramaService:
             )
         # Images walk their own (configurable) depth ahead of the
         # player, which the default keeps equal to the outline depth.
-        # A deployment that drew fewer layers than it outlined would
-        # otherwise have no way to say so.
+        # In single-slot mode cap image prefetch to 1 layer ahead (I-48 Q4).
+        effective_img_depth = (
+            min(1, self._image_prefetch_depth)
+            if is_single_slot
+            else self._image_prefetch_depth
+        )
         image_max_depth = min(
-            node.depth + self._image_prefetch_depth,
+            node.depth + effective_img_depth,
             drama.total_segments - 1,
         )
         if self._can_generate_images and node.depth < image_max_depth:
+            nsfw_config = (
+                ctx.nsfw_config
+                if ctx is not None and ctx.nsfw_config is not None
+                else await read_branching_drama_nsfw_config(
+                    self._runtime_settings_repository, drama.id,
+                )
+            )
+            characters = (
+                ctx.characters
+                if ctx is not None
+                else await self._resolve_characters(drama.character_ids)
+            )
+            if await self._nsfw_images_disabled(
+                nsfw_config,
+                characters=characters,
+                user_id=ctx.user_id if ctx is not None else None,
+            ):
+                return
             try:
                 await self._prefetch_subtree_images(
                     node, drama, image_max_depth,
@@ -1546,12 +1946,25 @@ class BranchingDramaService:
             drama.with_status(STATUS_GENERATING_IMAGES),
         )
         # Pre-generate images for the first ``image_prefetch_depth``
-        # layers (default: depth 0 and 1 → 4 images). Actual image
-        # generation depends on a scene-image backend being wired —
-        # skip gracefully if not configured.
+        # layers (default: depth 0 and 1 → 4 images; single-slot local:
+        # depth 0 only → 1 image). Skip silently when disabled by NSFW
+        # image_profile_id=None (I-48 Q4) or when no backend is wired.
         if not self._can_generate_images:
             return
-        for d in range(min(self._image_prefetch_depth, ctx.total_segments)):
+        nsfw_config = ctx.nsfw_config or StudioNsfwConfig()
+        if await self._nsfw_images_disabled(
+            nsfw_config,
+            characters=ctx.characters,
+            user_id=ctx.user_id,
+        ):
+            return
+        plan_ctx = await self._ensure_execution_plan(ctx)
+        img_depth = (
+            min(1, self._image_prefetch_depth)
+            if plan_ctx.is_single_slot
+            else self._image_prefetch_depth
+        )
+        for d in range(min(img_depth, ctx.total_segments)):
             nodes = await self._repo.get_nodes_at_depth(ctx.drama_id, d)
             for node in nodes:
                 if node.image_path or self._is_being_redrawn(node):
@@ -1574,6 +1987,13 @@ class BranchingDramaService:
         this policy — a player who pressed the button is owed an error.
         """
         if not self._can_generate_images:
+            return None
+        nsfw_config = ctx.nsfw_config or StudioNsfwConfig()
+        if await self._nsfw_images_disabled(
+            nsfw_config,
+            characters=ctx.characters,
+            user_id=ctx.user_id,
+        ):
             return None
         try:
             return await self._render_scene_image(
@@ -1608,15 +2028,26 @@ class BranchingDramaService:
         the same fact while they keep their different failure policies.
         """
         prompt = await self._build_scene_prompt(node, ctx)
-        image_bytes = await self._scene_image.generate(
-            positive=prompt,
-            aspect="landscape",
-            # Routing / attribution anchor only — the drawing itself
-            # is described entirely by ``prompt``. Same character the
-            # visual-style service styles against, so a hosted call is
-            # billed and profile-routed consistently with it.
-            character=ctx.characters[0] if ctx.characters else None,
-        )
+        nsfw_config = ctx.nsfw_config or StudioNsfwConfig()
+        try:
+            image_bytes = await self._scene_image.generate(
+                positive=prompt,
+                aspect="landscape",
+                # Routing / attribution anchor only — the drawing itself
+                # is described entirely by ``prompt``. Same character the
+                # visual-style service styles against, so a hosted call is
+                # billed and profile-routed consistently with it.
+                character=ctx.characters[0] if ctx.characters else None,
+                content_mode=nsfw_config.content_mode,
+            )
+        except TypeError as exc:
+            if "content_mode" not in str(exc):
+                raise
+            image_bytes = await self._scene_image.generate(
+                positive=prompt,
+                aspect="landscape",
+                character=ctx.characters[0] if ctx.characters else None,
+            )
         stored = await self._object_storage.put_bytes(
             object_key=object_key,
             content=image_bytes,
@@ -1674,6 +2105,20 @@ class BranchingDramaService:
         drama = await self._repo.get(drama_id)
         if drama is None:
             raise ValueError(f"drama {drama_id} not found")
+        drama_nsfw_config = await read_branching_drama_nsfw_config(
+            self._runtime_settings_repository, drama.id,
+        )
+        if drama_nsfw_config.is_nsfw:
+            try:
+                cast = await self._resolve_characters(drama.character_ids)
+            except ValueError:
+                cast = []
+            if await self._nsfw_images_disabled(
+                drama_nsfw_config, characters=cast, user_id=user_id,
+            ):
+                raise SceneImageUnavailable(
+                    "NSFW mode has image generation disabled",
+                )
         if node_id in self._scene_regen_in_flight:
             raise SceneRegenerationInProgress(
                 f"node {node_id} is already being redrawn — retry shortly",
@@ -1694,7 +2139,7 @@ class BranchingDramaService:
         user_id: str | None,
     ) -> DramaNode:
         """Charge, draw, store, save — and close the charge either way."""
-        ctx = await self._make_context(drama)
+        ctx = await self._make_context(drama, user_id=user_id)
         superseded = node.image_path
         object_key = _versioned_scene_object_key(node)
         charge = await self._begin_action_charge(
@@ -1802,6 +2247,9 @@ class BranchingDramaService:
         children = await self._repo.get_children(node.id)
         characters = await self._resolve_characters(drama.character_ids)
         briefs = self._brief_builder.build_persona_only_many(characters)
+        nsfw_config = await read_branching_drama_nsfw_config(
+            self._runtime_settings_repository, drama.id,
+        )
         ctx = _PipelineContext(
             drama_id=drama.id,
             prompt=drama.prompt,
@@ -1809,7 +2257,10 @@ class BranchingDramaService:
             characters=characters,
             briefs=briefs,
             visual_style=drama.visual_style,
+            nsfw_config=nsfw_config,
         )
+        if await self._nsfw_images_disabled(nsfw_config, characters=characters):
+            return
         for child in children:
             if not child.image_path and not self._is_being_redrawn(child):
                 path = await self._generate_node_image(child, ctx)
@@ -2280,9 +2731,12 @@ class BranchingDramaService:
         language = str(
             params.get("operator_primary_language") or "zh-TW",
         )
+        user_id_raw = params.get("user_id")
         try:
             ctx = await self._make_context(
-                drama, operator_primary_language=language,
+                drama,
+                operator_primary_language=language,
+                user_id=str(user_id_raw) if user_id_raw else None,
             )
         except ValueError as exc:
             await self._mark_failed(drama.id, str(exc))

@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Sequence
+from typing import Any
 
 from kokoro_link.application.services.fusion_character_brief import (
     CharacterBrief,
@@ -44,6 +45,9 @@ from kokoro_link.domain.value_objects.drama_critique import (
     DramaCritique,
     DramaCritiqueFinding,
     SEVERITY_CLEAN,
+)
+from kokoro_link.infrastructure.prompt.studio_sampling import (
+    generate_with_studio_model,
 )
 from kokoro_link.infrastructure.prompts import get_default_loader
 from kokoro_link.llm_output import (
@@ -95,10 +99,17 @@ class BranchingDramaCritic:
         previous_turns: Sequence[DramaSessionTurn] = (),
         operator_position: str = DEFAULT_OPERATOR_POSITION,
         operator_note: str | None = None,
+        character: Any | None = None,
+        content_tolerance: str | None = None,
+        nsfw_target: Any | None = None,
+        resource_slot_gate: Any | None = None,
     ) -> DramaCritique:
         if not narration_text.strip():
             return DramaCritique.clean()
-        if await self._resolver.is_fake():
+        if await self._resolver.is_fake(
+            character=character,
+            content_tolerance=content_tolerance,
+        ):
             return DramaCritique.clean()
 
         paragraphs = _split_paragraphs(narration_text)
@@ -111,7 +122,15 @@ class BranchingDramaCritic:
             operator_note=operator_note,
         )
         try:
-            raw = await self._resolver.generate(full_prompt)
+            raw = await generate_with_studio_model(
+                self._resolver,
+                full_prompt,
+                character=character,
+                content_tolerance=content_tolerance,
+                nsfw_target=nsfw_target,
+                apply_prose_sampling=False,
+                resource_slot_gate=resource_slot_gate,
+            )
         except Exception:
             _LOGGER.exception("drama critic LLM call failed")
             return DramaCritique.clean()

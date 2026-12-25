@@ -30,6 +30,8 @@ _PLAYER_TEMPLATES = {
 
 _TEMPLATE_TITLES = {
     "arc_template/translator": "故事模板翻譯", "branching/critic": "分支劇情審查",
+    "branching/nsfw_interact_addon": "分支劇情成人向場景互動指引",
+    "branching/nsfw_narrate_addon": "分支劇情成人向旁白指引",
     "branching/planner_children": "分支劇情子節點規劃", "branching/planner_root": "分支劇情主節點規劃",
     "branching/polisher": "分支劇情潤飾", "busy/decider": "忙碌狀態判斷",
     "busy/follow_up_composer": "忙碌後續訊息", "busy/scheduled_promise_composer": "已排定承諾訊息",
@@ -47,6 +49,7 @@ _TEMPLATE_TITLES = {
     "fusion/adapt_operator_observer": "融合劇情操作者觀察改編", "fusion/adapt_operator_unchanged": "融合劇情操作者原樣改編",
     "fusion/adapt_operator_write_in": "融合劇情操作者寫入改編", "fusion/adapt_to_arc": "融合劇情轉故事線",
     "fusion/critic": "融合劇情審查", "fusion/planner": "融合劇情規劃", "fusion/polisher_spot": "融合劇情局部潤飾",
+    "fusion/nsfw_writer_addon": "融合劇情成人向撰寫指引",
     "fusion/polisher_whole": "融合劇情全文潤飾", "fusion/writer": "融合劇情撰寫",
     "goal/reviewer": "角色目標審查", "memoir/localizer": "回憶錄本地化",
     "memory/consolidator": "長期記憶整併", "memory/extractor": "長期記憶擷取",
