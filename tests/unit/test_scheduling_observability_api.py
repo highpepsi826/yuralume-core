@@ -148,3 +148,23 @@ def test_scheduling_status_endpoint_auth_and_payload() -> None:
     assert pool["connections"][0]["label"] == "Strata Local"
     assert any(ev["name"] == "resource_gate.acquired" for ev in data["recent_gate_events"])
     assert data["heartbeats"] == []
+
+
+def test_background_jobs_admin_mounted_for_postgres_backend() -> None:
+    from kokoro_link.api.app import create_app
+    from kokoro_link.bootstrap.settings import AppSettings, ProcessSettings
+
+    app = create_app(
+        AppSettings(
+            database_url="",
+            process=ProcessSettings(
+                role="api",
+                background_shadow="",
+                background_backend="postgres",
+            ),
+        ),
+    )
+    paths = {getattr(route, "path", "") for route in app.routes}
+    assert "/api/v1/admin/background-jobs/stats" in paths
+    assert "/api/v1/admin/background-jobs/dead" in paths
+    assert "/api/v1/admin/background-jobs/{job_id}/redrive" in paths

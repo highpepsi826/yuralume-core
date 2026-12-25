@@ -98,22 +98,62 @@ function eventDetail(row: ResourceGateEventRow): string {
   return parts.length > 0 ? parts.join(' · ') : '—'
 }
 
+function isHttp404(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false
+  const maybe = err as { response?: { status?: number } }
+  return maybe.response?.status === 404
+}
+
 async function refresh(): Promise<void> {
   if (loading.value) return
   loading.value = true
   error.value = null
+  const errors: string[] = []
   try {
-    const [schedData, statsData, deadData] = await Promise.all([
+    const [schedRes, statsRes, deadRes] = await Promise.allSettled([
       getSchedulingStatus(50),
       getBackgroundJobsStats(),
       listDeadBackgroundJobs(50),
     ])
-    scheduling.value = schedData
-    queueStats.value = statsData
-    deadJobs.value = deadData
-    lastUpdated.value = schedData.generated_at
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : t('observabilityPanel.errors.loadFailed')
+
+    if (schedRes.status === 'fulfilled') {
+      scheduling.value = schedRes.value
+      lastUpdated.value = schedRes.value.generated_at
+    } else {
+      const err = schedRes.reason
+      errors.push(err instanceof Error ? err.message : t('observabilityPanel.errors.loadFailed'))
+    }
+
+    if (statsRes.status === 'fulfilled') {
+      queueStats.value = statsRes.value
+    } else if (isHttp404(statsRes.reason)) {
+      queueStats.value = {
+        shadow_enabled: false,
+        status_counts: {},
+        kind_counts: {},
+        oldest_queued_age_seconds: 0,
+        total: 0,
+        coordinator: null,
+        worker: null,
+        lease: null,
+      }
+    } else {
+      const err = statsRes.reason
+      errors.push(err instanceof Error ? err.message : t('observabilityPanel.errors.loadFailed'))
+    }
+
+    if (deadRes.status === 'fulfilled') {
+      deadJobs.value = deadRes.value
+    } else if (isHttp404(deadRes.reason)) {
+      deadJobs.value = []
+    } else {
+      const err = deadRes.reason
+      errors.push(err instanceof Error ? err.message : t('observabilityPanel.errors.loadFailed'))
+    }
+
+    if (errors.length > 0) {
+      error.value = errors.join(' · ')
+    }
   } finally {
     loading.value = false
   }

@@ -882,12 +882,14 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
     app.include_router(
         internal_video_trigger_router, prefix="/api/v1", dependencies=_auth_dep,
     )
-    # Background-jobs admin diagnostics (P2-B). Registered ONLY when the shadow
-    # queue is on (``YURALUME_BACKGROUND_SHADOW=postgres``) so shadow-off
-    # deployments keep the exact pre-Phase-2 surface (these paths 404, not a new
-    # 200/503 degrade shape). With shadow on, M6 builds the queue port in every
-    # api-serving role, so the routes return real data on api and all alike.
-    if settings.process.background_shadow == "postgres":
+    # Background-jobs admin diagnostics (P2-B / I-49 Phase 2). Registered when
+    # either the shadow queue OR the postgres background backend is active,
+    # matching ``execution_mode_admin_router`` below. Self-host embedded with
+    # shadow off keeps the exact pre-Phase-2 404 surface.
+    if (
+        settings.process.background_shadow == "postgres"
+        or settings.process.background_backend == "postgres"
+    ):
         app.include_router(background_jobs_admin_router, prefix="/api/v1", dependencies=_auth_dep)
     # Execution-mode admin (P3-B, §11/§15). Registered when the ownership port
     # COULD be wired — either the shadow queue is on OR the process opted into
