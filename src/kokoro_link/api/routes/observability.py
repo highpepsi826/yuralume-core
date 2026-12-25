@@ -1532,3 +1532,181 @@ async def diagnostic_status(
     status = await diagnostic_storage_status(factory_for(container))
     return Response(content=json.dumps(redact(status), ensure_ascii=False),
                     media_type="application/json", headers={"Cache-Control": "no-store"})
+@router.get("/admin/observability/scheduling-status")
+async def scheduling_status(
+    event_limit: int = Query(default=50, ge=1, le=200),
+    container: ServiceContainer = Depends(get_container),
+) -> Response:
+    """Read-only snapshot of ResourceSlotGate pools, recent gate events, and fleet heartbeats (I-49 Phase 2)."""
+    from kokoro_link.contracts.clock import ensure_utc
+    from kokoro_link.contracts.provider_settings import ProviderConnection
+    from kokoro_link.infrastructure.observability.persistent_diagnostics import (
+        read_recent_named_diagnostics,
+    )
+    from kokoro_link.infrastructure.persistence.models import RuntimeProcessHeartbeatRow
+    from kokoro_link.infrastructure.provider_settings import adapter_builders
+    from kokoro_link.infrastructure.provider_settings.runtime_ids import (
+        runtime_provider_id,
+    )
+
+    now = datetime.now(timezone.utc)
+    gate = getattr(container, "resource_slot_gate", None)
+
+    pool_meta: dict[str, dict[str, Any]] = {}
+    conn_service = getattr(container, "provider_connection_service", None)
+    if conn_service is not None:
+        try:
+            views = await conn_service.list_connections()
+        except Exception:
+            views = []
+        for view in views:
+            if not view.enabled:
+                continue
+            row = ProviderConnection(
+                id=view.id,
+                provider=view.provider,
+                label=view.label,
+                enabled=view.enabled,
+                capabilities=view.capabilities,
+                config=dict(view.config or {}),
+                encrypted_secret="",
+                secret_fingerprint="",
+                created_at=view.created_at,
+                updated_at=view.updated_at,
+            )
+            policy = adapter_builders.extract_resource_slot_policy(row)
+            if policy is None:
+                continue
+            entry = pool_meta.setdefault(
+                policy.pool_key,
+                {
+                    "max_concurrency": policy.max_concurrency,
+                    "resource_pool": row.config.get("resource_pool") or None,
+                    "connections": [],
+                },
+            )
+            entry["max_concurrency"] = max(
+                int(entry["max_concurrency"]), int(policy.max_concurrency),
+            )
+            entry["connections"].append({
+                "id": view.id,
+                "runtime_provider_id": view.runtime_provider_id or runtime_provider_id(row),
+                "label": view.label,
+                "provider": view.provider,
+                "capabilities": list(view.capabilities),
+                "max_concurrency": policy.max_concurrency,
+                "timeout_seconds": row.config.get("timeout_seconds"),
+            })
+
+    if gate is not None:
+        for pid, policy in gate.registered_policies().items():
+            entry = pool_meta.setdefault(
+                policy.pool_key,
+                {
+                    "max_concurrency": policy.max_concurrency,
+                    "resource_pool": (
+                        policy.pool_key[5:] if policy.pool_key.startswith("pool:") else None
+                    ),
+                    "connections": [],
+                },
+            )
+            entry["max_concurrency"] = max(
+                int(entry["max_concurrency"]), int(policy.max_concurrency),
+            )
+            if not any(c.get("runtime_provider_id") == pid for c in entry["connections"]):
+                entry["connections"].append({
+                    "id": pid,
+                    "runtime_provider_id": pid,
+                    "label": pid,
+                    "provider": pid,
+                    "capabilities": [],
+                    "max_concurrency": policy.max_concurrency,
+                    "timeout_seconds": policy.request_timeout_seconds,
+                })
+        for pk in gate.known_pool_keys():
+            pool_meta.setdefault(
+                pk,
+                {
+                    "max_concurrency": 1,
+                    "resource_pool": pk[5:] if pk.startswith("pool:") else None,
+                    "connections": [],
+                },
+            )
+
+    resource_pools: list[dict[str, Any]] = []
+    for pk in sorted(pool_meta.keys()):
+        meta = pool_meta[pk]
+        if gate is not None:
+            snap = await gate.snapshot_pool(
+                pk, max_concurrency=int(meta["max_concurrency"]),
+            )
+        else:
+            snap = {
+                "pool_key": pk,
+                "max_concurrency": int(meta["max_concurrency"]),
+                "occupied_slots": 0,
+                "slots": [],
+                "active_p0_p1": False,
+                "min_priority": None,
+                "signal_until": None,
+                "last_p0_until": None,
+                "local_active_count": 0,
+                "local_waiter_count": 0,
+            }
+        snap["resource_pool"] = meta["resource_pool"]
+        snap["connections"] = meta["connections"]
+        resource_pools.append(snap)
+
+    factory = factory_for(container)
+    recent_gate_events = await read_recent_named_diagnostics(
+        factory,
+        ("resource_gate.acquired", "resource_gate.released", "resource_gate.deferred"),
+        limit=event_limit,
+    )
+
+    heartbeats: list[dict[str, Any]] = []
+    if factory is not None:
+        try:
+            cutoff = now - timedelta(hours=24)
+            async with factory() as session:
+                rows = list(
+                    (
+                        await session.execute(
+                            select(RuntimeProcessHeartbeatRow)
+                            .where(RuntimeProcessHeartbeatRow.last_seen_at >= cutoff)
+                            .order_by(RuntimeProcessHeartbeatRow.last_seen_at.desc())
+                            .limit(32)
+                        )
+                    ).scalars()
+                )
+            for row in rows:
+                last_seen = ensure_utc(row.last_seen_at)
+                started = ensure_utc(row.started_at)
+                heartbeats.append({
+                    "instance_id": row.instance_id,
+                    "process_role": row.process_role,
+                    "service_name": row.service_name,
+                    "health_state": row.health_state,
+                    "build_commit_sha": row.build_commit_sha,
+                    "build_tag": row.build_tag,
+                    "background_coordinator_alive": bool(row.background_coordinator_alive),
+                    "durable_worker_alive": bool(row.durable_worker_alive),
+                    "connector_runtime_state": row.connector_runtime_state,
+                    "started_at": started.isoformat(),
+                    "last_seen_at": last_seen.isoformat(),
+                    "fresh": (now - last_seen).total_seconds() <= 120,
+                })
+        except Exception:
+            heartbeats = []
+
+    payload = {
+        "generated_at": now.isoformat(),
+        "resource_pools": resource_pools,
+        "recent_gate_events": recent_gate_events,
+        "heartbeats": heartbeats,
+    }
+    return Response(
+        content=json.dumps(redact(payload), ensure_ascii=False),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )

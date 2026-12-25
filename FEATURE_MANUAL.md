@@ -458,7 +458,7 @@ Scene Access 會先比對角色所在場景與你最近的對話／狀態，否�
 
 BYOK 金鑰由 Admin UI 加密寫入 DB，不放在 `.env`。
 
-- **〔FORK〕供應商資源槽與本地單槽優先排程（`I-49`）** — 在 `custom_openai_compatible`、`local_openai_compatible`、`comfyui`、`comfyui_workflow`、`custom_media_gateway` 連線的進階設定中，可選填 **最大並發數（`max_concurrency`，1–32）**、**共用資源池代號（`resource_pool`）** 與 **逾時秒數（`timeout_seconds`，10–1800）**。雲端連線留空即零排隊開銷直通；本地單槽模型填 `1` 後，跨進程（WebUI／Telegram／worker／coordinator）會自動依優先級（即時聊天 ＞ 手動生圖 ＞ 回合收尾 ＞ 創作批次 ＞ 背景維護）排隊並讓路，且 `worker` 遇前台忙線會將背景鏈任務延後 30 秒重排而不消耗重試次數；預設各連線獨立計算槽位，僅在兩條連線共用同一張 GPU 時才需填寫相同的 `resource_pool`。
+- **〔FORK〕供應商資源槽與本地單槽優先排程（`I-49`）** — 在 `custom_openai_compatible`、`local_openai_compatible`、`comfyui`、`comfyui_workflow`、`custom_media_gateway` 連線的進階設定中，可選填 **最大並發數（`max_concurrency`，1–32）**、**共用資源池代號（`resource_pool`）** 與 **逾時秒數（`timeout_seconds`，10–1800）**。雲端連線留空即零排隊開銷直通；本地單槽模型填 `1` 後，跨進程（WebUI／Telegram／worker／coordinator）會自動依優先級（即時聊天 ＞ 手動生圖 ＞ 回合收尾 ＞ 創作批次 ＞ 背景維護）排隊並讓路，且 `worker` 遇前台忙線會將背景鏈任務延後 30 秒重排而不消耗重試次數；預設各連線獨立計算槽位，僅在兩條連線共用同一張 GPU 時才需填寫相同的 `resource_pool`。管理者可在 `/admin/observability` 的 **「排程與資源槽」** 分頁即時檢視各資源池佔用與 `P0–P4` 事件、`background_jobs` 佇列與 Dead-letter 重送，以及四容器心跳（支援每 5 秒自動刷新）。
 
 ### 13.3 用量帳本
 
@@ -519,7 +519,7 @@ Observability 追蹤聊天、背景／輔助 LLM、圖片、影片、TTS 用量�
 | AIRP 邊界收斂 | 只有真實圖片交付需要工具證據 | `cfe3425`, `5641c8c` |
 | Node 基礎映像 | 固定到 22.23.4（2026-10 安全更新） | `f966a6d` |
 | ComfyUI Workflow（自架） | 內建通用 API Workflow 轉接層（文生圖／圖生圖參考圖／LoRA／驗證 Header／`/api/jobs` 相容），免外部 Gateway | 見 `COMFYUI_WORKFLOW_PROVIDER_IMPLEMENTATION_REFERENCE.md` |
-| 統一供應商資源槽排程（`I-49`） | 跨進程 PG 租約 `ResourceSlotGate`（`P0–P4`、雲端留空零開銷、選填共用池、worker `P4` 忙線退讓 `+30s`、`connector` 對齊 `postgres`） | 見 `UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md` |
+| 統一供應商資源槽排程（`I-49`） | 跨進程 PG 租約 `ResourceSlotGate`（`P0–P4`、雲端留空零開銷、選填共用池、worker `P4` 忙線退讓 `+30s`、`connector` 對齊 `postgres`），並於 `/admin/observability`「排程與資源槽」分頁即時監控 | 見 `UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md` |
 
 ### 14.3 文件與流程
 

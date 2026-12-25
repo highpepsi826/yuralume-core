@@ -443,3 +443,70 @@ async def read_persistent_diagnostics(factory, start, end, *, character_id=None,
         return [], {'source': 'persistent_diagnostics', 'status': 'partial', 'row_count': 0,
                     'reason': 'read_timeout', 'error_type': 'TimeoutError', 'max_rows': limit,
                     'historical_coverage': 'unknown_before_instrumentation', 'truncated': False}
+
+
+async def read_recent_named_diagnostics(
+    factory,
+    names: tuple[str, ...],
+    *,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    """Return newest-first diagnostic rows matching ``names`` (bounded, fail-soft)."""
+    bounded_limit = max(1, min(int(limit), 200))
+    name_set = set(names)
+    if not name_set:
+        return []
+
+    def _from_ring() -> list[dict[str, Any]]:
+        with _COLLECTOR.lock:
+            items = [dict(item) for item in _COLLECTOR.recent if item.get('name') in name_set]
+        items.sort(key=lambda r: (r['created_at'], r['id']), reverse=True)
+        out: list[dict[str, Any]] = []
+        for item in items[:bounded_limit]:
+            try:
+                metadata = json.loads(item['details_json'])
+            except Exception:
+                metadata = {}
+            out.append({
+                'id': item['id'],
+                'created_at': item['created_at'].isoformat(),
+                'name': item['name'],
+                'level': item['level'],
+                'metadata': metadata if isinstance(metadata, dict) else {},
+            })
+        return out
+
+    if factory is None:
+        return _from_ring()
+    try:
+        async with asyncio.timeout(5):
+            async with factory() as session:
+                records = list(
+                    (
+                        await session.execute(
+                            select(DiagnosticEventRow)
+                            .where(DiagnosticEventRow.name.in_(tuple(name_set)))
+                            .order_by(
+                                DiagnosticEventRow.created_at.desc(),
+                                DiagnosticEventRow.id.desc(),
+                            )
+                            .limit(bounded_limit)
+                        )
+                    ).scalars()
+                )
+        out: list[dict[str, Any]] = []
+        for row in records:
+            try:
+                metadata = json.loads(row.details_json)
+            except Exception:
+                metadata = {}
+            out.append({
+                'id': row.id,
+                'created_at': row.created_at.isoformat(),
+                'name': row.name,
+                'level': row.level,
+                'metadata': metadata if isinstance(metadata, dict) else {},
+            })
+        return out
+    except Exception:
+        return _from_ring()

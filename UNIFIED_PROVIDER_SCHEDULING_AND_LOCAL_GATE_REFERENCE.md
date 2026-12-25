@@ -1,6 +1,6 @@
 # 統一供應商資源槽排程器與跨進程排程整理設計參考（I-49）
 
-**Status:** Approved (2026-12-25, implementing, by Antigravity)  
+**Status:** Deployed & Verified (2026-12-25, `bf87f7a`, by Antigravity)  
 **Date:** 2026-12-25 (by Antigravity)  
 **Backlog ID:** `I-49`  
 **Atlas:** [docs/atlas/invariants.md](docs/atlas/invariants.md) §D、[docs/atlas/change-map.md](docs/atlas/change-map.md) §1 / §4 / §13、[docs/atlas/domains/nsfw.md](docs/atlas/domains/nsfw.md)  
@@ -185,6 +185,19 @@ flowchart LR
 6. [x] 收斂 `NsfwLocalExecutionGate`（保留 `local_friendly` 隱含單槽保護）並移除孤兒 `LLMSerialisationGate` 接線
 7. [x] 實作 `ShadowDryRunWorker` `P4` 智能退讓（`+30s` 不扣 `attempt_count`）與 `chat_turn_aux` `is_single_slot` 串行自適應
 8. [x] 補齊單元測試、更新 `docs/atlas/invariants.md`、`FORK_DELTA.md`、`FEATURE_MANUAL.md`、`IDEAS_BACKLOG.md`
-9. [ ] 執行全部測試、`frontend npm run build`、`atlas_check.py`、`fork_delta_check.py`
-10. [ ] Commit／push `local/customizations` → GHCR → Coolify 部署（同步調整 `connector` env `YURALUME_BACKGROUND_BACKEND=postgres`）→ 完整正式機驗證
+9. [x] 執行全部測試、`frontend npm run build`、`atlas_check.py`、`fork_delta_check.py`
+10. [x] Commit／push `local/customizations` → GHCR → Coolify 部署（同步調整 `connector` env `YURALUME_BACKGROUND_BACKEND=postgres`）→ 完整正式機驗證
 11. [ ] 回頭檢視並調整 [STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md](STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md)（`I-48`），接上 `I-49` 的統一資源閘門
+
+---
+
+## 9. Phase 2：Observability「排程與資源槽」監控分頁（2026-12-25，by Antigravity）
+
+為讓管理者直接在 `/admin/observability` 檢視 `I-49` 排程器運作狀態、`background_jobs` 佇列與四容器心跳（零 DB migration）：
+
+- **只讀彙整 API**：`GET /api/v1/admin/observability/scheduling-status`（router 級 `require_admin`、`Cache-Control: no-store`、經 `redact(...)`、不含 prompt／聊天內容），回傳：
+  - `resource_pools`：從已啟用供應商連線（`extract_resource_slot_policy` 非空）與 `ResourceSlotGate.registered_policies()`／`known_pool_keys()` 彙整受限池，呼叫 `ResourceSlotGate.snapshot_pool()` 讀取各槽 `rslot:{h16}:{idx}` 租約與 `rwait:{h16}` 優先級壓力信號。
+  - `recent_gate_events`：讀取近期 `resource_gate.acquired`／`resource_gate.released`／`resource_gate.deferred` 診斷事件（DB 不可用時退回程序內 ring buffer）。
+  - `heartbeats`：讀取 `runtime_process_heartbeats`（標記 `fresh <= 120s`）。
+- **重用既有佇列 API**：`GET /api/v1/admin/background-jobs/stats`、`GET /api/v1/admin/background-jobs/dead`、`POST /api/v1/admin/background-jobs/{job_id}/redrive`。
+- **前端分頁**：新增 lazy-load `frontend/src/components/observability/SchedulingMonitorPanel.vue`，掛入 `ObservabilityPanel.vue` 的 `scheduling` 分頁（含選填 5 秒自動刷新開關、手動刷新、Dead-letter 重送確認與三語系 i18n）。

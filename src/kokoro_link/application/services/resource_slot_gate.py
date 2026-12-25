@@ -625,3 +625,111 @@ class ResourceSlotGate:
                     seconds=self._p2_yield_seconds,
                 )
             await self._publish_local_signal(pool_key)
+
+    def known_pool_keys(self) -> tuple[str, ...]:
+        """Return sorted pool keys configured on or seen by this gate instance."""
+        return tuple(sorted(self._known_pools))
+
+    def registered_policies(self) -> dict[str, ResourceSlotPolicy]:
+        """Return a shallow copy of provider_id -> ResourceSlotPolicy mappings."""
+        return dict(self._provider_policies)
+
+    async def snapshot_pool(
+        self,
+        pool_key: str,
+        *,
+        max_concurrency: int = 1,
+    ) -> dict[str, Any]:
+        """Return a bounded, read-only snapshot of one pool's live slots and pressure."""
+        normalized_pool = (pool_key or "").strip()
+        capacity = max(1, int(max_concurrency))
+        now = self._now()
+        slots: list[dict[str, Any]] = []
+        occupied_slots = 0
+
+        if self._lease_port is not None:
+            for idx in range(capacity):
+                slot_name = slot_lease_name(normalized_pool, idx)
+                cur = None
+                try:
+                    cur = await self._lease_port.current(slot_name)
+                except Exception:
+                    _LOGGER.warning(
+                        "resource_slot_gate: snapshot lease read failed pool=%s slot=%s",
+                        normalized_pool,
+                        idx,
+                    )
+                if cur is not None:
+                    owner_id, epoch, lease_until = cur
+                    until_utc = ensure_utc(lease_until)
+                    occupied = bool(owner_id) and until_utc > now
+                    if occupied:
+                        occupied_slots += 1
+                    slots.append({
+                        "slot_index": idx,
+                        "occupied": occupied,
+                        "owner_id": owner_id if occupied else None,
+                        "epoch": epoch,
+                        "lease_until": until_utc.isoformat() if occupied else None,
+                    })
+                else:
+                    slots.append({
+                        "slot_index": idx,
+                        "occupied": False,
+                        "owner_id": None,
+                        "epoch": None,
+                        "lease_until": None,
+                    })
+        else:
+            local_active_count = len(self._local_active.get(normalized_pool) or {})
+            occupied_slots = min(capacity, local_active_count)
+            for idx in range(capacity):
+                slots.append({
+                    "slot_index": idx,
+                    "occupied": idx < occupied_slots,
+                    "owner_id": self._owner_prefix if idx < occupied_slots else None,
+                    "epoch": None,
+                    "lease_until": None,
+                })
+
+        local_actives = self._local_active.get(normalized_pool) or {}
+        local_waiters = self._local_waiters.get(normalized_pool) or {}
+        local_candidates = [*local_actives.values(), *local_waiters.values()]
+        min_priority: int | None = min(local_candidates) if local_candidates else None
+        active_p0_p1 = any(
+            p <= int(ResourcePriority.P1_INTERACTIVE_MEDIA) for p in local_actives.values()
+        )
+        signal_until: str | None = None
+        last_p0_until: str | None = None
+
+        local_p0 = self._last_p0_until.get(normalized_pool)
+        if local_p0 is not None and local_p0 > now:
+            last_p0_until = local_p0.isoformat()
+
+        hint = await self._read_remote_hint(normalized_pool, use_cache=False)
+        if hint:
+            hint_until = self._parse_iso(hint.get("until"))
+            if hint_until is not None and hint_until > now:
+                signal_until = hint_until.isoformat()
+                if hint.get("active_p0_p1"):
+                    active_p0_p1 = True
+                hint_min = hint.get("min_priority")
+                if isinstance(hint_min, int):
+                    min_priority = hint_min if min_priority is None else min(min_priority, hint_min)
+            hint_p0 = self._parse_iso(hint.get("last_p0_until"))
+            if hint_p0 is not None and hint_p0 > now:
+                if last_p0_until is None or hint_p0 > ensure_utc(datetime.fromisoformat(last_p0_until)):
+                    last_p0_until = hint_p0.isoformat()
+
+        return {
+            "pool_key": normalized_pool,
+            "max_concurrency": capacity,
+            "occupied_slots": occupied_slots,
+            "slots": slots,
+            "active_p0_p1": active_p0_p1,
+            "min_priority": min_priority,
+            "signal_until": signal_until,
+            "last_p0_until": last_p0_until,
+            "local_active_count": len(local_actives),
+            "local_waiter_count": len(local_waiters),
+        }

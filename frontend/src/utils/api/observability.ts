@@ -699,3 +699,150 @@ export async function getPersonaCuriosityFlags(): Promise<PersonaCuriosityFlags>
   )
   return data
 }
+
+// I-49 Phase 2 — Scheduling & Resource Slot Monitor
+
+export interface ResourceSlotState {
+  slot_index: number
+  occupied: boolean
+  owner_id: string | null
+  epoch: number | null
+  lease_until: string | null
+}
+
+export interface ResourcePoolConnectionSummary {
+  id: string
+  runtime_provider_id: string
+  label: string
+  provider: string
+  capabilities: string[]
+  max_concurrency: number
+  timeout_seconds: number | null
+}
+
+export interface ResourcePoolStatus {
+  pool_key: string
+  resource_pool: string | null
+  max_concurrency: number
+  occupied_slots: number
+  slots: ResourceSlotState[]
+  active_p0_p1: boolean
+  min_priority: number | null
+  signal_until: string | null
+  last_p0_until: string | null
+  local_active_count: number
+  local_waiter_count: number
+  connections: ResourcePoolConnectionSummary[]
+}
+
+export interface ResourceGateEventRow {
+  id: string
+  created_at: string
+  name: string
+  level: string
+  metadata: Record<string, unknown>
+}
+
+export interface RuntimeProcessHeartbeat {
+  instance_id: string
+  process_role: string
+  service_name: string
+  health_state: string
+  build_commit_sha: string
+  build_tag: string
+  background_coordinator_alive: boolean
+  durable_worker_alive: boolean
+  connector_runtime_state: string
+  started_at: string
+  last_seen_at: string
+  fresh: boolean
+}
+
+export interface SchedulingStatusResponse {
+  generated_at: string
+  resource_pools: ResourcePoolStatus[]
+  recent_gate_events: ResourceGateEventRow[]
+  heartbeats: RuntimeProcessHeartbeat[]
+}
+
+export interface BackgroundJobShadowCounters {
+  enqueued: number
+  deduped: number
+  claimed: number
+  completed: number
+  skipped: number
+  failed: number
+  lease_lost: number
+}
+
+export interface BackgroundJobLeaseInfo {
+  owner_id: string
+  epoch: number
+  lease_until: string
+  held: boolean
+}
+
+export interface BackgroundJobQueueStats {
+  shadow_enabled: boolean
+  status_counts: Record<string, number>
+  kind_counts: Record<string, number>
+  oldest_queued_age_seconds: number
+  total: number
+  coordinator: BackgroundJobShadowCounters | null
+  worker: BackgroundJobShadowCounters | null
+  lease: BackgroundJobLeaseInfo | null
+}
+
+export interface DeadBackgroundJob {
+  id: string
+  kind: string
+  status: string
+  idempotency_key: string
+  character_id: string | null
+  attempt_count: number
+  max_attempts: number
+  last_error: string | null
+  finished_at: string | null
+  updated_at: string
+}
+
+export interface RedriveJobResult {
+  job_id: string
+  redriven: boolean
+}
+
+export async function getSchedulingStatus(
+  eventLimit = 50,
+): Promise<SchedulingStatusResponse> {
+  const { data } = await axios.get<SchedulingStatusResponse>(
+    `${BASE}/scheduling-status`,
+    { params: { event_limit: eventLimit } },
+  )
+  return data
+}
+
+export async function getBackgroundJobsStats(): Promise<BackgroundJobQueueStats> {
+  const { data } = await axios.get<BackgroundJobQueueStats>(
+    '/api/v1/admin/background-jobs/stats',
+  )
+  return data
+}
+
+export async function listDeadBackgroundJobs(
+  limit = 50,
+): Promise<DeadBackgroundJob[]> {
+  const { data } = await axios.get<DeadBackgroundJob[]>(
+    '/api/v1/admin/background-jobs/dead',
+    { params: { limit } },
+  )
+  return data
+}
+
+export async function redriveBackgroundJob(
+  jobId: string,
+): Promise<RedriveJobResult> {
+  const { data } = await axios.post<RedriveJobResult>(
+    `/api/v1/admin/background-jobs/${encodeURIComponent(jobId)}/redrive`,
+  )
+  return data
+}

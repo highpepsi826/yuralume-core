@@ -61,6 +61,10 @@ import UsageCostCalculator from '@/components/observability/UsageCostCalculator.
 const CostModelingPanel = defineAsyncComponent(
   () => import('@/components/observability/CostModelingPanel.vue'),
 )
+const SchedulingMonitorPanel = defineAsyncComponent(
+  () => import('@/components/observability/SchedulingMonitorPanel.vue'),
+)
+const schedulingPanelRef = ref<{ refresh: () => Promise<void> } | null>(null)
 import { useAuth } from '@/composables/useAuth'
 import { useLocale } from '@/composables/useLocale'
 import { formatRelativeTime } from '@/i18n/formatters'
@@ -77,7 +81,7 @@ const { t } = useI18n()
 const { locale } = useLocale()
 const { isAdmin } = useAuth()
 
-type SubTab = 'turns' | 'usage' | 'costModeling' | 'funnel' | 'curiosity' | 'emotions' | 'subsystemHealth' | 'latency' | 'settings'
+type SubTab = 'turns' | 'usage' | 'costModeling' | 'funnel' | 'curiosity' | 'emotions' | 'subsystemHealth' | 'latency' | 'scheduling' | 'settings'
 
 const subTab = ref<SubTab>('turns')
 
@@ -403,6 +407,7 @@ async function refresh() {
   else if (subTab.value === 'emotions') await loadEmotions()
   else if (subTab.value === 'subsystemHealth') await loadSubsystemHealth()
   else if (subTab.value === 'latency') await loadLatency()
+  else if (subTab.value === 'scheduling') await schedulingPanelRef.value?.refresh()
   else if (subTab.value === 'settings') await loadQuietHours()
 }
 
@@ -586,6 +591,10 @@ refresh()
         :class="['subtab', { active: subTab === 'latency' }]"
         @click="subTab = 'latency'"
       >{{ t('observabilityPanel.tabs.latency') }}</button>
+      <button
+        :class="['subtab', { active: subTab === 'scheduling' }]"
+        @click="subTab = 'scheduling'"
+      >{{ t('observabilityPanel.tabs.scheduling') }}</button>
       <button
         :class="['subtab', { active: subTab === 'settings' }]"
         @click="subTab = 'settings'"
@@ -1158,6 +1167,11 @@ refresh()
         </tbody>
       </table>
       <div v-if="latencyLoading" class="loading">{{ t('common.state.loading') }}</div>
+    </section>
+
+    <!-- Scheduling & resource slot monitor (I-49 Phase 2) -->
+    <section v-if="subTab === 'scheduling'" class="sub-section">
+      <SchedulingMonitorPanel ref="schedulingPanelRef" />
     </section>
 
     <!-- Settings: quiet hours -->
