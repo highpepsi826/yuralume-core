@@ -32,6 +32,10 @@ from kokoro_link.application.services.cloud_action_billing_service import (
 from kokoro_link.application.services.feature_keys import (
     FEATURE_IMAGE_PORTRAIT,
 )
+from kokoro_link.contracts.resource_gate import (
+    ResourcePriority,
+    resource_priority_scope,
+)
 from kokoro_link.application.services.subscription_access_guard import (
     SubscriptionAccessGuard,
 )
@@ -445,12 +449,13 @@ class CharacterImageService:
             quoted_price_cr=quoted_price_cr,
             character_origin=character.origin_official_card_id,
         ):
-            return await self._generate_portrait(
-                character,
-                positive=positive,
-                aspect=aspect,
-                is_primary_init=is_primary_init,
-            )
+            with resource_priority_scope(ResourcePriority.P1_INTERACTIVE_MEDIA):
+                return await self._generate_portrait(
+                    character,
+                    positive=positive,
+                    aspect=aspect,
+                    is_primary_init=is_primary_init,
+                )
 
     async def _generate_portrait(
         self,

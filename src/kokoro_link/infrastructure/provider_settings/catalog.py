@@ -529,6 +529,30 @@ def list_provider_catalog() -> tuple[ProviderCatalogEntry, ...]:
             "settings that point at the old id fall back to the default."
         ),
     )
+    max_concurrency = ProviderFieldSpec(
+        key="max_concurrency",
+        label="Max concurrency",
+        kind="number",
+        placeholder="unlimited",
+        advanced=True,
+        hint=(
+            "Leave blank for cloud APIs (unlimited, zero queuing overhead). "
+            "Set 1 for a single-slot local model so interactive chat preempts "
+            "background tasks without timeouts (range: 1–32)."
+        ),
+    )
+    resource_pool = ProviderFieldSpec(
+        key="resource_pool",
+        label="Shared resource pool",
+        kind="text",
+        placeholder="independent (leave blank)",
+        advanced=True,
+        hint=(
+            "Optional pool slug (a-z, 0-9, -, _, max 32 chars, e.g. local-gpu). "
+            "Connections sharing the same pool name share concurrency slots; "
+            "leave blank to keep this connection independent."
+        ),
+    )
     return (
         ProviderCatalogEntry(
             id="openai",
@@ -639,6 +663,8 @@ def list_provider_catalog() -> tuple[ProviderCatalogEntry, ...]:
                 comfyui_workflow_file,
                 comfyui_lora_dir,
                 timeout_seconds,
+                max_concurrency,
+                resource_pool,
                 connection_slug,
             ),
             model_catalog_mode="manual",
@@ -665,6 +691,8 @@ def list_provider_catalog() -> tuple[ProviderCatalogEntry, ...]:
                 comfyui_use_character_refs,
                 comfyui_default_negative,
                 timeout_seconds,
+                max_concurrency,
+                resource_pool,
                 connection_slug,
             ),
             model_catalog_mode="manual",
@@ -853,6 +881,9 @@ def list_provider_catalog() -> tuple[ProviderCatalogEntry, ...]:
                 reasoning_effort,
                 extra_request_params,
                 strip_think_tags,
+                timeout_seconds,
+                max_concurrency,
+                resource_pool,
                 connection_slug,
             ),
             model_catalog_mode="manual",
@@ -876,6 +907,9 @@ def list_provider_catalog() -> tuple[ProviderCatalogEntry, ...]:
                 reasoning_effort,
                 extra_request_params,
                 strip_think_tags,
+                timeout_seconds,
+                max_concurrency,
+                resource_pool,
                 connection_slug,
             ),
             model_catalog_mode="manual",
@@ -891,6 +925,8 @@ def list_provider_catalog() -> tuple[ProviderCatalogEntry, ...]:
                 required_base_url,
                 required_default_model,
                 timeout_seconds,
+                max_concurrency,
+                resource_pool,
                 connection_slug,
             ),
             model_catalog_mode="manual",

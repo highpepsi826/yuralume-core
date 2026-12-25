@@ -896,3 +896,21 @@ warm／neutral 增量；其餘模式行為不變。
 | frontend / i18n / tests | `frontend/src/utils/api/system.ts`、`frontend/src/components/NsfwModeTargetSetting.vue`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts`、`tests/unit/test_nsfw_mode_optimization_i47.py`、`tests/unit/test_nsfw_mode_routes.py`、`tests/unit/test_prompt_builder_state_behavior.py`、`tests/unit/prompt_golden/` |
 
 **相關 reference：** `NSFW_MODE_OPTIMIZATION_REFERENCE.md`
+
+---
+
+### F-40 — 統一供應商資源槽排程器（`ResourceSlotGate`）與跨進程排程整理（I-49）
+
+**類型：** infrastructure / scheduling / llm / media / i18n
+**狀態：** KEEP
+
+依據 2026-12-25 盤點與 owner 確認，在不新增 DB migration（`alembic_version` 維持 `r3l4ev0l10066`）前提下，將分散於 4 個容器的 LLM／Image／Embedder 並發與優先權收斂至統一供應商出口閘門（`UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md`）：（1）**連線層資源欄位**：`catalog.py` 於 `custom_openai_compatible`、`local_openai_compatible`、`comfyui`、`comfyui_workflow`、`custom_media_gateway` 新增選填 `max_concurrency`（`1..32`）與 `resource_pool`（slug `a-z0-9_-`），並於 `custom_openai_compatible`／`local_openai_compatible` 開放既有規範鍵 `timeout_seconds`（`10..1800`，接入 `OpenAICompatibleChatModel`）；`provider_connection_service.py` 驗證範圍，三語系 locales 補齊欄位說明；留空即維持雲端零開銷直通；（2）**跨進程 `ResourceSlotGate` 與 `P0–P4`**：重用 `background_runtime_leases`（`rslot:{h16}:{idx}`，90s TTL＋30s 心跳續期＋`asyncio.shield` 釋放）與 `app_runtime_settings`（`rwait:{h16}` 跨進程優先權信號），內建 per-task `_HELD_POOLS` 可重入守衛防死鎖，無 DB lease 時退回程序內 `asyncio.Condition`；（3）**Adapter 出口包裹**：新增 `GatedChatModel`（串流開啟 prefill 前持鎖、克隆覆寫保留包裹）、`GatedImageProvider`、`GatedEmbedder`；（4）**舊閘門收斂與上游整理**：`NsfwLocalExecutionGate` 委派至 `ResourceSlotGate`（維持 `local_friendly=True` 隱含單槽保護）；卸除孤兒 `LLMSerialisationGate` 接線並標註 deprecated；`release_claim` 擴充選填 `due_at`，`ShadowDryRunWorker` 遇 `P0`/`P1` 忙線將 `P4` 任務延後 `+30s` 且不扣 `attempt_count`；`WorldEventScheduler` 掛 `P4`；`chat_turn_aux` Wave 2 在 `is_single_slot=True` 時自動改串行；各主要入口補齊 `resource_priority_scope`；部署端同步將 Coolify `connector` 改為 `YURALUME_BACKGROUND_BACKEND=postgres`。
+
+| 層 | 檔案 |
+|---|---|
+| contracts | `src/kokoro_link/contracts/resource_gate.py`、`src/kokoro_link/contracts/background_jobs.py`、`src/kokoro_link/contracts/image_profile.py` |
+| application | `src/kokoro_link/application/services/resource_slot_gate.py`、`src/kokoro_link/application/services/nsfw_local_gate.py`、`src/kokoro_link/application/services/background_shadow_worker.py`、`src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/application/services/chat_turn_aux.py`、`src/kokoro_link/application/services/messaging_dispatcher.py`、`src/kokoro_link/application/services/durable_chat_executor.py`、`src/kokoro_link/application/services/world_event_scheduler.py`、`src/kokoro_link/application/services/pending_follow_up_release.py`、`src/kokoro_link/application/services/fusion_story_service.py`、`src/kokoro_link/application/services/branching_drama_service.py`、`src/kokoro_link/application/services/character_image_service.py`、`src/kokoro_link/application/services/provider_connection_service.py` |
+| infrastructure / api / bootstrap | `src/kokoro_link/infrastructure/llm/gated_model.py`、`src/kokoro_link/infrastructure/llm/openai_compatible.py`、`src/kokoro_link/infrastructure/llm/priority_gate.py`、`src/kokoro_link/infrastructure/image/gated_provider.py`、`src/kokoro_link/infrastructure/image/profile_registry.py`、`src/kokoro_link/infrastructure/embedder/gated_embedder.py`、`src/kokoro_link/infrastructure/provider_settings/catalog.py`、`src/kokoro_link/infrastructure/provider_settings/adapter_builders.py`、`src/kokoro_link/infrastructure/provider_settings/runtime_sync.py`、`src/kokoro_link/infrastructure/persistence/sa_background_jobs.py`、`src/kokoro_link/infrastructure/repositories/in_memory_background_jobs.py`、`src/kokoro_link/infrastructure/tools/comfyui/tool.py`、`src/kokoro_link/api/routes/chat.py`、`src/kokoro_link/bootstrap/container.py` |
+| frontend / i18n / tests | `frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts`、`tests/unit/test_resource_slot_gate_i49.py` |
+
+**相關 reference：** `UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md`

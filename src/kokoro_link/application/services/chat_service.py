@@ -273,6 +273,10 @@ from kokoro_link.contracts.llm import (
 from kokoro_link.application.services.nsfw_local_gate import (
     NsfwLocalExecutionGate,
 )
+from kokoro_link.contracts.resource_gate import (
+    ResourcePriority,
+    resource_priority_scope,
+)
 from kokoro_link.application.services.self_repetition_store import (
     DEFAULT_HINT_MAX_USES,
     DEFAULT_HINT_TTL_SECONDS,
@@ -1716,8 +1720,21 @@ class ChatService:
                 else None
             ),
         )
-        if local_friendly_bg:
-            async with self._nsfw_local_gate.background(timeout_seconds=timeout_sec):
+        with resource_priority_scope(ResourcePriority.P2_TURN_FOLLOWUP):
+            if local_friendly_bg:
+                async with self._nsfw_local_gate.background(
+                    timeout_seconds=timeout_sec,
+                    provider_id=getattr(model, "provider_id", None),
+                ):
+                    safe_user, safe_assistant = await self._with_nsfw_safe_summaries(
+                        character=character,
+                        conversation_id=conversation_id,
+                        user_message=user_message,
+                        assistant_message=assistant_message,
+                        model=bg_model,
+                        model_id=model_id,
+                    )
+            else:
                 safe_user, safe_assistant = await self._with_nsfw_safe_summaries(
                     character=character,
                     conversation_id=conversation_id,
@@ -1726,15 +1743,6 @@ class ChatService:
                     model=bg_model,
                     model_id=model_id,
                 )
-        else:
-            safe_user, safe_assistant = await self._with_nsfw_safe_summaries(
-                character=character,
-                conversation_id=conversation_id,
-                user_message=user_message,
-                assistant_message=assistant_message,
-                model=bg_model,
-                model_id=model_id,
-            )
         user_unchanged = (
             user_message is None
             or safe_user is None
@@ -3810,7 +3818,10 @@ class ChatService:
         )
         if stream_local_friendly and nsfw_target is not None:
             _fg_timeout = float(nsfw_target.request_timeout_seconds or 300.0)
-            _fg_gate_cm = self._nsfw_local_gate.foreground(timeout_seconds=_fg_timeout)
+            _fg_gate_cm = self._nsfw_local_gate.foreground(
+                timeout_seconds=_fg_timeout,
+                provider_id=getattr(tuned_stream_model, "provider_id", None),
+            )
             await _fg_gate_cm.__aenter__()
             try:
                 token_stream, stream_capture, sent_prompt = await _stream_capturing(
@@ -5475,6 +5486,7 @@ class ChatService:
                     if _tool_local_friendly and _tool_nsfw_target is not None:
                         async with self._nsfw_local_gate.foreground(
                             timeout_seconds=float(_tool_nsfw_target.request_timeout_seconds or 300.0),
+                            provider_id=getattr(tuned_model, "provider_id", None),
                         ):
                             generated_text, trace = await _generate_capturing(
                                 tuned_model,
@@ -8678,15 +8690,19 @@ class ChatService:
             _pt_local_friendly = bool(
                 _pt_nsfw_target is not None and _pt_nsfw_target.local_friendly
             )
-            if _pt_local_friendly:
-                _pt_timeout = float(
-                    _pt_nsfw_target.request_timeout_seconds or 300.0
-                    if _pt_nsfw_target is not None else 300.0
-                )
-                async with self._nsfw_local_gate.background(timeout_seconds=_pt_timeout):
+            with resource_priority_scope(ResourcePriority.P2_TURN_FOLLOWUP):
+                if _pt_local_friendly:
+                    _pt_timeout = float(
+                        _pt_nsfw_target.request_timeout_seconds or 300.0
+                        if _pt_nsfw_target is not None else 300.0
+                    )
+                    async with self._nsfw_local_gate.background(
+                        timeout_seconds=_pt_timeout,
+                        provider_id=(_pt_nsfw_target.llm_provider_id if _pt_nsfw_target is not None else None),
+                    ):
+                        result = await self._post_turn_processor.process(**kwargs)
+                else:
                     result = await self._post_turn_processor.process(**kwargs)
-            else:
-                result = await self._post_turn_processor.process(**kwargs)
         except Exception as exc:
             _LOGGER.exception("Post-turn processing crashed")
             await self._record_turn_safely(TurnRecordingDraft(

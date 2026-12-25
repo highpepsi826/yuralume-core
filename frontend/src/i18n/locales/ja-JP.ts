@@ -5371,6 +5371,16 @@ export const messages: MessageSchema = {
           placeholder: '例：relay-b',
           hint: '同じ provider の接続を複数併用する場合にのみ入力します——例えば中継業者の API キーごとに使えるモデルが違うケースです。スラッグは model セレクターに表示される id の一部になる（custom_openai_compatible__relay-b）ため、短い半角英数字にし、保存後の変更は避けてください。古い id を指している設定は既定値に戻ります。',
         },
+        max_concurrency: {
+          label: '最大同時実行数（空欄＝無制限）',
+          placeholder: '無制限',
+          hint: 'クラウド API は空欄のままにしてください（キューなし・オーバーヘッドゼロ）。ローカルの単一スロットモデルでは 1 を設定すると、対話チャットがバックグラウンド処理に優先しタイムアウトを防げます（範囲：1–32）。',
+        },
+        resource_pool: {
+          label: '共有リソースプール（任意）',
+          placeholder: '独立（空欄）',
+          hint: '任意のスラッグ（小文字英数字・-・_、最大 32 文字、例：local-gpu）。同じプール名の接続は同時実行スロットを共有します。空欄の場合はこの接続を独立して制御します。',
+        },
         // 名前を共有しつつ意味が provider ごとに異なるフィールドキー用の
         // per-preset 上書き（詳細は catalogLabels.ts の
         // providerFieldLabel / providerFieldHint を参照）。管理画面が

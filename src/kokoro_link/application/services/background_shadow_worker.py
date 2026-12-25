@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from kokoro_link.application.services.background_shadow_coordinator import (
     SOCIAL_TICK_KIND,
@@ -36,11 +36,29 @@ from kokoro_link.contracts.background_jobs import (
     JobOutcome,
 )
 from kokoro_link.contracts.clock import ClockPort, ensure_utc
+from kokoro_link.contracts.due_jobs import (
+    PENDING_FOLLOW_UP_IMAGE_RELEASE_KIND,
+    PENDING_FOLLOW_UP_RELEASE_KIND,
+    POST_TURN_KIND,
+)
 from kokoro_link.contracts.execution_mode import MODE_DISTRIBUTED, RuntimeOwnershipPort
 from kokoro_link.contracts.operator_profile import OperatorProfileRepositoryPort
 from kokoro_link.contracts.repositories import CharacterRepositoryPort
+from kokoro_link.contracts.resource_gate import (
+    ResourcePriority,
+    ResourceSlotGatePort,
+    resource_priority_scope,
+)
+from kokoro_link.infrastructure.observability.runtime_diagnostics import event
 
 _LOGGER = logging.getLogger(__name__)
+
+_DEFAULT_DEFER_ON_BUSY_SECONDS = 30
+_HIGH_PRIORITY_WORKER_KINDS = frozenset({
+    POST_TURN_KIND,
+    PENDING_FOLLOW_UP_RELEASE_KIND,
+    PENDING_FOLLOW_UP_IMAGE_RELEASE_KIND,
+})
 
 _DEFAULT_LOOP_SECONDS = 2.0
 _DEFAULT_CLAIM_LIMIT = 8
@@ -97,6 +115,8 @@ class ShadowDryRunWorker:
         execution_concurrency: int = _DEFAULT_EXECUTION_CONCURRENCY,
         mode_cache_ttl_seconds: float = 0.0,
         capability_caps: dict[str, int] | None = None,
+        resource_slot_gate: ResourceSlotGatePort | None = None,
+        defer_on_busy_seconds: int = _DEFAULT_DEFER_ON_BUSY_SECONDS,
     ) -> None:
         self._queue = queue
         self._characters = character_repository
@@ -122,6 +142,8 @@ class ShadowDryRunWorker:
         # pure dry-run shadow claims uncapped so its work set still mirrors the
         # coordinator 1:1 for the §14 comparison).
         self._capability_caps = capability_caps or None
+        self._resource_slot_gate = resource_slot_gate
+        self._defer_on_busy_seconds = max(1, int(defer_on_busy_seconds))
         self._hold_seconds = max(0.0, dry_run_hold_seconds)
         self._clock = clock
         self._counters = ShadowCounters()
@@ -134,6 +156,10 @@ class ShadowDryRunWorker:
         Applied only when the worker executes (dry-run claims uncapped). ``None``
         or empty disables the filter."""
         self._capability_caps = caps or None
+
+    def set_resource_slot_gate(self, gate: ResourceSlotGatePort | None) -> None:
+        """Attach the shared ``ResourceSlotGate`` for P4 busy-pool deferral (I-49)."""
+        self._resource_slot_gate = gate
 
     def enable_execution(
         self,
@@ -354,14 +380,47 @@ class ShadowDryRunWorker:
             await self._fail_backoff(job, exc, claim_now, refresh)
             return
         assert self._execution_runner is not None
-        disposition = await self._execution_runner.execute(
-            job,
-            would_run=would_run,
-            skip_reason=skip_reason,
-            now=claim_now,
-            worker_id=self._worker_id,
-            lease_seconds=lease_seconds,
+        is_high_priority_kind = job.kind in _HIGH_PRIORITY_WORKER_KINDS
+        # I-49: defer P4 background chain jobs (+30s, zero attempt penalty)
+        # when a constrained local pool is busy with P0/P1 foreground traffic.
+        if (
+            self._resource_slot_gate is not None
+            and job.priority >= 3
+            and not is_high_priority_kind
+        ):
+            if await self._resource_slot_gate.has_high_priority_pressure(
+                max_priority=ResourcePriority.P1_INTERACTIVE_MEDIA,
+            ):
+                defer_now = self._finish_now(claim_now, refresh)
+                released = await self._queue.release_claim(
+                    job.id,
+                    self._worker_id,
+                    now=defer_now,
+                    due_at=defer_now + timedelta(seconds=self._defer_on_busy_seconds),
+                )
+                event(
+                    "resource_gate.deferred",
+                    job_id=job.id,
+                    job_kind=job.kind,
+                    defer_seconds=self._defer_on_busy_seconds,
+                    released=released,
+                )
+                return
+
+        job_priority = (
+            ResourcePriority.P2_TURN_FOLLOWUP
+            if is_high_priority_kind
+            else ResourcePriority.P4_BACKGROUND_MAINTENANCE
         )
+        with resource_priority_scope(job_priority):
+            disposition = await self._execution_runner.execute(
+                job,
+                would_run=would_run,
+                skip_reason=skip_reason,
+                now=claim_now,
+                worker_id=self._worker_id,
+                lease_seconds=lease_seconds,
+            )
         await self._apply_disposition(job, disposition, claim_now, refresh)
 
     async def _apply_disposition(

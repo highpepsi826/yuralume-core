@@ -75,6 +75,10 @@ from kokoro_link.application.services.character_activity_anchor import (
     CharacterActivityAnchor,
 )
 from kokoro_link.application.services.character_service import CharacterService
+from kokoro_link.contracts.resource_gate import (
+    ResourcePriority,
+    resource_priority_scope,
+)
 from kokoro_link.application.services.cloud_action_billing_service import (
     ActionChargeHandle,
     CloudActionBillingService,
@@ -736,25 +740,26 @@ class BranchingDramaService:
                 ACTION_BRANCHING_DRAMA_INTERACT,
             ),
         ):
-            drama_writing_style = await read_branching_drama_writing_style(
-                self._runtime_settings_repository, drama.id,
-            )
-            response, advance_hint = await self._respond_with_language(
-                node=current_node,
-                briefs=briefs,
-                previous_turns=session.turns[:-1] if session.turns else (),
-                exchanges=existing_exchanges,
-                player_input=player_input,
-                operator_primary_language=operator_primary_language,
-                operator_position=drama.operator_position,
-                operator_note=drama.operator_note,
-                writing_style=drama_writing_style,
-            )
+            with resource_priority_scope(ResourcePriority.P0_INTERACTIVE_CHAT):
+                drama_writing_style = await read_branching_drama_writing_style(
+                    self._runtime_settings_repository, drama.id,
+                )
+                response, advance_hint = await self._respond_with_language(
+                    node=current_node,
+                    briefs=briefs,
+                    previous_turns=session.turns[:-1] if session.turns else (),
+                    exchanges=existing_exchanges,
+                    player_input=player_input,
+                    operator_primary_language=operator_primary_language,
+                    operator_position=drama.operator_position,
+                    operator_note=drama.operator_note,
+                    writing_style=drama_writing_style,
+                )
 
-            session = session.with_exchange(
-                player_input=player_input, response=response,
-            )
-            await self._repo.save_session(session)
+                session = session.with_exchange(
+                    player_input=player_input, response=response,
+                )
+                await self._repo.save_session(session)
         await self._mark_cast_engaged(characters)
         return session, response, advance_hint
 
@@ -810,7 +815,10 @@ class BranchingDramaService:
             # The scope is entered even without a charge — as an explicit
             # *clear*, so an uncharged advance cannot inherit somebody else's
             # reservation and have its calls waived against it.
-            with interaction_scope(charge.context if charge else None):
+            with (
+                interaction_scope(charge.context if charge else None),
+                resource_priority_scope(ResourcePriority.P0_INTERACTIVE_CHAT),
+            ):
                 children_list = await self._ensure_children_exist(
                     current_node, drama,
                     operator_primary_language=operator_primary_language,
@@ -1455,7 +1463,10 @@ class BranchingDramaService:
             try:
                 if not prefetchable:
                     return
-                with interaction_scope(charge.context if charge else None):
+                with (
+                    interaction_scope(charge.context if charge else None),
+                    resource_priority_scope(ResourcePriority.P3_STUDIO_BATCH),
+                ):
                     await self._run_prefetch(
                         node, drama, max_depth,
                         operator_primary_language=operator_primary_language,
@@ -1692,7 +1703,10 @@ class BranchingDramaService:
         try:
             # Entered even without a charge — as an explicit *clear*, so an
             # unbilled redraw cannot inherit somebody else's reservation.
-            with interaction_scope(charge.context if charge else None):
+            with (
+                interaction_scope(charge.context if charge else None),
+                resource_priority_scope(ResourcePriority.P1_INTERACTIVE_MEDIA),
+            ):
                 url = await self._render_scene_image(
                     node, ctx, object_key=object_key,
                 )
@@ -2092,7 +2106,10 @@ class BranchingDramaService:
         pipeline that could not be billed cannot inherit an unrelated scope
         left behind by whatever spawned it and have its calls waived for free.
         """
-        with interaction_scope(charge.context if charge else None):
+        with (
+            interaction_scope(charge.context if charge else None),
+            resource_priority_scope(ResourcePriority.P3_STUDIO_BATCH),
+        ):
             return await runner
 
     async def _finalize_job(

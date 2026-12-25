@@ -41,6 +41,7 @@ sources:
   - src/kokoro_link/application/services/fusion_story_writer.py
   - src/kokoro_link/application/services/fusion_story_critic.py
   - src/kokoro_link/application/services/fusion_story_polisher.py
+  - src/kokoro_link/application/services/branching_drama_service.py
   - src/kokoro_link/application/services/branching_drama_director.py
   - src/kokoro_link/application/services/branching_drama_critic.py
   - src/kokoro_link/application/services/branching_drama_polisher.py
@@ -53,6 +54,7 @@ sources:
 symbols:
   - src/kokoro_link/application/services/feature_keys.py::FEATURE_GROUP_MEMBERS
   - src/kokoro_link/application/services/active_llm_provider.py::PreferenceBackedActiveLLMProvider
+  - src/kokoro_link/application/services/active_llm_provider.py::_read_nsfw_target
   - src/kokoro_link/application/services/chat_service.py::ChatService
   - src/kokoro_link/infrastructure/prompt/sections/order.py::SECTION_ORDER
   - src/kokoro_link/infrastructure/post_turn/llm_processor.py::LLMPostTurnProcessor
@@ -93,6 +95,7 @@ symbols:
   - src/kokoro_link/application/services/fusion_story_writer.py::FusionStoryWriter
   - src/kokoro_link/application/services/fusion_story_critic.py::FusionStoryCritic
   - src/kokoro_link/application/services/fusion_story_polisher.py::FusionStoryPolisher
+  - src/kokoro_link/application/services/branching_drama_service.py::BranchingDramaService
   - src/kokoro_link/application/services/branching_drama_director.py::_build_narrate_prompt
   - src/kokoro_link/application/services/branching_drama_director.py::_build_scene_response_prompt
   - src/kokoro_link/application/services/branching_drama_critic.py::BranchingDramaCritic
@@ -673,6 +676,12 @@ PG integration suite。
 - 分歧劇場（Branching Drama）：`FusionCharacterBriefBuilder.build_persona_only`（**跳過記憶庫，隔離聊天歷史**）→ `branching/planner_root.txt` / `planner_children.txt` → `branching_drama_director.py::_build_narrate_prompt`（接入 `FICTION_PROSE_LINES`＋文風區塊＋`studio_sampling`）→ `branching_drama_critic.py::BranchingDramaCritic`（`branching/critic.txt`，單輪，接入聲線指紋、`fiction_evidence.py` 與 AI 腔審稿維度）→ `branching_drama_polisher.py::BranchingDramaPolisher`（`branching/polisher.txt`，整段重寫，接入精簡去 AI 腔、文風區塊與 `studio_sampling`）。玩家即時互動回合走 `branching_drama_director.py::_build_scene_response_prompt`（已補入精簡去 AI 腔與文風區塊；仍**無 Critic／Polisher 複審且不套用 `studio_sampling`**）。
 - 劇情弧場景（Story Arc）：`data/prompts/story/beat_scene_writer.txt`、`expander_scene.txt`（已補入 15–25 字俐落短中句、壓低 `……` 與防 AI 腔紀律，保留絕對日期規則）。
 - 文風與採樣（全案零 migration）：`infrastructure/prompt/studio_writing_style.py::StudioWritingStyle`（預設 `web_novel` 明快網文節奏，支援自訂指引與 Few-Shot 樣本）＋ `application/services/studio_writing_style_store.py`（重用 `app_runtime_settings` `studio_style:` 隔離前綴存個人預設與個別作品鎖定快照，`GET/PUT /api/v1/studio/writing-style`）；管理端獨立保守採樣 `site.studio_sampling`（`StudioSamplingRuntimeConfig`、`SITE_SETTINGS_HOT_GROUPS`）經 `infrastructure/prompt/studio_sampling.py::generate_with_studio_sampling` 僅套用散文寫作／潤稿路徑。
+
+**NSFW 路由與本地單槽執行現況（查證於 `1d1027b`，2026-12-25，by Antigravity）：**
+- **LLM 路由不吃 NSFW mode**：`active_llm_provider.py::_read_nsfw_target` 在 `character is None` 時一律回 `None`。創作專區全部 8 個 LLM 執行器（`FusionStoryPlanner`／`Writer`／`Critic`／`Polisher`、`BranchingDramaPlanner`／`Director`／`Critic`／`Polisher`）呼叫 `ModelResolver.generate()` 或 `studio_sampling.py::generate_with_studio_sampling()` 時**皆未傳入 `character`**，因此即使開啟全域 NSFW mode，所有創作文字生成仍走正常路由；唯獨 `BranchingDramaService._generate_node_image` 傳入 `character=ctx.characters[0]`，所以生圖會跟隨 NSFW 圖片設定（形成「圖切 NSFW／停圖、文留正常路由」的不一致）。
+- **執行位置與鎖**：`FusionStoryService` 與 `BranchingDramaService` 均在 `app` API 進程內以 `asyncio.create_task` 執行，僅以 per-target `StudioExecutionLease`（TTL 120s，防多副本重跑同一作品）保護，**未接入 `NsfwLocalExecutionGate`**，故與聊天前台或多個創作任務間無跨任務單槽排隊。
+- **短篇小說（Fusion Story）呼叫與逾時瓶頸**：`plan`（預設 8 幕／6,400 字）＋ `write_all`（串行 8 幕，每幕完即寫 DB checkpoint）＋ `_stage_polish`（Critic-first 最多 3 輪；進 `polish_whole` 會要求單次輸出 6,400–10,000+ 字全文，在非串流 `read=300s` 下極易超時／截斷；進 `polish_spot` 每輪最多 10 段逐一重寫，全流程可達 10–42 次長文本 LLM 呼叫）。
+- **分歧劇場（Branching Drama）並發與預抓瓶頸**：建立時 `_generate_layer` 以 `_OUTLINE_CONCURRENCY = 5` 用 `asyncio.gather` 並發打 5 筆 LLM（預抓 `OUTLINE_PREFETCH_DEPTH = 2` 層），並串行預生 `IMAGE_PREFETCH_DEPTH = 2` 層共 4 張場景圖（與本地 LLM 共用 VRAM 易打架）；玩家每次選分支須串行等待 `narrate` → `critic` → `polisher`（3 次阻塞呼叫）並立刻在背景 `_spawn(_run_prefetch)` 預抓往下 2 層子樹大綱與圖片，與 `respond_in_scene`／`classify` 互搶單槽本地模型。
 
 **不可違反：**
 - `BranchingDrama` 必須維持 `build_persona_only` 隔離聊天記憶（`voice_summary()` 亦僅含人設欄位）。

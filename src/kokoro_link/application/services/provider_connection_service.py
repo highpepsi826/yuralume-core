@@ -5,6 +5,7 @@ from __future__ import annotations
 from kokoro_link.infrastructure.observability.runtime_diagnostics import event
 
 import asyncio
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -41,6 +42,9 @@ from kokoro_link.infrastructure.security.provider_secret_cipher import (
     ProviderSecretCipher,
     ProviderSecretCipherError,
 )
+
+
+_RESOURCE_POOL_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 
 class ProviderConnectionError(ValueError):
@@ -822,6 +826,50 @@ class ProviderConnectionService:
                 value = value.strip()
             if value in ("", None):
                 continue
+            if normalized_key == "max_concurrency":
+                if isinstance(value, bool):
+                    raise ProviderConnectionError(
+                        "max_concurrency must be an integer between 1 and 32",
+                    )
+                try:
+                    parsed_int = int(value)
+                except (TypeError, ValueError) as exc:
+                    raise ProviderConnectionError(
+                        "max_concurrency must be an integer between 1 and 32",
+                    ) from exc
+                if isinstance(value, float) and parsed_int != value:
+                    raise ProviderConnectionError(
+                        "max_concurrency must be an integer between 1 and 32",
+                    )
+                if not (1 <= parsed_int <= 32):
+                    raise ProviderConnectionError(
+                        "max_concurrency must be an integer between 1 and 32",
+                    )
+                value = parsed_int
+            elif normalized_key == "resource_pool":
+                slug = str(value).strip().lower()
+                if not _RESOURCE_POOL_SLUG_RE.match(slug):
+                    raise ProviderConnectionError(
+                        "resource_pool must be 1-32 lowercase letters, digits, "
+                        "hyphens, or underscores",
+                    )
+                value = slug
+            elif normalized_key == "timeout_seconds":
+                if isinstance(value, bool):
+                    raise ProviderConnectionError(
+                        "timeout_seconds must be an integer between 10 and 1800",
+                    )
+                try:
+                    parsed_timeout = int(value)
+                except (TypeError, ValueError) as exc:
+                    raise ProviderConnectionError(
+                        "timeout_seconds must be an integer between 10 and 1800",
+                    ) from exc
+                if not (10 <= parsed_timeout <= 1800):
+                    raise ProviderConnectionError(
+                        "timeout_seconds must be an integer between 10 and 1800",
+                    )
+                value = parsed_timeout
             if entry.id == "custom_openai_compatible" and normalized_key in {
                 "video_size", "video_duration_seconds",
             }:

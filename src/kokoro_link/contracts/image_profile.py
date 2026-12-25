@@ -121,6 +121,10 @@ class ImageProfile:
     comfyui: ComfyProfileConfig | None = None
     comfyui_workflow: ComfyWorkflowProfileConfig | None = None
     openai: OpenAIProfileConfig | None = None
+    # I-49 optional provider-level concurrency & shared resource pool knobs.
+    # Leaving both None keeps cloud providers unwrapped (zero overhead).
+    max_concurrency: int | None = None
+    resource_pool: str | None = None
 
     def __post_init__(self) -> None:
         pid = (self.id or "").strip()

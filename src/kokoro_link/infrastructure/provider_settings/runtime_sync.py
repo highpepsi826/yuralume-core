@@ -22,7 +22,9 @@ from kokoro_link.bootstrap.settings import AppSettings, TTSSettings
 from kokoro_link.contracts.image_profile import ImageProfile
 from kokoro_link.contracts.provider_settings import ProviderConnection
 from kokoro_link.contracts.video_profile import VideoProfile
+from kokoro_link.infrastructure.embedder.gated_embedder import GatedEmbedder
 from kokoro_link.infrastructure.embedder.null import NullEmbedder
+from kokoro_link.infrastructure.llm.gated_model import GatedChatModel
 from kokoro_link.infrastructure.tools.websearch import WebSearchTool
 from kokoro_link.infrastructure.provider_settings import adapter_builders
 from kokoro_link.infrastructure.provider_settings.adapter_builders import (  # noqa: F401 — re-exported for routes/tests
@@ -446,7 +448,14 @@ async def _build_llm_model(
         raise ValueError("stored secret cannot be decrypted") from exc
     # Row→adapter mapping lives in adapter_builders (shared with the
     # live probe) so probe and runtime can never diverge.
-    return adapter_builders.build_chat_model(row, secret)
+    model = adapter_builders.build_chat_model(row, secret)
+    policy = adapter_builders.extract_resource_slot_policy(row)
+    gate = getattr(container, "resource_slot_gate", None)
+    if gate is not None:
+        gate.record_provider_policy(runtime_provider_id(row), policy)
+    if model is not None and gate is not None and policy is not None:
+        return GatedChatModel(model, gate=gate, policy=policy)
+    return model
 
 
 async def _sync_image_profiles(container: ServiceContainer) -> None:
@@ -627,6 +636,12 @@ async def _sync_embedding_backend(container: ServiceContainer) -> None:
         backend = adapter_builders.build_embedder(row, secret)
         if backend is None:
             return
+        policy = adapter_builders.extract_resource_slot_policy(row)
+        gate = getattr(container, "resource_slot_gate", None)
+        if gate is not None:
+            gate.record_provider_policy(f"embedding:{runtime_provider_id(row)}", policy)
+        if gate is not None and policy is not None:
+            backend = GatedEmbedder(backend, gate=gate, policy=policy)
         set_backend(backend)
         _claim_db_ownership(embedder)
         await service.record_runtime_status(row.id, error=None)

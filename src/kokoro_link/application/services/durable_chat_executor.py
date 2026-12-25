@@ -21,6 +21,10 @@ from kokoro_link.contracts.durable_chat_execution import (
     DurableChatRecoveryRequiredError,
     DurableChatRetryableError,
 )
+from kokoro_link.contracts.resource_gate import (
+    ResourcePriority,
+    resource_priority_scope,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -100,7 +104,8 @@ class DurableChatCommandExecutor:
             return result
 
         try:
-            outcome = await self._handler(command, heartbeat=heartbeat)
+            with resource_priority_scope(ResourcePriority.P0_INTERACTIVE_CHAT):
+                outcome = await self._handler(command, heartbeat=heartbeat)
             if not isinstance(outcome, DurableChatExecutionOutcome):
                 raise TypeError(
                     "durable chat handler must return "

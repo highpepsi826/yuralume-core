@@ -31,6 +31,10 @@ from kokoro_link.contracts.image_profile import (
     ImageProfile,
 )
 from kokoro_link.contracts.provider_settings import ProviderConnection
+from kokoro_link.contracts.resource_gate import (
+    ResourceSlotPolicy,
+    resolve_pool_key,
+)
 from kokoro_link.contracts.video_profile import (
     ExternalVideoApiProfileConfig,
     VideoProfile,
@@ -305,6 +309,38 @@ def _optional_secret(secret: dict[str, Any], key: str) -> str | None:
 
 
 # ---------------------------------------------------------------------------
+# resource slot policy (I-49)
+# ---------------------------------------------------------------------------
+
+
+def extract_resource_slot_policy(
+    row: ProviderConnection,
+) -> ResourceSlotPolicy | None:
+    """Build a ``ResourceSlotPolicy`` only when concurrency or pooling is set.
+
+    Cloud connections leaving both ``max_concurrency`` and ``resource_pool``
+    blank return ``None`` so runtime sync leaves their adapters unwrapped.
+    """
+    max_concurrency = _config_optional_int(row, "max_concurrency")
+    resource_pool = _config_optional_str(row, "resource_pool")
+    if max_concurrency is None and resource_pool is None:
+        return None
+    effective_max = (
+        max(1, min(32, max_concurrency))
+        if max_concurrency is not None
+        else 1
+    )
+    return ResourceSlotPolicy(
+        pool_key=resolve_pool_key(
+            runtime_provider_id=runtime_provider_id(row),
+            resource_pool=resource_pool,
+        ),
+        max_concurrency=effective_max,
+        request_timeout_seconds=_config_optional_int(row, "timeout_seconds"),
+    )
+
+
+# ---------------------------------------------------------------------------
 # llm
 # ---------------------------------------------------------------------------
 
@@ -385,6 +421,12 @@ def build_chat_model(
                 row, "extra_request_params",
             ),
             strip_think_tags=_config_bool(row, "strip_think_tags", False),
+            request_timeout_seconds=(
+                float(t)
+                if row.provider in {"custom_openai_compatible", "local_openai_compatible"}
+                and (t := _config_optional_int(row, "timeout_seconds")) is not None
+                else None
+            ),
         )
     return None
 
@@ -621,6 +663,8 @@ def build_image_profile(
             provider=_config_str(row, "provider", provider),
             timeout_seconds=float(_config_int(row, "timeout_seconds", 180)),
         ),
+        max_concurrency=_config_optional_int(row, "max_concurrency"),
+        resource_pool=_config_optional_str(row, "resource_pool"),
     )
 
 
@@ -647,6 +691,8 @@ def build_comfyui_profile(row: ProviderConnection) -> ImageProfile:
                 _config_int(row, "timeout_seconds", 180),
             ),
         ),
+        max_concurrency=_config_optional_int(row, "max_concurrency"),
+        resource_pool=_config_optional_str(row, "resource_pool"),
     )
 
 
@@ -722,6 +768,8 @@ def build_comfyui_workflow_profile(
             ),
             headers=_build_comfyui_workflow_headers(secret),
         ),
+        max_concurrency=_config_optional_int(row, "max_concurrency"),
+        resource_pool=_config_optional_str(row, "resource_pool"),
     )
 
 

@@ -32,6 +32,10 @@ from kokoro_link.contracts.generation_trigger import (
     generation_trigger_scope,
 )
 from kokoro_link.contracts.repositories import CharacterRepositoryPort
+from kokoro_link.contracts.resource_gate import (
+    ResourcePriority,
+    resource_priority_scope,
+)
 
 _LOGGER = logging.getLogger(__name__)
 _DEFAULT_INGEST_INTERVAL = 30 * 60.0
@@ -145,11 +149,17 @@ class WorldEventScheduler:
 
                 now_t = loop.time()
                 if now_t >= self._next_ingest_at:
-                    with generation_trigger_scope(GenerationTrigger.BACKGROUND):
+                    with (
+                        generation_trigger_scope(GenerationTrigger.BACKGROUND),
+                        resource_priority_scope(ResourcePriority.P4_BACKGROUND_MAINTENANCE),
+                    ):
                         await self._safe_ingest()
                     self._next_ingest_at = now_t + self._ingest_interval
                 if now_t >= self._next_curate_at:
-                    with generation_trigger_scope(GenerationTrigger.BACKGROUND):
+                    with (
+                        generation_trigger_scope(GenerationTrigger.BACKGROUND),
+                        resource_priority_scope(ResourcePriority.P4_BACKGROUND_MAINTENANCE),
+                    ):
                         await self._safe_curate()
                     self._next_curate_at = now_t + self._curate_interval
         except asyncio.CancelledError:

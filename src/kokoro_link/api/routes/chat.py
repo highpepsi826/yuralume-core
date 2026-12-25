@@ -24,6 +24,10 @@ from kokoro_link.api.routes._cloud_errors import (
     insufficient_credits_guard,
 )
 from kokoro_link.api.routes._uploads import ensure_allowed_upload_content_type
+from kokoro_link.contracts.resource_gate import (
+    ResourcePriority,
+    resource_priority_scope,
+)
 from kokoro_link.application.dto.character import CharacterResponse
 from kokoro_link.application.dto.chat import (
     DEFAULT_CONVERSATION_PAGE_SIZE,
@@ -896,7 +900,10 @@ async def send_chat_message(
             detail="Character not found",
         )
     try:
-        with insufficient_credits_guard():
+        with (
+            insufficient_credits_guard(),
+            resource_priority_scope(ResourcePriority.P0_INTERACTIVE_CHAT),
+        ):
             return await container.chat_service.send_message(
                 payload, current_user_id=current_user_id,
             )
@@ -955,7 +962,10 @@ async def send_chat_message_stream(
             detail="Character not found",
         )
     try:
-        with insufficient_credits_guard():
+        with (
+            insufficient_credits_guard(),
+            resource_priority_scope(ResourcePriority.P0_INTERACTIVE_CHAT),
+        ):
             token_stream, finalizer = (
                 await container.chat_service.send_message_stream(
                     payload, current_user_id=current_user_id,
@@ -1002,11 +1012,12 @@ async def send_chat_message_stream(
     # lease / charge / drain slot lives in the relay, which is also what makes
     # the release single-owner — the double-release window between this
     # ``finally`` and a shielded finalize no longer exists.
-    relay = TurnStreamRelay(
-        token_stream,
-        finalizer,
-        timeout_seconds=getattr(finalizer, "detached_timeout_seconds", None),
-    ).start()
+    with resource_priority_scope(ResourcePriority.P0_INTERACTIVE_CHAT):
+        relay = TurnStreamRelay(
+            token_stream,
+            finalizer,
+            timeout_seconds=getattr(finalizer, "detached_timeout_seconds", None),
+        ).start()
 
     async def event_generator() -> AsyncIterator[str]:
         try:

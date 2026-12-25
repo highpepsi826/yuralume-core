@@ -282,15 +282,21 @@ class BackgroundJobQueuePort(Protocol):
         ...
 
     async def release_claim(
-        self, job_id: str, worker_id: str, *, now: datetime,
+        self,
+        job_id: str,
+        worker_id: str,
+        *,
+        now: datetime,
+        due_at: datetime | None = None,
     ) -> bool:
-        """Hand an **unstarted** claim back to the queue (GD0 graceful stop).
+        """Hand an **unstarted** claim back to the queue (GD0 graceful stop / I-49 defer).
 
-        Undoes the claim exactly: back to ``queued`` at the same ``due_at``,
+        Undoes the claim exactly: back to ``queued`` (at the same ``due_at``, or
+        at the caller-supplied ``due_at`` when deferring a busy-pool job),
         lease cleared, and the attempt *refunded* — nothing ran, so charging it
-        would let a rolling restart walk a job toward ``dead``. A surviving
-        worker can then pick the job up immediately instead of waiting out the
-        lease TTL.
+        would let a rolling restart or busy-pool defer walk a job toward ``dead``.
+        A surviving worker can then pick the job up at ``due_at`` instead of
+        waiting out the lease TTL.
 
         Only the current lease owner with a still-valid lease succeeds
         (``False`` otherwise, no state change): an expired lease may already

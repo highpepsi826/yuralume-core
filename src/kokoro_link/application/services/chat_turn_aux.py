@@ -369,10 +369,16 @@ async def load_turn_aux_context(
             recent_messages=register_recent_messages,
         )
 
-    persona_curiosity_plan, register_profile = await asyncio.gather(
-        _maybe_curiosity(),
-        _maybe_register(),
-    )
+    if getattr(main_model, "is_single_slot", False):
+        # I-49: avoid self-contention on single-slot local models (applies to
+        # NORMAL mode too whenever the target provider declares max_concurrency=1).
+        persona_curiosity_plan = await _maybe_curiosity()
+        register_profile = await _maybe_register()
+    else:
+        persona_curiosity_plan, register_profile = await asyncio.gather(
+            _maybe_curiosity(),
+            _maybe_register(),
+        )
 
     return TurnAuxContext(
         image_recognition_context=image_recognition_context,

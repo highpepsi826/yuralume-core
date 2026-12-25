@@ -5300,6 +5300,16 @@ export const messages = {
           placeholder: '例如 relay-b',
           hint: '只有當你要同時保留同一個 provider 的多組連線時才需要填——例如中轉商的不同 API key 各自對應不同模型。代號會成為 model 選單裡那個 id 的一部分（custom_openai_compatible__relay-b），所以請用簡短英數字，且存檔後不要再改名：指向舊 id 的設定會退回預設。',
         },
+        max_concurrency: {
+          label: '最大並發數（留空＝雲端無上限）',
+          placeholder: '無上限',
+          hint: '雲端 API 請留空（零排隊開銷、直接放行）。本地單槽模型請填 1，前台聊天就會自動優先於背景任務並避免逾時（範圍：1–32）。',
+        },
+        resource_pool: {
+          label: '共用資源池代號（選填）',
+          placeholder: '獨立連線（留空）',
+          hint: '選填 slug（小寫英數字、- 或 _，最多 32 字，例如 local-gpu）。填入相同池名的連線會共用並發槽位互斥；留空代表此連線獨立計算。',
+        },
         // Per-preset overrides for field keys that are DELIBERATELY
         // shared across providers with different wire semantics — see
         // catalogLabels.ts providerFieldLabel/providerFieldHint. Each

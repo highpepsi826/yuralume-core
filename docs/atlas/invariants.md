@@ -14,12 +14,37 @@ sources:
   - src/kokoro_link/contracts/inbound_receipts.py
   - src/kokoro_link/infrastructure/persistence/models.py
   - src/kokoro_link/infrastructure/security/provider_secret_cipher.py
+  - src/kokoro_link/bootstrap/process_roles.py
+  - src/kokoro_link/contracts/due_jobs.py
+  - src/kokoro_link/contracts/resource_gate.py
+  - src/kokoro_link/application/services/resource_slot_gate.py
+  - src/kokoro_link/application/services/nsfw_local_gate.py
+  - src/kokoro_link/infrastructure/llm/gated_model.py
+  - src/kokoro_link/infrastructure/image/gated_provider.py
+  - src/kokoro_link/infrastructure/embedder/gated_embedder.py
+  - src/kokoro_link/infrastructure/llm/priority_gate.py
+  - src/kokoro_link/application/services/background_shadow_worker.py
+  - src/kokoro_link/application/services/world_event_scheduler.py
+  - src/kokoro_link/application/services/telegram_polling_service.py
   - scripts/check_clock_guard.py
 symbols:
   - src/kokoro_link/domain/entities/conversation.py::MessageContentMode
   - src/kokoro_link/domain/value_objects/content_flow.py::sanitize_messages_for_tolerance
   - src/kokoro_link/contracts/clock.py::ensure_utc
   - src/kokoro_link/infrastructure/security/provider_secret_cipher.py::ProviderSecretCipher
+  - src/kokoro_link/bootstrap/process_roles.py::matrix_for_role
+  - src/kokoro_link/contracts/due_jobs.py::DEFAULT_CAPABILITY_CAPS
+  - src/kokoro_link/contracts/resource_gate.py::ResourcePriority
+  - src/kokoro_link/contracts/resource_gate.py::resource_priority_scope
+  - src/kokoro_link/application/services/resource_slot_gate.py::ResourceSlotGate
+  - src/kokoro_link/application/services/nsfw_local_gate.py::NsfwLocalExecutionGate
+  - src/kokoro_link/infrastructure/llm/gated_model.py::GatedChatModel
+  - src/kokoro_link/infrastructure/image/gated_provider.py::GatedImageProvider
+  - src/kokoro_link/infrastructure/embedder/gated_embedder.py::GatedEmbedder
+  - src/kokoro_link/infrastructure/llm/priority_gate.py::LLMSerialisationGate
+  - src/kokoro_link/application/services/background_shadow_worker.py::ShadowDryRunWorker
+  - src/kokoro_link/application/services/world_event_scheduler.py::WorldEventScheduler
+  - src/kokoro_link/application/services/telegram_polling_service.py::TelegramPollingService
   - scripts/check_clock_guard.py::find_violations
 ---
 
@@ -96,6 +121,23 @@ symbols:
 | feed 貼文身分是 `(character_id, source)`；重播不得覆寫 | HARD | `models.py:1673-1677` |
 | 可能重複計費的投遞／claim 一律偏向丟棄，不偏向重跑 | CONVENTION | `contracts/inbound_receipts.py:41-47` |
 | 禁止併發執行 Alembic | CONVENTION | `AGENTS.md` §Hosted Development |
+
+### 跨進程排程與統一資源槽閘門（`I-49`，2026-12-25，by Antigravity）
+
+正式機（Coolify）透過 `matrix_for_role` 啟動 4 個獨立容器（`app`、`coordinator`、`worker`、`connector`），且 4 個進程皆可能發出 LLM／媒體呼叫。`I-49` 在不新增 DB migration 的前提下建立統一供應商資源槽排程層：
+
+- **統一跨進程閘門 `ResourceSlotGate`**（`application/services/resource_slot_gate.py`）：重用 `background_runtime_leases`（`SABackgroundCoordinatorLease`）以 `rslot:{h16}:{idx}` 租約（預設 `ttl=90s`、`30s` 背景心跳續期、`asyncio.shield` 釋放）搭配 `app_runtime_settings` 的 `rwait:{h16}` 跨進程優先權信號；無 DB 租約埠時退回程序內 `asyncio.Condition`。
+- **可重入不變式**：以 `contextvars`（`_HELD_POOLS`）追蹤目前 asyncio task 已持有的池鍵，避免外層服務鎖（例如 `NsfwLocalExecutionGate`）與內層 adapter 包裹（`GatedChatModel`）同池巢狀死鎖。
+- **雲端零開銷不變式**：只有連線設定了 `max_concurrency` 或 `resource_pool` 時，`runtime_sync` 與 `ImageProfileRegistry` 才會以 `GatedChatModel`／`GatedImageProvider`／`GatedEmbedder` 包裹 adapter；未設定的雲端連線一律回傳原始 adapter，零排隊開銷、零額外 DB 查詢。
+- **串流時序不變式**：`GatedChatModel.generate_stream` 必須在開啟上游串流／prefill **前**取得槽位，直到讀完、拋錯或 `aclose()` 才釋放；`with_*_overrides`／`with_supports_vision`／`with_model` 克隆後必須保留閘門包裹。
+- **五級 `ResourcePriority`（`contextvars`，預設 `P4`）**：`P0_INTERACTIVE_CHAT`（WebUI／Telegram／DurableChat／分歧劇場互動）＞ `P1_INTERACTIVE_MEDIA`（`/pic`、手動重繪肖像與場景）＞ `P2_TURN_FOLLOWUP`（`post_turn`、safe summary、`pending_follow_up_release`；剛跑完 `P0` 時預設禮讓 `3s`）＞ `P3_STUDIO_BATCH`（短篇／分歧劇場背景產生與預抓）＞ `P4_BACKGROUND_MAINTENANCE`（背景排程鏈、`WorldEventScheduler`）。
+- **舊閘門收斂**：`NsfwLocalExecutionGate` 委派至 `ResourceSlotGate`（目標未填 `max_concurrency` 時仍隱含單槽保護以維持 `I-47` 相容）；孤兒 `LLMSerialisationGate` 已自 `container.py` 卸除並標註 deprecated。
+- **上游排程整理**：
+  - `ShadowDryRunWorker` 執行 `P4` 背景鏈任務（`priority >= 3` 且非 `post_turn`／`pending_follow_up_*`）前若偵測到受限池存在 `P0`/`P1` 壓力，透過 `release_claim(..., due_at=now+30s)` 退讓重排且不扣 `attempt_count`。
+  - `WorldEventScheduler` 的定時 ingest／curate 以 `P4_BACKGROUND_MAINTENANCE` 範圍執行。
+  - `chat_turn_aux.load_turn_aux_context` 在 `main_model.is_single_slot=True` 時將 Wave 2 改為串行（一般模式亦生效）。
+  - Coolify `connector` 服務對齊 `YURALUME_BACKGROUND_BACKEND=postgres`（不啟動 coordinator／worker 迴圈，改將 Telegram `post_turn` 派送至 `worker`）。
+  - 既有 `DEFAULT_CAPABILITY_CAPS`（`llm=3`、`image=1`、`video_poll=8`）與 `StudioExecutionLease` 維持作為外層佇列／作品防重複保護。
 
 ## E. 時間
 

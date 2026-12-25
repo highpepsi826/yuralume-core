@@ -72,6 +72,10 @@ from kokoro_link.application.services.character_activity_anchor import (
     CharacterActivityAnchor,
 )
 from kokoro_link.application.services.character_service import CharacterService
+from kokoro_link.contracts.resource_gate import (
+    ResourcePriority,
+    resource_priority_scope,
+)
 from kokoro_link.application.services.cloud_action_billing_service import (
     ActionChargeHandle,
     CloudActionBillingService,
@@ -814,7 +818,10 @@ class FusionStoryService:
         pipeline that could not be billed cannot inherit an unrelated scope
         left behind by whatever spawned it and have its calls waived for free.
         """
-        with interaction_scope(charge.context if charge else None):
+        with (
+            interaction_scope(charge.context if charge else None),
+            resource_priority_scope(ResourcePriority.P3_STUDIO_BATCH),
+        ):
             return await runner
 
     async def _finalize_job(

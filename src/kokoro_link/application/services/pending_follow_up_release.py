@@ -54,6 +54,10 @@ from kokoro_link.contracts.background_jobs import (
     ClaimedJob,
 )
 from kokoro_link.contracts.clock import ClockPort, ensure_utc
+from kokoro_link.contracts.resource_gate import (
+    ResourcePriority,
+    resource_priority_scope,
+)
 from kokoro_link.contracts.due_jobs import (
     PENDING_FOLLOW_UP_IMAGE_RELEASE_KIND,
     PENDING_FOLLOW_UP_RELEASE_KIND,
@@ -414,11 +418,12 @@ class PendingFollowUpReleaseHandler:
         # release does not, so it hands a GPU-bound fulfilment over to the image
         # kind; a job OF that image kind was claimed under the ceiling and runs the
         # invocation itself. Deferring again there would be an infinite hand-off.
-        released = await self._dispatcher.release_row(
-            row,
-            now=resolved_now,
-            defer_capabilities=job.kind not in _CAPABILITY_RELEASE_KINDS.values(),
-        )
+        with resource_priority_scope(ResourcePriority.P2_TURN_FOLLOWUP):
+            released = await self._dispatcher.release_row(
+                row,
+                now=resolved_now,
+                defer_capabilities=job.kind not in _CAPABILITY_RELEASE_KINDS.values(),
+            )
         return ReleaseHandlerResult(
             executed=released,
             reason="released" if released else "not_released",

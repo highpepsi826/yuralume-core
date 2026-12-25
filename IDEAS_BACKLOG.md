@@ -3,7 +3,7 @@
 This file collects brainstormed ideas and development notes for this local
 fork. It is shared by Claude Code, Codex, and Antigravity.
 
-- **Next ID: I-48** (never reuse any active, archived, or retired ID).
+- **Next ID: I-50** (never reuse any active, archived, or retired ID).
 - Completed, merged, and parked items (plus older Change Log entries) are
   archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md` (read-only history).
 
@@ -78,6 +78,8 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-45 | Speech diversity, anti-template rhythm rotation, sampling/retry bump, and natural Chinese prose (AI-prose detox) across chat & proactive | Chat / Proactive / Prompt / LLM | in-progress | 2 | `SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md` | 2026-12-19 |
 | I-46 | Studio (short stories, branching drama, story-arc scenes) AI-prose detox, character voice preservation in Critic/Polisher, fiction cadence evidence, and optional style anchor | Studio / Prompt / LLM | in-progress | - | `STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md` | 2026-12-19 |
 | I-47 | NSFW mode optimization: female-oriented proactive pacing without OOC, stage/messaging split, template customization, interference suppression, dedicated sampling, PF-08 summary retry, optional Telegram toggle | NSFW / Prompt / LLM / Messaging | in-progress | - | `NSFW_MODE_OPTIMIZATION_REFERENCE.md` | 2026-12-25 |
+| I-48 | Creator Studio (Fusion Story & Branching Drama) NSFW mode support & single-slot local model rescheduling (hybrid + standalone local-only) | Studio / NSFW / LLM / Scheduling | designed | - | `STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md` | 2026-12-25 |
+| I-49 | Unified provider-scoped resource slot gate (P0–P4 cross-process scheduling) and connector/coordinator/worker schedule consolidation for local models | Infrastructure / Scheduling / LLM / Media | in-progress | 1 | `UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md` | 2026-12-25 |
 
 ## Priority Rationale
 
@@ -449,11 +451,28 @@ Group notes:
 - 設計文件（`Status: Implemented & Verified`）：[NSFW_MODE_OPTIMIZATION_REFERENCE.md](NSFW_MODE_OPTIMIZATION_REFERENCE.md)（Phases 1–5 實作與驗證完成，待 deploy 後供 owner 試玩驗收）。
 - 相關：`docs/atlas/domains/nsfw.md`、`NSFW_INTIMACY_DIRECTION_REFERENCE.md`、`PENDING_FIXES.md`（`PF-08`）。 (by Antigravity)
 
+### I-48 創作專區（短篇小說／分歧劇場）NSFW 支援與本地單槽重新排程
+
+- 痛點（2026-12-25 程式碼查證）：8 個創作 LLM 執行器皆未傳 `character` 導致 `active_llm_provider._read_nsfw_target` 恆回 `None`（但分歧劇場生圖有傳，造成文圖路由不一致）；無作品級 NSFW 標記且受全域 30m TTL 影響；短篇 `polish_whole` 單次 6,400–10,000+ 字易超時（全流程 10–42 次呼叫）；分歧劇場 `_OUTLINE_CONCURRENCY=5`、預抓 2 層大綱＋4 張圖搶 VRAM 且每次選擇 3 連擊阻塞；未接入單槽排隊。
+- 已拍板決策（`Q1`–`Q4`）：(1) 短篇小說與分歧劇場一起改；(2) 支援「雲端結構＋本地正文」混合模式，同時保證純本地單槽也能獨立跑通；(3) 短篇本地採直出（1 次規劃＋N 次撰寫，0 輪潤稿）；(4) 分歧劇場保留自動預生圖但一次只生 1 張，且 NSFW 設 `image_profile_id=None` 時嚴格不出圖不 fallback。零 DB migration。
+- 設計文件（`Status: Draft`）：[STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md](STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md)（已暫存，待全系統排程／並發架構盤點定案後再排入實作）。
+- 相關：`docs/atlas/change-map.md` §13、`docs/atlas/invariants.md` §D、`I-46`、`I-47`。 (by Antigravity)
+
+### I-49 統一供應商資源槽排程器與跨進程排程整理
+
+- 痛點（2026-12-25 盤點）：正式機 4 容器皆直接打 LLM／媒體服務，且背後有 6 套互不相通的鎖／上限（`LLMSerialisationGate` 僅接 `persona_dream`、`NsfwLocalExecutionGate` 僅限 NSFW 聊天、`coordinator` `WorldEventScheduler` 繞過 `worker`、`connector` 仍設 `YURALUME_BACKGROUND_BACKEND=embedded`、`post_turn`／`pending_follow_up` 豁免 `DEFAULT_CAPABILITY_CAPS`、`ShadowDryRunWorker` 預設 2 並發且與 `DurableChatWorker` 各自跑）。
+- 設計（零 DB migration）：(1) 在 LLM／Image／Embedder provider 連線新增選填 `max_concurrency`、`resource_pool`、`request_timeout_seconds`（雲端留空零開銷直通，預設各連線獨立計算槽位）；(2) Adapter 出口統一跨進程 `ResourceSlotGate`（重用 `background_runtime_leases` 原子 SQL CAS＋30s 心跳續期＋`P0–P4` `contextvars` 優先權與串流開啟前持鎖），收斂 `NsfwLocalExecutionGate` 與孤兒 `LLMSerialisationGate`；(3) `worker` 對 `P4` 忙線退讓 `+30s`（不扣重試）、`WorldEventScheduler` 掛 `P4`、Coolify `connector` 改 `YURALUME_BACKGROUND_BACKEND=postgres`、`chat_turn_aux` Wave 2 在單槽自動改串行。
+- 設計文件（`Status: Approved`，實作部署中）：[UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md](UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md)（完成後再依實況調整並接上 `I-48`）。
+- 相關：`docs/atlas/invariants.md` §D、`I-47`、`I-48`。 (by Antigravity)
+
 ## Change Log
 
 Earlier Change Log entries (2026-10-21 through 2026-12-13 `I-40 → done`) are
 archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 
+- 2026-12-25 Implemented `I-49` (`F-40`, `UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md`) across all 3 layers (zero DB migration): unified cross-process `ResourceSlotGate` on `background_runtime_leases` (`P0`–`P4`, heartbeat renewal, re-entrancy guard), `GatedChatModel`/`GatedImageProvider`/`GatedEmbedder` (zero overhead when unset), `max_concurrency`/`resource_pool`/`timeout_seconds` catalog + validation + 3-locale i18n, `NsfwLocalExecutionGate` convergence + orphan `LLMSerialisationGate` removal, `ShadowDryRunWorker` P4 `+30s` busy-defer, `WorldEventScheduler` P4 scope, `chat_turn_aux` single-slot Wave 2 serialization; moved `I-49` to `in-progress` pending deploy & owner playtest. (by Antigravity)
+- 2026-12-25 Added `I-49` (`designed`, priority 1) and drafted [UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md](UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md) (3-layer unified cross-process `ResourceSlotGate` on `background_runtime_leases` w/ P0–P4 priority, heartbeat renewal, zero-overhead cloud pass-through, optional `resource_pool`, worker P4 `+30s` defer, `WorldEventScheduler` P4 scoping, `connector` `BACKGROUND_BACKEND=postgres` alignment, converging `NsfwLocalExecutionGate` & orphan `LLMSerialisationGate`; zero DB migration); bumped `Next ID: I-50`; awaiting owner approval before implementation. (by Antigravity)
+- 2026-12-25 Added `I-48` (`designed`) and saved [STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md](STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md) capturing owner decisions `Q1`–`Q4` (both Fusion Story & Branching Drama, hybrid + standalone local-only, Fusion direct-output 0 polish rounds, Branching serial 1-at-a-time auto-prefetch images honoring `image_profile_id=None`); bumped `Next ID: I-49`; paused pending full-system scheduling/concurrency review. (by Antigravity)
 - 2026-12-25 Implemented & verified `I-47` (`F-39`, `NSFW_MODE_OPTIMIZATION_REFERENCE.md`, Phases 1–5: 6 externalized female-oriented NSFW templates w/ stage/messaging split & proactive foreplay, bare numeric state + boundary template, compact intimate register, footer anchor, interference suppression, `novelty_gate` Option A, `NsfwModeTarget` sampling/`local_friendly`/limits + Admin UI + 3-locale i18n, `LLMNsfwSafeSummarizer` retry + `nsfw.safe_summary` event + batched JSON w/ serial fallback clearing `PF-08`, `NsfwLocalExecutionGate` CAS lease w/ foreground priority wrapping stream open/prefill, lean context `13,306 -> 5,229` chars, Telegram `/nsfw` commands; also caught & fixed `build_parts()` missing `nsfw_local_friendly` and `schedule.py::_schedule` undefined `_loc`); moved `I-47` to `in-progress` pending deploy & owner playtest. (by Antigravity)
 - 2026-12-25 Refined `I-47` (`NSFW_MODE_OPTIMIZATION_REFERENCE.md`) against owner's actual Strata `qwen3.8-flash-next-sc117-abliterated-iq3_xxs` specs (32K resident KV / 64K max, 6000-token reasoning budget, `IQ3_XXS`): locked `L1`, bumped lean context defaults to `12` messages / `8` memories, documented disabling reasoning override to prevent timeout/over-deliberation, and tightened §4.1 prompts into positive high-density `IQ3_XXS`-friendly phrasing; awaiting final go-ahead on `L3`. (by Antigravity)
 - 2026-12-25 Updated `I-47` (`NSFW_MODE_OPTIMIZATION_REFERENCE.md`): locked `Q1`–`Q5` decisions (Phases 1–3 + 4A/4B all in, strengthened foreplay & female sensory stimulation, `novelty_gate` Option A, `/nsfw` command approved, 30m TTL unchanged) and added **Phase 5 (local single-slot model friendly mode)** backed by code audit (7–13 calls/turn → 3 serial calls w/ batched safe-summary, CAS lease single-slot gate w/ foreground priority, lean context 13k–24k → 4.5k–7.5k chars preserving KV-cache, unlock streaming when image disabled + configurable `max_tokens`/`request_timeout_seconds`); awaiting final sign-off on `L1`–`L3`. (by Antigravity)

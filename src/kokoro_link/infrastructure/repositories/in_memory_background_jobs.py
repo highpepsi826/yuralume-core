@@ -292,7 +292,12 @@ class InMemoryBackgroundJobQueue(BackgroundJobQueuePort):
             return True
 
     async def release_claim(
-        self, job_id: str, worker_id: str, *, now: datetime,
+        self,
+        job_id: str,
+        worker_id: str,
+        *,
+        now: datetime,
+        due_at: datetime | None = None,
     ) -> bool:
         now = ensure_utc(now)
         async with self._mutex:
@@ -302,9 +307,11 @@ class InMemoryBackgroundJobQueue(BackgroundJobQueuePort):
             assert rec is not None
             rec.status = JobStatus.QUEUED
             # The claim charged an attempt but nothing ran — refund it so a
-            # graceful stop never pushes a job closer to ``dead``. ``due_at``
-            # is left alone: the job is ready right now for the next worker.
+            # graceful stop or busy-pool defer never pushes a job closer to
+            # ``dead``. ``due_at`` shifts only when explicitly deferred.
             rec.attempt_count = max(0, rec.attempt_count - 1)
+            if due_at is not None:
+                rec.due_at = ensure_utc(due_at)
             rec.lease_owner = None
             rec.lease_until = None
             rec.claimed_at = None

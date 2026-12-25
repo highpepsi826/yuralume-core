@@ -88,6 +88,10 @@ from kokoro_link.contracts.repositories import (
     CharacterRepositoryPort,
     ConversationRepositoryPort,
 )
+from kokoro_link.contracts.resource_gate import (
+    ResourcePriority,
+    resource_priority_scope,
+)
 from kokoro_link.domain.entities.channel_binding import ChannelBinding
 from kokoro_link.domain.entities.conversation import Conversation
 from kokoro_link.domain.entities.messaging_account import (
@@ -404,7 +408,8 @@ class MessagingDispatcher:
         while True:
             attempt += 1
             try:
-                return await self._chat.send_message(request)
+                with resource_priority_scope(ResourcePriority.P0_INTERACTIVE_CHAT):
+                    return await self._chat.send_message(request)
             except ConversationBusyError:
                 if attempt >= self._busy_retry_attempts:
                     raise

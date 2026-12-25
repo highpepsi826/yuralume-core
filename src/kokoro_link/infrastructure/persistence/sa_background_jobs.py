@@ -348,9 +348,24 @@ class SABackgroundJobQueue:
             return result.rowcount == 1
 
     async def release_claim(
-        self, job_id: str, worker_id: str, *, now: datetime,
+        self,
+        job_id: str,
+        worker_id: str,
+        *,
+        now: datetime,
+        due_at: datetime | None = None,
     ) -> bool:
         now = ensure_utc(now)
+        values = {
+            "status": JobStatus.QUEUED.value,
+            "attempt_count": BackgroundJobRow.attempt_count - 1,
+            "lease_owner": None,
+            "lease_until": None,
+            "claimed_at": None,
+            "updated_at": now,
+        }
+        if due_at is not None:
+            values["due_at"] = ensure_utc(due_at)
         async with self._session_factory() as session:
             # Same conditional-UPDATE shape as ``complete``: the WHERE clause
             # re-validates lease ownership atomically, so a concurrent reclaim
@@ -366,14 +381,7 @@ class SABackgroundJobQueue:
                     BackgroundJobRow.lease_owner == worker_id,
                     BackgroundJobRow.lease_until >= now,
                 )
-                .values(
-                    status=JobStatus.QUEUED.value,
-                    attempt_count=BackgroundJobRow.attempt_count - 1,
-                    lease_owner=None,
-                    lease_until=None,
-                    claimed_at=None,
-                    updated_at=now,
-                ),
+                .values(**values),
             )
             await session.commit()
             return result.rowcount == 1

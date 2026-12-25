@@ -191,6 +191,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         reasoning_dialect: str = REASONING_DIALECT_CHAT_TEMPLATE,
         extra_request_params: dict | None = None,
         strip_think_tags: bool = False,
+        request_timeout_seconds: float | None = None,
     ) -> None:
         self.provider_id = provider_id
         self.supports_vision = supports_vision
@@ -236,7 +237,15 @@ class OpenAICompatibleChatModel(ChatModelPort):
         self._reasoning_dialect = reasoning_dialect
         self._extra_request_params = extra_request_params
         self._sampling_overrides: SamplingOverrides | None = None
-        self._request_timeout: httpx.Timeout = _REQUEST_TIMEOUT
+        if request_timeout_seconds is not None and request_timeout_seconds > 0:
+            self._request_timeout: httpx.Timeout = httpx.Timeout(
+                connect=10.0,
+                read=float(request_timeout_seconds),
+                write=30.0,
+                pool=10.0,
+            )
+        else:
+            self._request_timeout = _REQUEST_TIMEOUT
         self._strip_think_tags = strip_think_tags
         self._models_cache: list[str] | None = None
         self._models_cache_at: float = 0.0

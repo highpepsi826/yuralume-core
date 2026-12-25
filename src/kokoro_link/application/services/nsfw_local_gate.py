@@ -20,11 +20,17 @@ from typing import Any, AsyncIterator
 from uuid import uuid4
 
 from kokoro_link.contracts.clock import ClockPort, ensure_utc
+from kokoro_link.contracts.resource_gate import (
+    ResourcePriority,
+    ResourceSlotGatePort,
+    resource_priority_scope,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 _LEASE_KEY = "nsfw_local_slot:lease"
 _FG_ACTIVE_KEY = "nsfw_local_slot:fg_active"
+_DEFAULT_IMPLICIT_POOL_KEY = "provider:nsfw_local_default"
 _DEFAULT_BG_DELAY_SECONDS = 4.0
 _POLL_INTERVAL_SECONDS = 0.5
 _DEFAULT_TIMEOUT_SECONDS = 300.0
@@ -32,7 +38,15 @@ _LEASE_GRACE_SECONDS = 30.0
 
 
 class NsfwLocalExecutionGate:
-    """Single-slot lease gate with foreground priority."""
+    """Single-slot lease gate with foreground priority.
+
+    I-49 convergence: when ``resource_slot_gate`` is wired, foreground/background
+    acquisitions delegate straight into the unified cross-process
+    :class:`ResourceSlotGate` (honouring the provider's configured policy when
+    present, or implicitly enforcing ``max_concurrency=1`` so ``I-47``
+    ``local_friendly=True`` never regresses). When unwired (legacy standalone
+    unit tests), the original KV/local-lock fallback remains intact.
+    """
 
     def __init__(
         self,
@@ -41,13 +55,28 @@ class NsfwLocalExecutionGate:
         clock: ClockPort | None = None,
         poll_interval_seconds: float = _POLL_INTERVAL_SECONDS,
         default_background_delay_seconds: float = _DEFAULT_BG_DELAY_SECONDS,
+        resource_slot_gate: ResourceSlotGatePort | None = None,
     ) -> None:
         self._kv = runtime_settings_repository
         self._clock = clock
         self._poll_interval = max(0.01, float(poll_interval_seconds))
         self._default_bg_delay = max(0.0, float(default_background_delay_seconds))
+        self._resource_slot_gate = resource_slot_gate
         self._local_lock = asyncio.Lock()
         self._fg_waiters = 0
+
+    def _resolve_delegated_target(
+        self,
+        provider_id: str | None,
+    ) -> tuple[str, int]:
+        assert self._resource_slot_gate is not None
+        pid = (provider_id or "").strip()
+        if pid:
+            policy = self._resource_slot_gate.get_provider_policy(pid)
+            if policy is not None:
+                return policy.pool_key, policy.max_concurrency
+            return f"provider:{pid}", 1
+        return _DEFAULT_IMPLICIT_POOL_KEY, 1
 
     def _now(self) -> datetime:
         value = self._clock.now() if self._clock is not None else datetime.now(timezone.utc)
@@ -133,7 +162,19 @@ class NsfwLocalExecutionGate:
         *,
         timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
         max_wait_seconds: float | None = None,
+        provider_id: str | None = None,
     ) -> AsyncIterator[None]:
+        if self._resource_slot_gate is not None:
+            pool_key, max_concurrency = self._resolve_delegated_target(provider_id)
+            with resource_priority_scope(ResourcePriority.P0_INTERACTIVE_CHAT):
+                async with self._resource_slot_gate.acquire(
+                    pool_key=pool_key,
+                    max_concurrency=max_concurrency,
+                    priority=ResourcePriority.P0_INTERACTIVE_CHAT,
+                    purpose="nsfw_local.foreground",
+                ):
+                    yield
+            return
         owner = f"fg-{uuid4().hex[:12]}"
         ttl = max(30.0, float(timeout_seconds)) + _LEASE_GRACE_SECONDS
         wait_cap = max(30.0, float(max_wait_seconds if max_wait_seconds is not None else timeout_seconds))
@@ -168,10 +209,22 @@ class NsfwLocalExecutionGate:
         delay_seconds: float | None = None,
         timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
         max_wait_seconds: float = 180.0,
+        provider_id: str | None = None,
     ) -> AsyncIterator[None]:
         delay = self._default_bg_delay if delay_seconds is None else max(0.0, float(delay_seconds))
         if delay > 0:
             await asyncio.sleep(delay)
+        if self._resource_slot_gate is not None:
+            pool_key, max_concurrency = self._resolve_delegated_target(provider_id)
+            with resource_priority_scope(ResourcePriority.P2_TURN_FOLLOWUP):
+                async with self._resource_slot_gate.acquire(
+                    pool_key=pool_key,
+                    max_concurrency=max_concurrency,
+                    priority=ResourcePriority.P2_TURN_FOLLOWUP,
+                    purpose="nsfw_local.background",
+                ):
+                    yield
+            return
         owner = f"bg-{uuid4().hex[:12]}"
         ttl = max(30.0, float(timeout_seconds)) + _LEASE_GRACE_SECONDS
         deadline = self._now() + timedelta(seconds=max(10.0, float(max_wait_seconds)))

@@ -1471,8 +1471,10 @@ class ServiceContainer:
     experiment_service: "ExperimentService | None" = None
     experiment_overlay_service: "ExperimentOverlayService | None" = None
     experiment_analysis_service: "ExperimentAnalysisService | None" = None
-    # HUMANIZATION_ROADMAP §4.5 — shared LLM serialisation gate.
+    # HUMANIZATION_ROADMAP §4.5 — deprecated (superseded by resource_slot_gate).
     llm_priority_gate: "LLMSerialisationGate | None" = None
+    # I-49 — unified cross-process provider resource slot gate.
+    resource_slot_gate: "ResourceSlotGate | None" = None
     # HUMANIZATION_ROADMAP §4.4 / §4.1 — read-only flag display in UI.
     app_settings: "AppSettings | None" = None
     clock: ClockPort | None = None
@@ -4753,6 +4755,34 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         repository=runtime_settings_repository,
         env_settings=env_app_settings,
     )
+    # I-49 — single shared cross-process provider resource slot gate.
+    # Reuses background_runtime_leases when PostgreSQL is attached so
+    # app/coordinator/worker/connector coordinate even in embedded mode.
+    from kokoro_link.application.services.nsfw_local_gate import (
+        NsfwLocalExecutionGate,
+    )
+    from kokoro_link.application.services.resource_slot_gate import (
+        ResourceSlotGate,
+    )
+    _resource_slot_lease_port = None
+    if db_session_factory is not None:
+        from kokoro_link.infrastructure.persistence.sa_background_runtime import (
+            SABackgroundCoordinatorLease,
+        )
+        _resource_slot_lease_port = SABackgroundCoordinatorLease(
+            db_session_factory,
+        )
+    resource_slot_gate = ResourceSlotGate(
+        lease_port=_resource_slot_lease_port,
+        runtime_settings_repository=runtime_settings_repository,
+        clock=clock,
+    )
+    image_profile_registry.set_resource_slot_gate(resource_slot_gate)
+    nsfw_local_gate = NsfwLocalExecutionGate(
+        runtime_settings_repository=runtime_settings_repository,
+        clock=clock,
+        resource_slot_gate=resource_slot_gate,
+    )
     quiet_hours_service = QuietHoursService(
         preferences=preferences_repository,
         env_start=app_settings.persona.dream_quiet_hours_start,
@@ -4922,12 +4952,9 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
             relationship_evolution_service,
         )
 
-    # HUMANIZATION_ROADMAP §4.5 — LLM serialisation gate. Wired here so
-    # any caller (dream service, embedding sync, proactive dispatcher)
-    # can pull it through container DI without re-instantiating.
-    llm_priority_gate = LLMSerialisationGate(concurrency=1)
-    if persona_dream_service is not None:
-        persona_dream_service.set_priority_gate(llm_priority_gate)
+    # I-49 — orphan LLMSerialisationGate wiring retired; ResourceSlotGate
+    # governs constrained provider exits cross-process instead.
+    llm_priority_gate = None
 
     # HUMANIZATION_ROADMAP §4.6 — A/B experiment framework. Persistent SA
     # repos when the observability engine is wired; falls back to
@@ -5127,6 +5154,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         relationship_names_service=relationship_names_service,
         experiment_overlay_service=experiment_overlay_service,
         nsfw_safe_summarizer=nsfw_safe_summarizer,
+        nsfw_local_gate=nsfw_local_gate,
         account_runtime_profile_resolver=account_runtime_profile_resolver,
         account_runtime_usage_repository=account_runtime_usage_repository,
         event_seed_dispenser=event_seed_dispenser,
@@ -6273,6 +6301,8 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         )
         # §5 caps bind at claim time (execution mode only).
         background_shadow_worker.set_capability_caps(_capability_caps())
+        # I-49 — P4 busy-pool deferral (+30s, zero attempt penalty).
+        background_shadow_worker.set_resource_slot_gate(resource_slot_gate)
 
     tts_voice_catalog: TTSVoiceCatalogPort | None = None
     tts_settings = app_settings.tts
@@ -7220,6 +7250,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         experiment_overlay_service=experiment_overlay_service,
         experiment_analysis_service=experiment_analysis_service,
         llm_priority_gate=llm_priority_gate,
+        resource_slot_gate=resource_slot_gate,
         app_settings=app_settings,
         clock=clock,
         db_engine=db_engine,

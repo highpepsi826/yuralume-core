@@ -38,6 +38,10 @@ from kokoro_link.application.services.visual_generation_style import (
     VisualGenerationStyleService,
 )
 from kokoro_link.contracts.active_image import ActiveImageProviderPort
+from kokoro_link.contracts.resource_gate import (
+    ResourcePriority,
+    resource_priority_scope,
+)
 from kokoro_link.contracts.cloud_action_billing import (
     ACTION_IMAGE_CHAT_TOOL,
     client_quoted_price,
@@ -217,22 +221,23 @@ class ComfyImageTool(ToolPort):
             styled_positive = await self._styled_prompt(
                 positive, character=ctx.character,
             )
-            images = await provider.generate(
-                character=ctx.character,
-                positive=styled_positive,
-                aspect=aspect,
-                batch=_CHAT_TOOL_BATCH_SIZE,
-                recent_dialogue=ctx.recent_dialogue,
-                # EC6: the only entry point where the player also hands over
-                # pictures. The partner's reference art leads, the player's
-                # attachments follow — the card decides who is drawn, the
-                # photo still gets to direct what happens in the shot.
-                user_attachment_urls=official_reference_attachments(
-                    ctx.character,
-                    object_storage=self._object_storage,
-                    user_attachment_urls=ctx.user_attachment_urls,
-                ),
-            )
+            with resource_priority_scope(ResourcePriority.P1_INTERACTIVE_MEDIA):
+                images = await provider.generate(
+                    character=ctx.character,
+                    positive=styled_positive,
+                    aspect=aspect,
+                    batch=_CHAT_TOOL_BATCH_SIZE,
+                    recent_dialogue=ctx.recent_dialogue,
+                    # EC6: the only entry point where the player also hands over
+                    # pictures. The partner's reference art leads, the player's
+                    # attachments follow — the card decides who is drawn, the
+                    # photo still gets to direct what happens in the shot.
+                    user_attachment_urls=official_reference_attachments(
+                        ctx.character,
+                        object_storage=self._object_storage,
+                        user_attachment_urls=ctx.user_attachment_urls,
+                    ),
+                )
         except ImageTimeoutError as exc:
             await self._record_usage_safely(
                 ctx=ctx,

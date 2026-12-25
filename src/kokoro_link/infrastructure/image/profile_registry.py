@@ -23,9 +23,15 @@ from typing import TYPE_CHECKING
 
 from kokoro_link.contracts.image_profile import ImageProfile
 from kokoro_link.contracts.image_provider import ImageProviderPort
+from kokoro_link.contracts.resource_gate import (
+    ResourceSlotGatePort,
+    ResourceSlotPolicy,
+    resolve_pool_key,
+)
 from kokoro_link.infrastructure.image.external_api_provider import (
     ExternalImageApiProvider,
 )
+from kokoro_link.infrastructure.image.gated_provider import GatedImageProvider
 from kokoro_link.infrastructure.image.gemini_provider import (
     GeminiImageProvider,
 )
@@ -64,6 +70,7 @@ class ImageProfileRegistry:
         *,
         prompt_rewriter: "PromptRewriterPort | None" = None,
         object_storage: "ObjectStoragePort | None" = None,
+        resource_slot_gate: ResourceSlotGatePort | None = None,
     ) -> None:
         # Preserve insertion order — the active-provider resolver uses
         # the first id as the fallback default when no preference layer
@@ -72,7 +79,13 @@ class ImageProfileRegistry:
         self._profiles: dict[str, ImageProfile] = {p.id: p for p in profiles}
         self._prompt_rewriter = prompt_rewriter
         self._object_storage = object_storage
+        self._resource_slot_gate = resource_slot_gate
         self._cache: dict[str, ImageProviderPort] = {}
+
+    def set_resource_slot_gate(self, gate: ResourceSlotGatePort | None) -> None:
+        """Attach or replace the shared resource slot gate and clear cached adapters."""
+        self._resource_slot_gate = gate
+        self._cache.clear()
 
     @property
     def profile_ids(self) -> list[str]:
@@ -105,8 +118,30 @@ class ImageProfileRegistry:
             return None
         provider = self._build(profile)
         if provider is not None:
+            provider = self._maybe_wrap_with_gate(profile, provider)
             self._cache[profile_id] = provider
         return provider
+
+    def _maybe_wrap_with_gate(
+        self,
+        profile: ImageProfile,
+        provider: ImageProviderPort,
+    ) -> ImageProviderPort:
+        gate = self._resource_slot_gate
+        if gate is None:
+            return provider
+        if profile.max_concurrency is None and not profile.resource_pool:
+            gate.record_provider_policy(f"image:{profile.id}", None)
+            return provider
+        policy = ResourceSlotPolicy(
+            pool_key=resolve_pool_key(
+                runtime_provider_id=profile.id,
+                resource_pool=profile.resource_pool,
+            ),
+            max_concurrency=max(1, profile.max_concurrency or 1),
+        )
+        gate.record_provider_policy(f"image:{profile.id}", policy)
+        return GatedImageProvider(provider, gate=gate, policy=policy)
 
     def _build(self, profile: ImageProfile) -> ImageProviderPort | None:
         if profile.kind == "external_api":

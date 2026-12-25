@@ -5301,6 +5301,16 @@ export const messages: MessageSchema = {
           placeholder: 'e.g. relay-b',
           hint: 'Only needed when you keep several connections of this same provider — e.g. a relay vendor whose API keys each serve a different model line-up. The slug becomes part of the id you pick in the model selector (custom_openai_compatible__relay-b), so keep it short, ASCII, and do not rename it afterwards: settings that point at the old id fall back to the default.',
         },
+        max_concurrency: {
+          label: 'Max concurrency (blank = unlimited)',
+          placeholder: 'unlimited',
+          hint: 'Leave blank for cloud APIs (zero queuing overhead). Set 1 for a single-slot local model so interactive chat preempts background tasks without timeouts (range: 1–32).',
+        },
+        resource_pool: {
+          label: 'Shared resource pool (optional)',
+          placeholder: 'independent (leave blank)',
+          hint: 'Optional slug (lowercase letters, digits, -, _, max 32 chars, e.g. local-gpu). Connections sharing the same pool name share concurrency slots; leave blank to keep this connection independent.',
+        },
         // Per-preset overrides for field keys that are DELIBERATELY
         // shared across providers with different wire semantics — see
         // catalogLabels.ts providerFieldLabel/providerFieldHint. Each

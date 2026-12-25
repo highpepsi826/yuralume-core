@@ -1,5 +1,11 @@
 """LLM request priority gate (HUMANIZATION_ROADMAP §4.5).
 
+.. deprecated::
+    Superseded by :class:`kokoro_link.application.services.resource_slot_gate.ResourceSlotGate`
+    (I-49), which provides cross-process PG lease-backed scheduling across LLM,
+    image, and embedding connections. This module is retained only so legacy
+    imports and tests stay importable; ``container.py`` no longer wires it.
+
 Owner decision (2026-05-21): we don't write a full LM Studio queue
 adapter — the local model already serialises requests on the GPU. What
 we *can* do is **order our own callers** so chat-path requests don't
