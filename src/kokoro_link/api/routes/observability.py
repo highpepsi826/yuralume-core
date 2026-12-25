@@ -1664,6 +1664,65 @@ async def scheduling_status(
         limit=event_limit,
     )
 
+    queued_jobs: list[dict[str, Any]] = []
+    if factory is not None:
+        try:
+            from kokoro_link.infrastructure.persistence.models import BackgroundJobRow
+
+            char_names: dict[str, str] = {}
+            char_repo = getattr(container, "character_repository", None)
+            if char_repo is not None:
+                try:
+                    for ch in await char_repo.list():
+                        cid = getattr(ch, "id", None)
+                        cname = getattr(ch, "name", None)
+                        if cid and cname:
+                            char_names[str(cid)] = str(cname)
+                except Exception:
+                    char_names = {}
+
+            async with factory() as session:
+                job_rows = list(
+                    (
+                        await session.execute(
+                            select(BackgroundJobRow)
+                            .where(BackgroundJobRow.status.in_(("claimed", "queued")))
+                            .order_by(
+                                BackgroundJobRow.due_at.asc(),
+                                BackgroundJobRow.priority.asc(),
+                            )
+                            .limit(100)
+                        )
+                    ).scalars()
+                )
+            job_rows.sort(
+                key=lambda r: (
+                    0 if r.status == "claimed" else 1,
+                    ensure_utc(r.due_at),
+                    int(r.priority),
+                )
+            )
+            for row in job_rows:
+                due_utc = ensure_utc(row.due_at)
+                lease_until_utc = ensure_utc(row.lease_until) if row.lease_until is not None else None
+                cid = str(row.character_id) if row.character_id else None
+                queued_jobs.append({
+                    "id": row.id,
+                    "kind": row.kind,
+                    "status": row.status,
+                    "priority": int(row.priority),
+                    "character_id": cid,
+                    "character_name": char_names.get(cid) if cid else None,
+                    "due_at": due_utc.isoformat(),
+                    "due_in_seconds": int((due_utc - now).total_seconds()),
+                    "attempt_count": int(row.attempt_count),
+                    "max_attempts": int(row.max_attempts),
+                    "lease_owner": row.lease_owner,
+                    "lease_until": lease_until_utc.isoformat() if lease_until_utc else None,
+                })
+        except Exception:
+            queued_jobs = []
+
     heartbeats: list[dict[str, Any]] = []
     if factory is not None:
         try:
@@ -1675,16 +1734,21 @@ async def scheduling_status(
                             select(RuntimeProcessHeartbeatRow)
                             .where(RuntimeProcessHeartbeatRow.last_seen_at >= cutoff)
                             .order_by(RuntimeProcessHeartbeatRow.last_seen_at.desc())
-                            .limit(32)
+                            .limit(64)
                         )
                     ).scalars()
                 )
+            # Keep only the single newest heartbeat per process_role (api, coordinator, worker, connector).
+            latest_by_role: dict[str, dict[str, Any]] = {}
             for row in rows:
+                role = str(row.process_role)
+                if role in latest_by_role:
+                    continue
                 last_seen = ensure_utc(row.last_seen_at)
                 started = ensure_utc(row.started_at)
-                heartbeats.append({
+                latest_by_role[role] = {
                     "instance_id": row.instance_id,
-                    "process_role": row.process_role,
+                    "process_role": role,
                     "service_name": row.service_name,
                     "health_state": row.health_state,
                     "build_commit_sha": row.build_commit_sha,
@@ -1695,7 +1759,12 @@ async def scheduling_status(
                     "started_at": started.isoformat(),
                     "last_seen_at": last_seen.isoformat(),
                     "fresh": (now - last_seen).total_seconds() <= 120,
-                })
+                }
+            role_order = {"api": 0, "coordinator": 1, "worker": 2, "connector": 3}
+            heartbeats = sorted(
+                latest_by_role.values(),
+                key=lambda item: (role_order.get(item["process_role"], 99), item["process_role"]),
+            )
         except Exception:
             heartbeats = []
 
@@ -1703,6 +1772,7 @@ async def scheduling_status(
         "generated_at": now.isoformat(),
         "resource_pools": resource_pools,
         "recent_gate_events": recent_gate_events,
+        "queued_jobs": queued_jobs,
         "heartbeats": heartbeats,
     }
     return Response(

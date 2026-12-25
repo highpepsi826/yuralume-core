@@ -147,7 +147,117 @@ def test_scheduling_status_endpoint_auth_and_payload() -> None:
     assert pool["max_concurrency"] == 1
     assert pool["connections"][0]["label"] == "Strata Local"
     assert any(ev["name"] == "resource_gate.acquired" for ev in data["recent_gate_events"])
+    assert data["queued_jobs"] == []
     assert data["heartbeats"] == []
+
+
+def test_scheduling_status_dedupes_heartbeats_and_orders_queued_jobs() -> None:
+    from datetime import timedelta
+
+    from kokoro_link.infrastructure.persistence.models import (
+        BackgroundJobRow,
+        RuntimeProcessHeartbeatRow,
+    )
+
+    now = datetime.now(timezone.utc)
+    hb_rows = [
+        RuntimeProcessHeartbeatRow(
+            instance_id="conn-new", process_role="connector", service_name="connector",
+            health_state="healthy", build_commit_sha="06346ef", build_tag="local",
+            background_coordinator_alive=False, durable_worker_alive=False,
+            connector_runtime_state="running", started_at=now, last_seen_at=now - timedelta(seconds=2),
+        ),
+        RuntimeProcessHeartbeatRow(
+            instance_id="api-new", process_role="api", service_name="api",
+            health_state="healthy", build_commit_sha="06346ef", build_tag="local",
+            background_coordinator_alive=False, durable_worker_alive=False,
+            connector_runtime_state="", started_at=now, last_seen_at=now - timedelta(seconds=1),
+        ),
+        RuntimeProcessHeartbeatRow(
+            instance_id="api-old", process_role="api", service_name="api",
+            health_state="healthy", build_commit_sha="240e9e5", build_tag="local",
+            background_coordinator_alive=False, durable_worker_alive=False,
+            connector_runtime_state="", started_at=now, last_seen_at=now - timedelta(seconds=300),
+        ),
+        RuntimeProcessHeartbeatRow(
+            instance_id="coord-new", process_role="coordinator", service_name="coordinator",
+            health_state="healthy", build_commit_sha="06346ef", build_tag="local",
+            background_coordinator_alive=True, durable_worker_alive=False,
+            connector_runtime_state="", started_at=now, last_seen_at=now - timedelta(seconds=3),
+        ),
+        RuntimeProcessHeartbeatRow(
+            instance_id="worker-new", process_role="worker", service_name="worker",
+            health_state="healthy", build_commit_sha="06346ef", build_tag="local",
+            background_coordinator_alive=False, durable_worker_alive=True,
+            connector_runtime_state="", started_at=now, last_seen_at=now - timedelta(seconds=4),
+        ),
+    ]
+    job_rows = [
+        BackgroundJobRow(
+            id="j-later", kind="persona_dream", status="queued", priority=3,
+            character_id="c1", due_at=now + timedelta(minutes=30),
+            attempt_count=0, max_attempts=5, lease_owner=None, lease_until=None,
+            idempotency_key="k1", fencing_epoch=1, payload_version=1, payload_json="{}",
+            created_at=now, updated_at=now,
+        ),
+        BackgroundJobRow(
+            id="j-claimed", kind="post_turn", status="claimed", priority=1,
+            character_id="c1", due_at=now + timedelta(minutes=5),
+            attempt_count=1, max_attempts=5, lease_owner="w1", lease_until=now + timedelta(seconds=60),
+            idempotency_key="k2", fencing_epoch=1, payload_version=1, payload_json="{}",
+            created_at=now, updated_at=now,
+        ),
+    ]
+
+    class _FakeScalars:
+        def __init__(self, items):
+            self._items = items
+
+        def scalars(self):
+            return self._items
+
+    class _FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def execute(self, stmt):
+            text = str(stmt)
+            if "background_jobs" in text:
+                return _FakeScalars(list(job_rows))
+            if "runtime_process_heartbeats" in text:
+                return _FakeScalars(list(hb_rows))
+            return _FakeScalars([])
+
+    class _FakeCharRepo:
+        async def list(self):
+            return [SimpleNamespace(id="c1", name="Jc")]
+
+    container = SimpleNamespace(
+        resource_slot_gate=None,
+        provider_connection_service=None,
+        character_repository=_FakeCharRepo(),
+        turn_record_repository=SimpleNamespace(_session_factory=lambda: _FakeSession()),
+    )
+
+    app = FastAPI()
+    app.include_router(obs_router, prefix="/api/v1")
+    app.dependency_overrides[get_container] = lambda: container
+    app.dependency_overrides[require_admin] = lambda: SimpleNamespace(id="admin-1", is_admin=True)
+
+    client = TestClient(app)
+    resp = client.get("/api/v1/admin/observability/scheduling-status")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert [h["process_role"] for h in data["heartbeats"]] == ["api", "coordinator", "worker", "connector"]
+    assert all(h["build_commit_sha"] == "06346ef" for h in data["heartbeats"])
+
+    assert [j["id"] for j in data["queued_jobs"]] == ["j-claimed", "j-later"]
+    assert data["queued_jobs"][0]["character_name"] == "Jc"
+    assert data["queued_jobs"][0]["status"] == "claimed"
 
 
 def test_background_jobs_admin_mounted_for_postgres_backend() -> None:

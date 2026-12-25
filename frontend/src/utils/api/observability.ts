@@ -758,10 +758,26 @@ export interface RuntimeProcessHeartbeat {
   fresh: boolean
 }
 
+export interface ActiveBackgroundJob {
+  id: string
+  kind: string
+  status: string
+  priority: number
+  character_id: string | null
+  character_name: string | null
+  due_at: string
+  due_in_seconds: number
+  attempt_count: number
+  max_attempts: number
+  lease_owner: string | null
+  lease_until: string | null
+}
+
 export interface SchedulingStatusResponse {
   generated_at: string
   resource_pools: ResourcePoolStatus[]
   recent_gate_events: ResourceGateEventRow[]
+  queued_jobs: ActiveBackgroundJob[]
   heartbeats: RuntimeProcessHeartbeat[]
 }
 

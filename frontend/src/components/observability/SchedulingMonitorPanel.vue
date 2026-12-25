@@ -60,6 +60,17 @@ function formatAge(seconds: number | null | undefined): string {
   return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`
 }
 
+function formatDueIn(seconds: number): string {
+  if (seconds <= 0) return t('observabilityPanel.scheduling.dueNow')
+  return `+${formatAge(seconds)}`
+}
+
+function inQueueCount(): number {
+  const counts = queueStats.value?.status_counts
+  if (!counts) return 0
+  return (counts.queued ?? 0) + (counts.claimed ?? 0)
+}
+
 function shortCommit(sha: string | null | undefined): string {
   if (!sha) return '—'
   return sha.slice(0, 7)
@@ -335,8 +346,13 @@ defineExpose({ refresh })
       <div v-else class="queue-body">
         <div class="queue-summary-row">
           <div class="stat-box">
-            <span class="stat-label">{{ t('observabilityPanel.scheduling.totalJobs') }}</span>
-            <span class="stat-val">{{ queueStats.total }}</span>
+            <span class="stat-label">{{ t('observabilityPanel.scheduling.queuedCount') }}</span>
+            <span class="stat-val">
+              {{ inQueueCount() }}
+              <span v-if="(queueStats.status_counts.claimed ?? 0) > 0" class="pill pill-busy">
+                claimed: {{ queueStats.status_counts.claimed }}
+              </span>
+            </span>
           </div>
           <div class="stat-box">
             <span class="stat-label">{{ t('observabilityPanel.scheduling.oldestQueued') }}</span>
@@ -373,6 +389,46 @@ defineExpose({ refresh })
           >
             {{ kind }}: {{ count }}
           </span>
+        </div>
+
+        <h5 class="sched-sub-title">
+          {{ t('observabilityPanel.scheduling.queuedListTitle') }} ({{ scheduling?.queued_jobs?.length ?? 0 }})
+        </h5>
+        <p v-if="!scheduling?.queued_jobs || scheduling.queued_jobs.length === 0" class="sched-empty">
+          {{ t('observabilityPanel.scheduling.noQueued') }}
+        </p>
+        <div v-else class="table-wrap">
+          <table class="sched-table">
+            <thead>
+              <tr>
+                <th>{{ t('observabilityPanel.scheduling.colStatus') }}</th>
+                <th>{{ t('observabilityPanel.scheduling.colKind') }}</th>
+                <th>{{ t('observabilityPanel.scheduling.colCharacter') }}</th>
+                <th>{{ t('observabilityPanel.scheduling.colPriority') }}</th>
+                <th>{{ t('observabilityPanel.scheduling.colDueAt') }}</th>
+                <th>{{ t('observabilityPanel.scheduling.colAttempts') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="job in scheduling.queued_jobs" :key="job.id">
+                <td>
+                  <span class="pill" :class="job.status === 'claimed' ? 'pill-busy' : 'pill-prio'">
+                    {{ job.status === 'claimed' ? t('observabilityPanel.scheduling.statusClaimed') : t('observabilityPanel.scheduling.statusQueued') }}
+                  </span>
+                </td>
+                <td class="mono">{{ job.kind }}</td>
+                <td>{{ job.character_name || (job.character_id ? job.character_id.slice(0, 8) : '—') }}</td>
+                <td class="mono">{{ priorityLabel(job.priority) }}</td>
+                <td class="mono">
+                  {{ formatUtc(job.due_at) }}
+                  <span class="pill" :class="job.due_in_seconds <= 0 ? 'pill-busy' : 'pill-neutral'">
+                    {{ formatDueIn(job.due_in_seconds) }}
+                  </span>
+                </td>
+                <td class="mono">{{ job.attempt_count }}/{{ job.max_attempts }}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
 
         <h5 class="sched-sub-title">
