@@ -136,6 +136,7 @@ from kokoro_link.application.services.studio_nsfw_store import (
     write_fusion_story_nsfw_config,
 )
 from kokoro_link.application.services.studio_writing_style_store import (
+    read_default_nsfw_studio_writing_style,
     read_default_studio_writing_style,
     read_fusion_story_writing_style,
     write_fusion_story_writing_style,
@@ -373,8 +374,14 @@ class FusionStoryService:
             resolved_style = (
                 writing_style
                 if writing_style is not None
-                else await read_default_studio_writing_style(
-                    self._runtime_settings_repository, user_id,
+                else (
+                    await read_default_nsfw_studio_writing_style(
+                        self._runtime_settings_repository, user_id,
+                    )
+                    if nsfw_config.is_nsfw
+                    else await read_default_studio_writing_style(
+                        self._runtime_settings_repository, user_id,
+                    )
                 )
             )
             await write_fusion_story_writing_style(
@@ -1422,6 +1429,7 @@ class FusionStoryService:
                 content_tolerance=plan_ctx.prose_content_tolerance,
                 nsfw_target=plan_ctx.nsfw_target,
                 content_mode=plan_ctx.content_mode,
+                model_tier=plan_ctx.model_tier,
                 resource_slot_gate=self._resource_slot_gate,
             )
             running_summary_parts.append(_summarise_beat(plan, content))
@@ -1486,6 +1494,7 @@ class FusionStoryService:
             content_tolerance=plan_ctx.prose_content_tolerance,
             nsfw_target=plan_ctx.nsfw_target,
             content_mode=plan_ctx.content_mode,
+            model_tier=plan_ctx.model_tier,
             resource_slot_gate=self._resource_slot_gate,
         )
         # Lease re-verify after the writer await, before persisting the beat.
@@ -1644,6 +1653,7 @@ class FusionStoryService:
         content_tolerance: str | None = None,
         nsfw_target: Any | None = None,
         content_mode: str = "normal",
+        model_tier: str = "cloud",
         resource_slot_gate: Any | None = None,
     ) -> str:
         kwargs: dict[str, Any] = {
@@ -1666,6 +1676,8 @@ class FusionStoryService:
             kwargs["nsfw_target"] = nsfw_target
         if content_mode != "normal":
             kwargs["content_mode"] = content_mode
+        if model_tier != "cloud":
+            kwargs["model_tier"] = model_tier
         if resource_slot_gate is not None:
             kwargs["resource_slot_gate"] = resource_slot_gate
         return await _call_dropping_optional_kwargs(
@@ -1687,6 +1699,7 @@ class FusionStoryService:
         content_tolerance: str | None = None,
         nsfw_target: Any | None = None,
         content_mode: str = "normal",
+        model_tier: str = "cloud",
         resource_slot_gate: Any | None = None,
         spot_only: bool = False,
     ) -> str:
@@ -1709,6 +1722,8 @@ class FusionStoryService:
             kwargs["nsfw_target"] = nsfw_target
         if content_mode != "normal":
             kwargs["content_mode"] = content_mode
+        if model_tier != "cloud":
+            kwargs["model_tier"] = model_tier
         if resource_slot_gate is not None:
             kwargs["resource_slot_gate"] = resource_slot_gate
         if spot_only:

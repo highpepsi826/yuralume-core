@@ -551,10 +551,36 @@ export const messages: MessageSchema = {
           label: '繊細なビジュアルノベル',
           hint: '視線と五感の描写を活かしつつ、定型表現や説教臭い締めを避けます。',
         },
+        jinjiang_portrait: {
+          label: '晋江美型・魚骨細描',
+          hint: '女性向けの美形描写と「今この瞬間」の緊張感を深化（ローカル時は自動で簡潔化）。',
+        },
+        literary_sensual: {
+          label: '繊細な文学的質感',
+          hint: 'クラウドでは色彩・質感・リズムを活かし、ローカル時は素直な白描へ自動調整。',
+        },
+        po18_intense: {
+          label: 'PO18 濃厚R18',
+          hint: 'ぼかさず直白に進む脱衣・前戯・挿入・絶頂のテンポ重視スタイル（NSFW標準）。',
+        },
+        po18_sweet: {
+          label: 'PO18 甘々・溺愛',
+          hint: '優しい囁きと濃密な愛情のまま、前戯から絶頂までしっかり描きます。',
+        },
+        po18_dark_tension: {
+          label: '独占・押し倒し緊張感',
+          hint: '理性と独占欲のギャップを活かし、キャラ崩壊や下品さを避けた強い主導描写。',
+        },
         custom: {
           label: 'カスタム文体',
           hint: 'あなたのカスタム指示と参考サンプルを最優先します。',
         },
+      },
+      nsfwOptions: {
+        title: 'NSFW テイスト微調整',
+        explicitLexicon: '直白な官能動詞・語彙の強化（医学調を避けた自然な表現）',
+        onomatopoeia: '擬音語の自然な本文組み込み（見出し記法は不使用）',
+        dirtyTalkAndInner: 'キャラに沿った色気のある粗口と短い心の声',
       },
       customLabel: 'カスタム文体指示',
       customPlaceholder: '例：乾いたユーモア、短文中心、含みのある会話、天気描写の導入を避ける…',

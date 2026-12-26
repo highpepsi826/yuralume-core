@@ -47,6 +47,7 @@ import FusionStoryStatusBadge from '@/components/fusion-story/FusionStoryStatusB
 import StudioWritingStylePicker from '@/components/studio/StudioWritingStylePicker.vue'
 import StudioNsfwOptions from '@/components/studio/StudioNsfwOptions.vue'
 import {
+  DEFAULT_NSFW_STUDIO_WRITING_STYLE,
   DEFAULT_STUDIO_WRITING_STYLE,
   getStudioWritingStyle,
   type StudioWritingStyle,
@@ -72,8 +73,16 @@ const stories = ref<FusionStorySummary[]>([])
 const selectedStory = ref<FusionStory | null>(null)
 const selectedCharacterIds = ref<string[]>([])
 const promptText = ref('')
-const writingStyle = ref<StudioWritingStyle>({ ...DEFAULT_STUDIO_WRITING_STYLE })
+const sfwWritingStyle = ref<StudioWritingStyle>({ ...DEFAULT_STUDIO_WRITING_STYLE })
+const nsfwWritingStyle = ref<StudioWritingStyle>({ ...DEFAULT_NSFW_STUDIO_WRITING_STYLE })
 const contentMode = ref<StudioContentMode>('normal')
+const activeWritingStyle = computed<StudioWritingStyle>({
+  get: () => contentMode.value === 'nsfw' ? nsfwWritingStyle.value : sfwWritingStyle.value,
+  set: (value) => {
+    if (contentMode.value === 'nsfw') nsfwWritingStyle.value = value
+    else sfwWritingStyle.value = value
+  },
+})
 // The lone character carried in from a single-character seed (chat /
 // memoir "寫成番外"). Drives a one-time, optional "invite a co-star" nudge
 // (a solo cast is valid on its own since C1-5), which auto-clears the
@@ -289,7 +298,7 @@ async function handleCreate() {
     const created = await createFusionStory({
       character_ids: selectedCharacterIds.value,
       prompt: promptText.value.trim(),
-      writing_style: writingStyle.value,
+      writing_style: activeWritingStyle.value,
       content_mode: contentMode.value,
       execution_profile: contentMode.value === 'nsfw' ? 'local_serial' : 'auto',
     })
@@ -493,9 +502,12 @@ onMounted(async () => {
   // Referer header of every same-origin request into access logs.
   const handoff = deepLinkId ? null : captureSeedHandoff()
   await refreshLists()
-  getStudioWritingStyle()
-    .then((saved) => { writingStyle.value = saved })
+  getStudioWritingStyle('sfw')
+    .then((saved) => { sfwWritingStyle.value = saved })
     .catch(() => { /* fail-soft to web_novel default */ })
+  getStudioWritingStyle('nsfw')
+    .then((saved) => { nsfwWritingStyle.value = saved })
+    .catch(() => { /* fail-soft to po18_intense default */ })
   if (deepLinkId) {
     // Landing on a pushed link is not a "just finished" moment.
     celebrate.value = false
@@ -673,7 +685,7 @@ onBeforeUnmount(stopPolling)
             />
           </div>
           <div class="fusion-page__field">
-            <StudioWritingStylePicker v-model="writingStyle" />
+            <StudioWritingStylePicker v-model="activeWritingStyle" :content-mode="contentMode" />
           </div>
           <div class="fusion-page__field">
             <StudioNsfwOptions

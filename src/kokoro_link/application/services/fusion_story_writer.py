@@ -81,6 +81,7 @@ class FusionStoryWriter:
         content_tolerance: str | None = None,
         nsfw_target: Any | None = None,
         content_mode: str = "normal",
+        model_tier: str = "cloud",
         resource_slot_gate: Any | None = None,
     ) -> str:
         """Return prose for ``beat``. Never raises — falls back on error.
@@ -117,6 +118,7 @@ class FusionStoryWriter:
             operator_primary_language=operator_primary_language,
             writing_style=writing_style,
             content_mode=content_mode,
+            model_tier=model_tier,
         )
         try:
             raw = await generate_with_studio_sampling(
@@ -163,6 +165,7 @@ def _build_prompt(
     operator_primary_language: str = "zh-TW",
     writing_style: StudioWritingStyle | None = None,
     content_mode: str = "normal",
+    model_tier: str = "cloud",
 ) -> str:
     relevant: list[CharacterBrief] = []
     if beat.focus_character_ids:
@@ -250,7 +253,9 @@ def _build_prompt(
             brief_block=brief_block,
             regenerate_block=regenerate_block,
             prose_rules=render_fiction_prose_block(compact=True, nsfw=True) + "\n\n",
-            style_block=render_studio_writing_style_block(writing_style) + "\n",
+            style_block=render_studio_writing_style_block(
+                writing_style, content_mode="nsfw", model_tier=model_tier,
+            ) + "\n",
         )
         language_hint = render_operator_language_hint(operator_primary_language)
         return f"{language_hint}\n\n{body}" if language_hint else body
@@ -273,7 +278,9 @@ def _build_prompt(
         brief_block=brief_block,
         regenerate_block=regenerate_block,
         prose_rules=render_fiction_prose_block(nsfw=False) + "\n\n",
-        style_block=render_studio_writing_style_block(writing_style) + "\n",
+        style_block=render_studio_writing_style_block(
+            writing_style, content_mode="normal", model_tier=model_tier,
+        ) + "\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
     return f"{language_hint}\n\n{body}" if language_hint else body

@@ -35,11 +35,12 @@ def _intimacy_directive(ctx: PromptSectionContext) -> list[str]:
     if ctx.rails.content_mode != CONTENT_MODE_NSFW:
         return []
     frame = ctx.dialogue.presence_frame or PresenceFrame.web_stage()
-    template_name = (
-        "chat/nsfw_intimacy_messaging"
-        if _presence_frame_uses_texting_style(frame)
-        else "chat/nsfw_intimacy_stage"
-    )
+    if _presence_frame_uses_texting_style(frame):
+        template_name = "chat/nsfw_intimacy_messaging"
+    elif ctx.rails.nsfw_local_friendly:
+        template_name = "chat/nsfw_intimacy_stage_local"
+    else:
+        template_name = "chat/nsfw_intimacy_stage"
     return list(get_default_loader().render_lines(template_name))
 
 

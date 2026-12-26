@@ -114,7 +114,8 @@ MARKER_NO_BROWSING = "這個環境沒有給你上網的能力："
 MARKER_SUBJECTIVE_TIME = (
     "主觀時間（話題層事實，與情緒層 idle drift 分離；話題選擇參考用，請勿照字面覆述）："
 )
-MARKER_INTIMACY = "親密場景取向（成人向同場，直接執行，勿複述）："
+MARKER_INTIMACY = "親密場景取向（成人向同場・完整美型與 PO18 版，直接執行，勿複述）："
+MARKER_INTIMACY_LOCAL = "親密場景取向（成人向同場・本地高密度精簡版，直接執行，勿複述）："
 MARKER_INTIMACY_MESSAGING = "親密互動取向（成人向純文字訊息，直接執行，勿複述）："
 MARKER_REGISTER_RETAIN = "本輪語域增量（撒嬌爭執 / 表演性不滿）："
 MARKER_REGISTER_WARM = "本輪語域增量（高情緒 / 脆弱揭露）："
@@ -416,7 +417,7 @@ GOLDEN_CASES: tuple[GoldenCase, ...] = (
             "boundary variant (the realistic pairing: community tolerance)."
         ),
         branches=("content_mode.nsfw", "content_tolerance.community"),
-        markers=(MARKER_INTIMACY, "主動前戲與官能刺激", MARKER_NSFW_BOUNDARY),
+        markers=(MARKER_INTIMACY, "主動前戲與魚骨感官深化", MARKER_NSFW_BOUNDARY),
         absent_markers=(MARKER_NORMAL_BOUNDARY,),
         build_kwargs=lambda: {
             **_required(F.rich_character(), latest="過來。"),
@@ -453,7 +454,7 @@ GOLDEN_CASES: tuple[GoldenCase, ...] = (
             "sections and uses compact core principles."
         ),
         branches=("content_mode.nsfw", "content_tolerance.community"),
-        markers=(MARKER_INTIMACY, "**核心紅線**：", MARKER_NSFW_BOUNDARY),
+        markers=(MARKER_INTIMACY_LOCAL, "**核心紅線**：", MARKER_NSFW_BOUNDARY),
         absent_markers=(
             MARKER_STORY_ARC,
             MARKER_RECENT_FEED,

@@ -552,10 +552,36 @@ export const messages = {
           label: '細膩視覺小說',
           hint: '注重鏡頭與五感層次，仍嚴控比喻堆砌、生理罐頭詞與偽哲理昇華。',
         },
+        jinjiang_portrait: {
+          label: '晉江美型・魚骨細描',
+          hint: '強化五官神態、衣料光影與當下張力（不水時間軸）；本地模型會自動精簡防堆砌。',
+        },
+        literary_sensual: {
+          label: '東方細膩文學感',
+          hint: '雲端發揮色彩材質與句式韻律；本地模型自動降維成俐落白描防偽文青怪話。',
+        },
+        po18_intense: {
+          label: 'PO18 濃烈肉文',
+          hint: '直白露骨不淡出，緊湊推進褪衣、前戲愛撫、實質交合與痙攣高潮（NSFW 預設）。',
+        },
+        po18_sweet: {
+          label: 'PO18 甜蜜哄寵',
+          hint: '邊哄邊愛、濃情纏綿，保留完整褪衣與實質高潮，絕不退回純愛不脫衣。',
+        },
+        po18_dark_tension: {
+          label: '強佔拉扯・斯文敗類',
+          hint: '衣冠楚楚與失控佔有反差、眼神壓迫與強勢推進，維持魅力不油膩不崩人設。',
+        },
         custom: {
           label: '自訂文風',
           hint: '以你的自訂文風指引與參考樣本為最高文風準則。',
         },
+      },
+      nsfwOptions: {
+        title: 'NSFW 成人口味微調',
+        explicitLexicon: '直白色氣詞庫強化（繁體 PO18 動詞與肉感名詞，去醫學腔）',
+        onomatopoeia: '擬聲詞自然融入正文（啪啪／噗嗤／咕唧等，不用大標題）',
+        dirtyTalkAndInner: '色氣粗口與內心獨白（依性格失控時帶出，不 OOC）',
       },
       customLabel: '自訂文風指引',
       customPlaceholder: '例如：偏好冷幽默短句、對話多一點潛台詞、少描寫天氣與眼神…',

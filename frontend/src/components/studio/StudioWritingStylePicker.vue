@@ -3,17 +3,25 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UiButton from '@/components/ui/UiButton.vue'
 import {
+  DEFAULT_STUDIO_NSFW_STYLE_OPTIONS,
+  NSFW_STUDIO_STYLE_PRESETS,
+  SFW_STUDIO_STYLE_PRESETS,
   STUDIO_CUSTOM_STYLE_MAX_CHARS,
-  STUDIO_STYLE_PRESETS,
   STUDIO_STYLE_SAMPLE_MAX_CHARS,
   updateStudioWritingStyle,
+  type StudioNsfwStyleOptions,
   type StudioWritingStyle,
+  type StudioWritingStyleMode,
   type StudioWritingStylePreset,
 } from '@/utils/api/studioWritingStyle'
+import type { StudioContentMode } from '@/types/fusionStory'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   modelValue: StudioWritingStyle
-}>()
+  contentMode?: StudioContentMode
+}>(), {
+  contentMode: 'normal',
+})
 
 const emit = defineEmits<{
   'update:modelValue': [value: StudioWritingStyle]
@@ -25,6 +33,17 @@ const expanded = ref(false)
 const savingDefault = ref(false)
 const saveFeedback = ref<'saved' | 'error' | null>(null)
 
+const styleMode = computed<StudioWritingStyleMode>(() =>
+  props.contentMode === 'nsfw' ? 'nsfw' : 'sfw',
+)
+const activePresets = computed<readonly StudioWritingStylePreset[]>(() =>
+  styleMode.value === 'nsfw' ? NSFW_STUDIO_STYLE_PRESETS : SFW_STUDIO_STYLE_PRESETS,
+)
+const nsfwOptions = computed<StudioNsfwStyleOptions>(() => ({
+  ...DEFAULT_STUDIO_NSFW_STYLE_OPTIONS,
+  ...(props.modelValue.nsfw_options ?? {}),
+}))
+
 const currentPresetLabel = computed(() =>
   t(`studio.writingStyle.presets.${props.modelValue.preset}.label`),
 )
@@ -32,6 +51,15 @@ const currentPresetLabel = computed(() =>
 function patch(partial: Partial<StudioWritingStyle>): void {
   saveFeedback.value = null
   emit('update:modelValue', { ...props.modelValue, ...partial })
+}
+
+function patchNsfwOption(key: keyof StudioNsfwStyleOptions, checked: boolean): void {
+  patch({
+    nsfw_options: {
+      ...nsfwOptions.value,
+      [key]: checked,
+    },
+  })
 }
 
 function selectPreset(preset: StudioWritingStylePreset): void {
@@ -42,7 +70,7 @@ async function handleSaveDefault(): Promise<void> {
   savingDefault.value = true
   saveFeedback.value = null
   try {
-    const saved = await updateStudioWritingStyle(props.modelValue)
+    const saved = await updateStudioWritingStyle(props.modelValue, styleMode.value)
     emit('update:modelValue', saved)
     saveFeedback.value = 'saved'
   } catch {
@@ -71,7 +99,7 @@ async function handleSaveDefault(): Promise<void> {
     <div v-if="expanded" class="style-picker__body">
       <div class="style-picker__presets" role="radiogroup" :aria-label="t('studio.writingStyle.presetGroupLabel')">
         <button
-          v-for="preset in STUDIO_STYLE_PRESETS"
+          v-for="preset in activePresets"
           :key="preset"
           type="button"
           class="style-picker__chip"
@@ -84,6 +112,34 @@ async function handleSaveDefault(): Promise<void> {
       <p class="field-hint style-picker__hint">
         {{ t(`studio.writingStyle.presets.${modelValue.preset}.hint`) }}
       </p>
+
+      <div v-if="styleMode === 'nsfw'" class="style-picker__nsfw-opts">
+        <span class="field-label">{{ t('studio.writingStyle.nsfwOptions.title') }}</span>
+        <label class="style-picker__check">
+          <input
+            type="checkbox"
+            :checked="nsfwOptions.explicit_lexicon"
+            @change="patchNsfwOption('explicit_lexicon', ($event.target as HTMLInputElement).checked)"
+          >
+          <span>{{ t('studio.writingStyle.nsfwOptions.explicitLexicon') }}</span>
+        </label>
+        <label class="style-picker__check">
+          <input
+            type="checkbox"
+            :checked="nsfwOptions.onomatopoeia"
+            @change="patchNsfwOption('onomatopoeia', ($event.target as HTMLInputElement).checked)"
+          >
+          <span>{{ t('studio.writingStyle.nsfwOptions.onomatopoeia') }}</span>
+        </label>
+        <label class="style-picker__check">
+          <input
+            type="checkbox"
+            :checked="nsfwOptions.dirty_talk_and_inner"
+            @change="patchNsfwOption('dirty_talk_and_inner', ($event.target as HTMLInputElement).checked)"
+          >
+          <span>{{ t('studio.writingStyle.nsfwOptions.dirtyTalkAndInner') }}</span>
+        </label>
+      </div>
 
       <div class="style-picker__field">
         <div class="style-picker__field-head">
@@ -167,6 +223,25 @@ async function handleSaveDefault(): Promise<void> {
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
+}
+
+.style-picker__nsfw-opts {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(var(--color-primary-rgb), 0.25);
+  background: rgba(var(--color-primary-rgb), 0.06);
+}
+
+.style-picker__check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+  cursor: pointer;
 }
 
 .style-picker__label {

@@ -114,6 +114,8 @@ symbols:
   - src/kokoro_link/application/services/studio_nsfw_store.py::StudioNsfwConfig
   - src/kokoro_link/application/services/studio_nsfw_store.py::resolve_studio_execution_plan
   - src/kokoro_link/infrastructure/prompt/studio_sampling.py::STUDIO_NSFW_DEFAULT_SAMPLING
+  - src/kokoro_link/infrastructure/prompt/studio_writing_style.py::render_studio_writing_style_block
+  - src/kokoro_link/infrastructure/prompt/studio_writing_style.py::StudioNsfwStyleOptions
 ---
 
 # 改動地圖
@@ -701,6 +703,7 @@ PG integration suite。
 - **8 執行器全本地 NSFW 路由、五幕 PO18 專屬範本與預設採樣（v2.1 + v3）**：全部 8 個創作執行器接通 `character`／`content_tolerance`／`nsfw_target` runtime overrides（`studio_sampling.py::generate_with_studio_model`，`max_tokens >= 2048` 地板；正文優先 `nsfw_target.sampling`，未填時套用 `STUDIO_NSFW_DEFAULT_SAMPLING` 防重複預設）；v2.1 起 `resolve_studio_execution_plan` 對 NSFW 作品一律固定 `planner_mode = "local"`（相容既有 `"hybrid"` 快照），前端移除玩家端執行模式切換；v3 新增獨立五幕 PO18 範本 `fusion/nsfw_planner.txt`（4–6 幕、預設 5 幕、禁無關水日常換場與報時）與 `fusion/nsfw_writer.txt`（直白露骨不淡出、禁推拿說明書／報時／AI 毒瘤句／水對白／偽文青／英文），並同步升級 3 份 addon 與 `prose_naturalness.py::render_fiction_prose_block(..., nsfw=True)`。
 - **自架生圖與 `start_session` `P0` 修正**：`container.py::_build_scene_image_port` 在 `ActiveImageProvider.has_registered_profiles()` 為真時接通 `ActiveProviderSceneImageAdapter`；作品級 `content_mode="nsfw"` 讀取 `configured_target`，`image_profile_id=None` 時預生圖靜默跳過、手動重繪回 `SceneImageUnavailable`（絕不 fallback）。`BranchingDramaService.start_session` 已補掛 `P0_INTERACTIVE_CHAT`。
 - **單槽自適應調度與包裝鏈透傳（v2.1）**：`resolve_studio_execution_plan` 依 `is_single_slot or (nsfw and local_friendly)` 判斷（`normal` 作品切到本地單槽亦適用）——短篇小說自動建立改直出（0 輪潤稿）、手動潤飾限 1 輪 `spot_only`；分歧劇場降為 `_OUTLINE_CONCURRENCY=1`、`initial_outline_depth=1`（`initial_node_target` 同步）、`outline_prefetch_depth=1`、開局與推進跳過同步 `_review_and_polish`。`MeteredChatModel` 與 `ScriptNormalizingChatModel` 補齊 `is_single_slot`、`resource_slot_policy`、`with_*_overrides` 透傳；`OpenAICompatibleChatModel` 在 `max_concurrency=1` 且未停用串流時以 `stream_collect_for_generate` 經 SSE 收集 `generate()` 以避開 Cloudflare 100s `524`。
+- **SFW／NSFW 獨立文風與雲端／本地分層（`I-50`／`F-42`，查證於 2026-12-26，by Antigravity）**：`studio_writing_style_store.py` 拆分 `studio_style:default:{uid}`（SFW，新增 `jinjiang_portrait`／`literary_sensual`）與 `studio_style:nsfw_default:{uid}`（NSFW，新增 `po18_intense`／`po18_sweet`／`po18_dark_tension` ＋ `StudioNsfwStyleOptions` 3 開關），API `GET/PUT /api/v1/studio/writing-style?mode=sfw|nsfw`（預設 `sfw`）；`StudioExecutionPlan.model_tier` 自動分流 `cloud`／`local` 渲染深度；聊天 SFW `stage` 預設附 `chat/stage_aesthetic_hint.txt`（`messaging` 位元組不變），聊天 NSFW `stage` 依 `nsfw_local_friendly` 分流 `nsfw_intimacy_stage.txt`／`nsfw_intimacy_stage_local.txt`，故事起幕 `llm_scene_opener.py` 補 2 行輕量美型提示。
 
 **不可違反：**
 - `BranchingDrama` 必須維持 `build_persona_only` 隔離聊天記憶（`voice_summary()` 亦僅含人設欄位）。

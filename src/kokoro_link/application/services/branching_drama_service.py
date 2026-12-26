@@ -171,6 +171,7 @@ from kokoro_link.application.services.studio_nsfw_store import (
 )
 from kokoro_link.application.services.studio_writing_style_store import (
     read_branching_drama_writing_style,
+    read_default_nsfw_studio_writing_style,
     read_default_studio_writing_style,
     write_branching_drama_writing_style,
 )
@@ -208,6 +209,7 @@ _OPTIONAL_COLLABORATOR_KWARGS = frozenset({
     "content_tolerance",
     "nsfw_target",
     "content_mode",
+    "model_tier",
     "resource_slot_gate",
     "raise_on_failure",
 })
@@ -598,8 +600,14 @@ class BranchingDramaService:
             resolved_writing_style = (
                 writing_style
                 if writing_style is not None
-                else await read_default_studio_writing_style(
-                    self._runtime_settings_repository, user_id,
+                else (
+                    await read_default_nsfw_studio_writing_style(
+                        self._runtime_settings_repository, user_id,
+                    )
+                    if nsfw_config.is_nsfw
+                    else await read_default_studio_writing_style(
+                        self._runtime_settings_repository, user_id,
+                    )
                 )
             )
             await write_branching_drama_writing_style(
@@ -780,6 +788,7 @@ class BranchingDramaService:
                     content_tolerance=plan_ctx.prose_content_tolerance,
                     nsfw_target=plan_ctx.nsfw_target,
                     content_mode=plan_ctx.content_mode,
+                    model_tier=plan_ctx.model_tier,
                     resource_slot_gate=self._resource_slot_gate,
                 )
                 if not plan_ctx.is_single_slot:
@@ -794,6 +803,7 @@ class BranchingDramaService:
                         content_tolerance=plan_ctx.prose_content_tolerance,
                         nsfw_target=plan_ctx.nsfw_target,
                         content_mode=plan_ctx.content_mode,
+                        model_tier=plan_ctx.model_tier,
                         resource_slot_gate=self._resource_slot_gate,
                     )
                 session = DramaSession.start(
@@ -897,6 +907,7 @@ class BranchingDramaService:
                     content_tolerance=plan_ctx.prose_content_tolerance,
                     nsfw_target=plan_ctx.nsfw_target,
                     content_mode=plan_ctx.content_mode,
+                    model_tier=plan_ctx.model_tier,
                     resource_slot_gate=self._resource_slot_gate,
                 )
 
@@ -1022,6 +1033,7 @@ class BranchingDramaService:
                     content_tolerance=plan_ctx.prose_content_tolerance,
                     nsfw_target=plan_ctx.nsfw_target,
                     content_mode=plan_ctx.content_mode,
+                    model_tier=plan_ctx.model_tier,
                     resource_slot_gate=self._resource_slot_gate,
                 )
                 if not plan_ctx.is_single_slot:
@@ -1036,6 +1048,7 @@ class BranchingDramaService:
                         content_tolerance=plan_ctx.prose_content_tolerance,
                         nsfw_target=plan_ctx.nsfw_target,
                         content_mode=plan_ctx.content_mode,
+                        model_tier=plan_ctx.model_tier,
                         resource_slot_gate=self._resource_slot_gate,
                     )
 
@@ -1101,6 +1114,7 @@ class BranchingDramaService:
         content_tolerance: str | None = None,
         nsfw_target: Any | None = None,
         content_mode: str = "normal",
+        model_tier: str = "cloud",
         resource_slot_gate: Any | None = None,
     ) -> str:
         """Single-round critic→polish on a freshly narrated turn.
@@ -1150,6 +1164,7 @@ class BranchingDramaService:
                 content_tolerance=content_tolerance,
                 nsfw_target=nsfw_target,
                 content_mode=content_mode,
+                model_tier=model_tier,
                 resource_slot_gate=resource_slot_gate,
             )
         except Exception:
@@ -1234,6 +1249,7 @@ class BranchingDramaService:
                     content_tolerance=CONTENT_TOLERANCE_COMMUNITY,
                     nsfw_target=plan_ctx.nsfw_target,
                     content_mode=plan_ctx.content_mode,
+                    model_tier=plan_ctx.model_tier,
                     resource_slot_gate=self._resource_slot_gate,
                 )
         extra: dict[str, Any] = {}
@@ -1310,6 +1326,7 @@ class BranchingDramaService:
                     content_tolerance=CONTENT_TOLERANCE_COMMUNITY,
                     nsfw_target=plan_ctx.nsfw_target,
                     content_mode=plan_ctx.content_mode,
+                    model_tier=plan_ctx.model_tier,
                     resource_slot_gate=self._resource_slot_gate,
                 )
         extra: dict[str, Any] = {}
@@ -1352,6 +1369,7 @@ class BranchingDramaService:
         content_tolerance: str | None = None,
         nsfw_target: Any | None = None,
         content_mode: str = "normal",
+        model_tier: str = "cloud",
         resource_slot_gate: Any | None = None,
     ) -> str:
         return await _call_dropping_unsupported_kwargs(
@@ -1367,6 +1385,7 @@ class BranchingDramaService:
             content_tolerance=content_tolerance,
             nsfw_target=nsfw_target,
             content_mode=content_mode,
+            model_tier=model_tier,
             resource_slot_gate=resource_slot_gate,
         )
 
@@ -1386,6 +1405,7 @@ class BranchingDramaService:
         content_tolerance: str | None = None,
         nsfw_target: Any | None = None,
         content_mode: str = "normal",
+        model_tier: str = "cloud",
         resource_slot_gate: Any | None = None,
     ) -> tuple[str, str | None]:
         return await _call_dropping_unsupported_kwargs(
@@ -1403,6 +1423,7 @@ class BranchingDramaService:
             content_tolerance=content_tolerance,
             nsfw_target=nsfw_target,
             content_mode=content_mode,
+            model_tier=model_tier,
             resource_slot_gate=resource_slot_gate,
         )
 
@@ -1420,6 +1441,7 @@ class BranchingDramaService:
         content_tolerance: str | None = None,
         nsfw_target: Any | None = None,
         content_mode: str = "normal",
+        model_tier: str = "cloud",
         resource_slot_gate: Any | None = None,
     ) -> str:
         # No position kwarg here on purpose: the polisher rewrites against
@@ -1440,6 +1462,7 @@ class BranchingDramaService:
             content_tolerance=content_tolerance,
             nsfw_target=nsfw_target,
             content_mode=content_mode,
+            model_tier=model_tier,
             resource_slot_gate=resource_slot_gate,
         )
 

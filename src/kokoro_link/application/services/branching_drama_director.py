@@ -102,6 +102,7 @@ class BranchingDramaDirector:
         content_tolerance: str | None = None,
         nsfw_target: Any | None = None,
         content_mode: str = "normal",
+        model_tier: str = "cloud",
         resource_slot_gate: Any | None = None,
     ) -> str:
         if await self._resolver.is_fake(
@@ -120,6 +121,7 @@ class BranchingDramaDirector:
             operator_note=operator_note,
             writing_style=writing_style,
             content_mode=content_mode,
+            model_tier=model_tier,
         )
         try:
             raw = await generate_with_studio_sampling(
@@ -154,6 +156,7 @@ class BranchingDramaDirector:
         content_tolerance: str | None = None,
         nsfw_target: Any | None = None,
         content_mode: str = "normal",
+        model_tier: str = "cloud",
         resource_slot_gate: Any | None = None,
     ) -> tuple[str, str | None]:
         """Generate an in-scene response and optionally suggest advancement.
@@ -179,6 +182,7 @@ class BranchingDramaDirector:
             operator_note=operator_note,
             writing_style=writing_style,
             content_mode=content_mode,
+            model_tier=model_tier,
         )
         try:
             raw = await generate_with_studio_model(
@@ -254,6 +258,7 @@ def _build_narrate_prompt(
     operator_note: str | None = None,
     writing_style: StudioWritingStyle | None = None,
     content_mode: str = "normal",
+    model_tier: str = "cloud",
 ) -> str:
     appearing_ids = set(node.appearing_character_ids)
     relevant_briefs = [b for b in briefs if b.character_id in appearing_ids]
@@ -315,7 +320,9 @@ def _build_narrate_prompt(
         "",
         render_fiction_prose_block(nsfw=is_nsfw),
         "",
-        render_studio_writing_style_block(writing_style),
+        render_studio_writing_style_block(
+            writing_style, content_mode=content_mode, model_tier=model_tier,
+        ),
     ])
     language_hint = render_operator_language_hint(operator_primary_language)
     assembled = f"{language_hint}\n\n{body}" if language_hint else body
@@ -340,6 +347,7 @@ def _build_scene_response_prompt(
     operator_note: str | None = None,
     writing_style: StudioWritingStyle | None = None,
     content_mode: str = "normal",
+    model_tier: str = "cloud",
 ) -> str:
     appearing_ids = set(node.appearing_character_ids)
     relevant_briefs = [b for b in briefs if b.character_id in appearing_ids]
@@ -393,7 +401,9 @@ def _build_scene_response_prompt(
         "",
         render_fiction_prose_block(compact=True, nsfw=is_nsfw),
         "",
-        render_studio_writing_style_block(writing_style),
+        render_studio_writing_style_block(
+            writing_style, content_mode=content_mode, model_tier=model_tier,
+        ),
         *(
             ["", get_default_loader().render("branching/nsfw_interact_addon").strip()]
             if is_nsfw

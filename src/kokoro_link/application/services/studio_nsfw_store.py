@@ -138,6 +138,10 @@ class StudioExecutionPlan:
         return self.config.is_nsfw
 
     @property
+    def model_tier(self) -> str:
+        return "local" if self.is_single_slot else "cloud"
+
+    @property
     def use_hybrid_planner(self) -> bool:
         return self.planner_mode == "hybrid"
 

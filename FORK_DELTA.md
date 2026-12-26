@@ -932,3 +932,20 @@ warm／neutral 增量；其餘模式行為不變。
 | frontend / i18n / tests | `frontend/src/components/studio/StudioNsfwOptions.vue`、`frontend/src/pages/FusionStoryPage.vue`、`frontend/src/pages/BranchingDramaPage.vue`、`frontend/src/types/fusionStory.ts`、`frontend/src/types/branchingDrama.ts`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts`、`tests/unit/test_studio_nsfw_and_local_i48.py` |
 
 **相關 reference：** `STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md`
+
+---
+
+### F-42 — 女性向美學／PO18 文風融合（`mio的生巧克力v1.0`）與 SFW／NSFW × 雲端／本地 2×2 分層（I-50）
+
+**類型：** feature / studio / chat / nsfw / prompt / frontend
+**狀態：** KEEP
+
+抽離 `mio的生巧克力v1.0.mio.json`（ChocoChip 1.5）之女性向精華（繁體去醫學化 PO18 動詞名詞詞庫、魚骨寫作法不水時間軸、美型肖像與材質光影、擬聲詞融入正文、色氣粗口／內心反差開關與防崩人設底線），剔除英文 `Pre-analysis` COT、正則隱藏、Jailbreak／無視年齡條文與 `<Comments>`／`<Theater>`，零 DB migration 落地於創作專區與聊天同場：（1）**SFW／NSFW 獨立文風預設**：`src/kokoro_link/infrastructure/prompt/studio_writing_style.py` 新增 2 個 SFW 女性向預設（`jinjiang_portrait`、`literary_sensual`）與 3 個 NSFW PO18 預設（`po18_intense`、`po18_sweet`、`po18_dark_tension`）＋ `StudioNsfwStyleOptions` 3 獨立開關；`studio_writing_style_store.py` 拆分 `studio_style:default:{uid}` 與 `studio_style:nsfw_default:{uid}`，API `GET/PUT /api/v1/studio/writing-style?mode=sfw|nsfw` 向後相容；（2）**雲端／本地自動分層**：`StudioExecutionPlan.model_tier` 依 `is_single_slot` 自動切換 `cloud` 完整版與 `local` 精簡版（`literary_sensual` 本地自動降維防偽文青）；（3）**聊天同場與起幕強化**：SFW `stage` 預設附 `src/kokoro_link/data/prompts/chat/stage_aesthetic_hint.txt`（`messaging` 位元組不變）；NSFW `stage` 升級 `src/kokoro_link/data/prompts/chat/nsfw_intimacy_stage.txt`（雲端完整版）並新增 `src/kokoro_link/data/prompts/chat/nsfw_intimacy_stage_local.txt`（`local_friendly=True` 本地精簡版）；微調 `src/kokoro_link/data/prompts/chat/nsfw_intimacy_messaging.txt` 與 `llm_scene_opener.py`；（4）**前端與三語 i18n**：`StudioWritingStylePicker.vue` 依 `contentMode` 自動切換 SFW／NSFW 文風組與 3 個獨立開關。
+
+| 層 | 檔案 |
+|---|---|
+| data（範本） | `src/kokoro_link/data/prompts/chat/stage_aesthetic_hint.txt`、`src/kokoro_link/data/prompts/chat/nsfw_intimacy_stage_local.txt`、`src/kokoro_link/data/prompts/chat/nsfw_intimacy_stage.txt`、`src/kokoro_link/data/prompts/chat/nsfw_intimacy_messaging.txt` |
+| infrastructure / application / api | `src/kokoro_link/infrastructure/prompt/studio_writing_style.py`、`src/kokoro_link/infrastructure/prompts/registry.py`、`src/kokoro_link/infrastructure/prompt/sections/dialogue.py`、`src/kokoro_link/infrastructure/prompt/sections/intimacy.py`、`src/kokoro_link/infrastructure/story/llm_scene_opener.py`、`src/kokoro_link/application/services/studio_writing_style_store.py`、`src/kokoro_link/application/dto/studio_writing_style.py`、`src/kokoro_link/api/routes/studio_jobs.py`、`src/kokoro_link/application/services/studio_nsfw_store.py`、`src/kokoro_link/application/services/fusion_story_service.py`、`src/kokoro_link/application/services/fusion_story_writer.py`、`src/kokoro_link/application/services/fusion_story_polisher.py`、`src/kokoro_link/application/services/branching_drama_service.py`、`src/kokoro_link/application/services/branching_drama_director.py`、`src/kokoro_link/application/services/branching_drama_polisher.py` |
+| frontend / i18n / tests | `frontend/src/utils/api/studioWritingStyle.ts`、`frontend/src/components/studio/StudioWritingStylePicker.vue`、`frontend/src/pages/FusionStoryPage.vue`、`frontend/src/pages/BranchingDramaPage.vue`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts`、`tests/unit/test_chocolate_style_split_i50.py` |
+
+**相關 reference：** `CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md`

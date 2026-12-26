@@ -3,7 +3,7 @@
 This file collects brainstormed ideas and development notes for this local
 fork. It is shared by Claude Code, Codex, and Antigravity.
 
-- **Next ID: I-50** (never reuse any active, archived, or retired ID).
+- **Next ID: I-51** (never reuse any active, archived, or retired ID).
 - Completed, merged, and parked items (plus older Change Log entries) are
   archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md` (read-only history).
 
@@ -80,6 +80,7 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-47 | NSFW mode optimization: female-oriented proactive pacing without OOC, stage/messaging split, template customization, interference suppression, dedicated sampling, PF-08 summary retry, optional Telegram toggle | NSFW / Prompt / LLM / Messaging | in-progress | - | `NSFW_MODE_OPTIMIZATION_REFERENCE.md` | 2026-12-25 |
 | I-48 | Creator Studio (Fusion Story & Branching Drama) NSFW mode support & single-slot local model rescheduling (hybrid + standalone local-only) | Studio / NSFW / LLM / Scheduling | in-progress | - | `STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md` | 2026-12-26 |
 | I-49 | Unified provider-scoped resource slot gate (P0–P4 cross-process scheduling) and connector/coordinator/worker schedule consolidation for local models | Infrastructure / Scheduling / LLM / Media | in-progress | 1 | `UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md` | 2026-12-25 |
+| I-50 | ChocoChip 1.5 (`mio的生巧克力v1.0`) writing aesthetics fusion across 2×2 matrix (Cloud/Local × SFW/NSFW): separate SFW/NSFW Studio writing styles (2 new SFW presets, 3 PO18 NSFW presets + 3 toggles), auto Cloud/Local tiering, default lightweight SFW stage aesthetics, and Cloud/Local NSFW stage split | Studio / Chat / Prompt / NSFW / Frontend | in-progress | - | `CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md` | 2026-12-26 |
 
 ## Priority Rationale
 
@@ -465,10 +466,18 @@ Group notes:
 - 設計文件（`Status: Approved`，實作部署中）：[UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md](UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md)（完成後再依實況調整並接上 `I-48`）。
 - 相關：`docs/atlas/invariants.md` §D、`I-47`、`I-48`。 (by Antigravity)
 
+### I-50 女性向美學／PO18 文風融合（`mio的生巧克力v1.0`）與 SFW／NSFW × 雲端／本地分層
+
+- 來源：owner 提供的 SillyTavern 預設 `mio的生巧克力v1.0.mio.json`（ChocoChip 1.5，64 模組）。抽離精華（繁體去醫學化 PO18 動詞名詞詞庫、魚骨寫作法不水時間軸、女性向美型肖像與材質光影、擬聲詞去標題化、可選粗口／內心獨白、防崩人設底線），剔除英文 `Pre-analysis` COT、正則隱藏、Gemini Jailbreak／無視年齡條文、`<Comments>`／`<Theater>`。
+- 已鎖定決策（`D1`–`D3`）：創作專區與聊天兩邊一起做；SFW 聊天 `stage` 預設輕量融入女性向美型與感官細節（`messaging` 位元組不變）；創作專區 NSFW 採選項 1（獨立 3 個 PO18 預設＋3 個獨立勾選開關）。零 DB migration，雲端／本地自動分層。
+- 設計文件（`Status: Implementing`，owner 已核准）：[CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md](CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md)。 (by Antigravity)
+
 ## Change Log
 
 Earlier Change Log entries (2026-10-21 through 2026-12-13 `I-40 → done`) are
 archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
+
+- 2026-12-26 Added `I-50` (`designed`) and drafted [CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md](CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md) (2×2 Cloud/Local × SFW/NSFW fusion of ChocoChip 1.5 craft across Studio and Chat: separate SFW/NSFW Studio writing styles w/ 2 new SFW presets & 3 PO18 NSFW presets + 3 toggles, auto Cloud/Local tiering, default lightweight SFW `stage` aesthetic hint keeping `messaging` byte-identical, Cloud/Local NSFW `stage` template split; zero DB migration); bumped `Next ID: I-51`; awaiting owner approval before implementation. (by Antigravity)
 
 - 2026-12-26 Implemented & verified `I-48` (`F-41`, `STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md`, zero DB migration): per-work `studio_nsfw_store` (TTL-safe `configured_target`), 3 externalized NSFW Studio addons, all 8 executors routed with `max_tokens >= 2048` floor + NSFW sampling precedence + hybrid memory filtering & local planner fallback, self-host `_build_scene_image_port` wired to `ActiveProviderSceneImageAdapter` with strict `image_profile_id=None` skip/refuse (zero fallback), `BranchingDramaService.start_session` `P0` scope fix, single-slot serial scheduling (Fusion direct-output + 1-round `spot_only` manual polish; Branching `concurrency=1` + `initial_outline_depth=1` + `prefetch=1` + skip critic/polish), `StudioNsfwOptions.vue` + 3-locale i18n, 611/611 pytest & `frontend npm run build` green; moved `I-48` to `in-progress` pending deploy & owner playtest. (by Antigravity)
 - 2026-12-26 Revised `I-48` ([STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md](STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md), v2) on top of live `I-49` (`fcb7f7d`): reuse `ResourceSlotGate`/`GatedChatModel.is_single_slot` & `StudioLeaseSession` heartbeat, fix self-host `_build_scene_image_port` bypass + TTL-safe `configured_target` image routing, add `start_session` `P0` scope, `hybrid` NSFW memory filter & cloud-refusal fallback to local planner, `max_tokens >= 2048` floor, 3rd addon (`nsfw_interact_addon.txt`), and Fusion manual-polish 1-round `polish_spots` cap; recorded 3 verified Studio facts in `docs/atlas/change-map.md` §13; awaiting owner sign-off on `A`/`B` before implementation. (by Antigravity)

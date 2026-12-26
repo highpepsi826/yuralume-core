@@ -67,6 +67,7 @@ import StudioCreatorPanel from '@/components/studio/StudioCreatorPanel.vue'
 import StudioWritingStylePicker from '@/components/studio/StudioWritingStylePicker.vue'
 import StudioNsfwOptions from '@/components/studio/StudioNsfwOptions.vue'
 import {
+  DEFAULT_NSFW_STUDIO_WRITING_STYLE,
   DEFAULT_STUDIO_WRITING_STYLE,
   getStudioWritingStyle,
   type StudioWritingStyle,
@@ -104,8 +105,16 @@ const dramas = ref<BranchingDramaSummary[]>([])
 const selectedDrama = ref<BranchingDrama | null>(null)
 const selectedCharacterIds = ref<string[]>([])
 const promptText = ref('')
-const writingStyle = ref<StudioWritingStyle>({ ...DEFAULT_STUDIO_WRITING_STYLE })
+const sfwWritingStyle = ref<StudioWritingStyle>({ ...DEFAULT_STUDIO_WRITING_STYLE })
+const nsfwWritingStyle = ref<StudioWritingStyle>({ ...DEFAULT_NSFW_STUDIO_WRITING_STYLE })
 const contentMode = ref<StudioContentMode>('normal')
+const activeWritingStyle = computed<StudioWritingStyle>({
+  get: () => contentMode.value === 'nsfw' ? nsfwWritingStyle.value : sfwWritingStyle.value,
+  set: (value) => {
+    if (contentMode.value === 'nsfw') nsfwWritingStyle.value = value
+    else sfwWritingStyle.value = value
+  },
+})
 const totalSegments = ref(6)
 const operatorPosition = ref<DramaOperatorPosition>(
   DEFAULT_DRAMA_OPERATOR_POSITION,
@@ -634,7 +643,7 @@ async function handleCreate() {
       operator_position: operatorPosition.value,
       operator_note: operatorNote.value.trim() || null,
       visual_style: visualStyle.value,
-      writing_style: writingStyle.value,
+      writing_style: activeWritingStyle.value,
       content_mode: contentMode.value,
       execution_profile: contentMode.value === 'nsfw' ? 'local_serial' : 'auto',
     })
@@ -829,9 +838,12 @@ onMounted(async () => {
   // seed text never rides the Referer header (see captureSeedHandoff).
   const handoff = captureSeedHandoff()
   await refreshLists()
-  getStudioWritingStyle()
-    .then((saved) => { writingStyle.value = saved })
+  getStudioWritingStyle('sfw')
+    .then((saved) => { sfwWritingStyle.value = saved })
     .catch(() => { /* fail-soft to web_novel default */ })
+  getStudioWritingStyle('nsfw')
+    .then((saved) => { nsfwWritingStyle.value = saved })
+    .catch(() => { /* fail-soft to po18_intense default */ })
   if (handoff) applySeedHandoff(handoff)
   startPolling()
 })
@@ -1165,7 +1177,7 @@ onBeforeUnmount(stopPolling)
             />
           </div>
           <div class="bd-page__field">
-            <StudioWritingStylePicker v-model="writingStyle" />
+            <StudioWritingStylePicker v-model="activeWritingStyle" :content-mode="contentMode" />
           </div>
           <div class="bd-page__field">
             <StudioNsfwOptions

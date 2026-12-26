@@ -8,7 +8,9 @@ recovery-resumed pipelines after a restart.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from kokoro_link.api.dependencies import (
@@ -19,7 +21,9 @@ from kokoro_link.application.dto.studio_writing_style import (
     StudioWritingStylePayload,
 )
 from kokoro_link.application.services.studio_writing_style_store import (
+    read_default_nsfw_studio_writing_style,
     read_default_studio_writing_style,
+    write_default_nsfw_studio_writing_style,
     write_default_studio_writing_style,
 )
 from kokoro_link.bootstrap.container import ServiceContainer
@@ -53,11 +57,15 @@ async def get_active_studio_jobs(
     response_model=StudioWritingStylePayload,
 )
 async def get_studio_writing_style(
+    mode: Literal["sfw", "nsfw"] = Query(default="sfw"),
     container: ServiceContainer = Depends(get_container),
     current_user_id: str = Depends(get_current_user_id),
 ) -> StudioWritingStylePayload:
     repo = getattr(container, "runtime_settings_repository", None)
-    style = await read_default_studio_writing_style(repo, current_user_id)
+    if mode == "nsfw":
+        style = await read_default_nsfw_studio_writing_style(repo, current_user_id)
+    else:
+        style = await read_default_studio_writing_style(repo, current_user_id)
     return StudioWritingStylePayload.from_domain(style)
 
 
@@ -67,10 +75,14 @@ async def get_studio_writing_style(
 )
 async def update_studio_writing_style(
     payload: StudioWritingStylePayload,
+    mode: Literal["sfw", "nsfw"] = Query(default="sfw"),
     container: ServiceContainer = Depends(get_container),
     current_user_id: str = Depends(get_current_user_id),
 ) -> StudioWritingStylePayload:
     repo = getattr(container, "runtime_settings_repository", None)
     style = payload.to_domain()
-    await write_default_studio_writing_style(repo, current_user_id, style)
+    if mode == "nsfw":
+        await write_default_nsfw_studio_writing_style(repo, current_user_id, style)
+    else:
+        await write_default_studio_writing_style(repo, current_user_id, style)
     return StudioWritingStylePayload.from_domain(style)

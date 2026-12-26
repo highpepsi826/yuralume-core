@@ -149,8 +149,8 @@ def test_intimacy_directive_stage_vs_messaging_and_normal_clean() -> None:
     assert "親密互動取向" not in normal_prompt
 
     stage_prompt = builder.build(**base, content_mode=CONTENT_MODE_NSFW)
-    assert "親密場景取向（成人向同場，直接執行，勿複述）：" in stage_prompt
-    assert "主動前戲與官能刺激" in stage_prompt
+    assert "親密場景取向（成人向同場・完整美型與 PO18 版，直接執行，勿複述）：" in stage_prompt
+    assert "主動前戲與魚骨感官深化" in stage_prompt
     assert "親密互動取向（成人向純文字訊息" not in stage_prompt
 
     msg_prompt = builder.build(

@@ -21,6 +21,7 @@ from typing import Final
 from kokoro_link.contracts.runtime_settings import RuntimeSettingsRepositoryPort
 from kokoro_link.infrastructure.prompt.studio_writing_style import (
     StudioWritingStyle,
+    default_nsfw_studio_writing_style,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -30,6 +31,11 @@ _KEY_PREFIX: Final = "studio_style:"
 def default_style_key(user_id: str | None) -> str:
     uid = (user_id or "").strip()
     return f"{_KEY_PREFIX}default:{uid}" if uid else f"{_KEY_PREFIX}default"
+
+
+def nsfw_default_style_key(user_id: str | None) -> str:
+    uid = (user_id or "").strip()
+    return f"{_KEY_PREFIX}nsfw_default:{uid}" if uid else f"{_KEY_PREFIX}nsfw_default"
 
 
 def fusion_story_style_key(story_id: str) -> str:
@@ -91,6 +97,22 @@ async def write_default_studio_writing_style(
     await _write_style(repo, default_style_key(user_id), style)
 
 
+async def read_default_nsfw_studio_writing_style(
+    repo: RuntimeSettingsRepositoryPort | None,
+    user_id: str | None = None,
+) -> StudioWritingStyle:
+    stored = await _read_style(repo, nsfw_default_style_key(user_id))
+    return stored if stored is not None else default_nsfw_studio_writing_style()
+
+
+async def write_default_nsfw_studio_writing_style(
+    repo: RuntimeSettingsRepositoryPort | None,
+    user_id: str | None,
+    style: StudioWritingStyle,
+) -> None:
+    await _write_style(repo, nsfw_default_style_key(user_id), style)
+
+
 async def read_fusion_story_writing_style(
     repo: RuntimeSettingsRepositoryPort | None,
     story_id: str,
@@ -135,10 +157,13 @@ __all__ = [
     "branching_drama_style_key",
     "default_style_key",
     "fusion_story_style_key",
+    "nsfw_default_style_key",
     "read_branching_drama_writing_style",
+    "read_default_nsfw_studio_writing_style",
     "read_default_studio_writing_style",
     "read_fusion_story_writing_style",
     "write_branching_drama_writing_style",
+    "write_default_nsfw_studio_writing_style",
     "write_default_studio_writing_style",
     "write_fusion_story_writing_style",
 ]

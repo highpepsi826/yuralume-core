@@ -23,6 +23,8 @@ sources:
   - src/kokoro_link/infrastructure/prompt/sections/context.py
   - src/kokoro_link/infrastructure/prompt/sections/dialogue.py
   - src/kokoro_link/infrastructure/prompt/sections/identity.py
+  - src/kokoro_link/infrastructure/prompt/studio_writing_style.py
+  - src/kokoro_link/application/services/studio_writing_style_store.py
   - src/kokoro_link/infrastructure/prompt/sections/intimacy.py
   - src/kokoro_link/infrastructure/prompt/sections/order.py
   - src/kokoro_link/infrastructure/prompt/sections/registry.py
@@ -56,6 +58,9 @@ symbols:
   - src/kokoro_link/infrastructure/prompt/sections/dialogue.py::_instructions_footer
   - src/kokoro_link/infrastructure/prompt/sections/identity.py::_core_principles
   - src/kokoro_link/infrastructure/prompt/sections/intimacy.py::_intimacy_directive
+  - src/kokoro_link/infrastructure/prompt/studio_writing_style.py::StudioNsfwStyleOptions
+  - src/kokoro_link/infrastructure/prompt/studio_writing_style.py::render_studio_writing_style_block
+  - src/kokoro_link/application/services/studio_writing_style_store.py::read_default_nsfw_studio_writing_style
   - src/kokoro_link/infrastructure/prompt/sections/registry.py::resolve_nsfw_local_lean_context
   - src/kokoro_link/infrastructure/prompt/sections/schedule.py::_schedule
   - src/kokoro_link/infrastructure/prompt/sections/state.py::_render_state_behavior_block
@@ -236,7 +241,7 @@ NSFW mode 不只換模型，也換**寫作方向**。`content_mode` 從 `chat_se
 
 | 區塊 | 位置 | NORMAL | NSFW |
 |---|---|---|---|
-| `intimacy_directive` | `sections/intimacy.py::_intimacy_directive` | `[]`（整段不渲染） | 依 `_presence_frame_uses_texting_style` 分流載入 `chat/nsfw_intimacy_stage.txt`（同場：主動引領、前戲與身體官能刺激、性格化主動不 OOC、第一人稱「我／你」）或 `chat/nsfw_intimacy_messaging.txt`（純文字訊息，禁 `*...*` 動作旁白） |
+| `intimacy_directive` | `sections/intimacy.py::_intimacy_directive` | `[]`（整段不渲染） | 依 `_presence_frame_uses_texting_style` 與 `nsfw_local_friendly` 三向分流載入 `chat/nsfw_intimacy_stage.txt`（雲端完整美型＋魚骨＋PO18 詞庫）、`chat/nsfw_intimacy_stage_local.txt`（本地高密度精簡 PO18 詞庫，保住 −61% 瘦身）或 `chat/nsfw_intimacy_messaging.txt`（純文字訊息，禁 `*...*`）（`I-50` 更新於 2026-12-26，by Antigravity） |
 | `state_behavior` 的「互動界線」 | `sections/state.py::_render_state_behavior_block` | 既有文字，逐字不變 | 四項數值改為裸數字（0–100，無冷淡評語），界線行載入自 `chat/nsfw_boundary_line.txt` |
 | `turn_register` | `register_blocks.py::render_turn_register_block` | 既有 `register_guidance_*` | 輕量成人向親密模式語域行，不載入日常聊天／「溫柔必須賺得」規範 |
 | `instructions_footer` 尾端錨點 | `sections/dialogue.py::_instructions_footer` | 無 | 追加 `chat/nsfw_footer_anchor_stage.txt` 或 `chat/nsfw_footer_anchor_messaging.txt` 強化 recency |
@@ -290,6 +295,7 @@ NSFW mode 不只換模型，也換**寫作方向**。`content_mode` 從 `chat_se
 | 雲端模式 | 開關與 target 寫入皆 403，回應 `locked: true` | `api/routes/nsfw_mode.py` |
 | Telegram 快捷指令 | 授權私訊（`messaging`／`stage`）精確比對 `/nsfw`、`/nsfw on`、`/nsfw off`（雲端模式拒絕）；直接回覆狀態，**不寫入 `messages`** 亦不呼叫 `ChatService`（查證於 2026-12-25，by Antigravity） | `messaging_dispatcher.py::_maybe_handle_nsfw_command` |
 | 創作專區作品級 NSFW（`I-48`／`F-41`） | 短篇小說與分歧劇場建立時將 `content_mode`／`execution_profile` 鎖定於 `app_runtime_settings`（`studio_nsfw:*`，零 migration），全程讀 `configured_target`（不受聊天 30m TTL 影響）、圖片 `image_profile_id=None` 時靜默跳圖且絕不 fallback；v2.1 起 NSFW 大綱／分歧／語氣分類／正文／潤稿全面固定走本地 NSFW 目標；v3 起短篇 NSFW 改用獨立 5 幕 PO18 範本（`fusion/nsfw_planner.txt`、`fusion/nsfw_writer.txt`，允許 4–6 幕、禁報時開場／推拿說明書／偽文青怪話／混英文）並提供防重複預設採樣 `STUDIO_NSFW_DEFAULT_SAMPLING`（後台手動設定優先）（查證於 2026-12-26，by Antigravity） | `studio_nsfw_store.py::StudioNsfwConfig` |
+| SFW／NSFW 獨立文風與雲端／本地分層（`I-50`／`F-42`） | 創作專區拆為 `studio_style:default:{uid}`（SFW：原有 4＋`jinjiang_portrait`＋`literary_sensual`＋`custom`）與 `studio_style:nsfw_default:{uid}`（NSFW：`po18_intense`／`po18_sweet`／`po18_dark_tension`＋3 獨立開關 `explicit_lexicon`／`onomatopoeia`／`dirty_talk_and_inner`），依 `StudioExecutionPlan.model_tier` 自動區分 `cloud`／`local` 渲染深度；聊天 SFW `stage` 預設附 `chat/stage_aesthetic_hint.txt`（`messaging` 位元組不變）（查證於 2026-12-26，by Antigravity） | `studio_writing_style.py::render_studio_writing_style_block` |
 | 前端 | `useNsfwMode` 模組層 singleton，內建 30 秒時鐘算倒數；`NsfwModeAtmosphere` 在 ChatPanel 疊氛圍層 | `frontend/src/composables/` |
 
 ## 不變式

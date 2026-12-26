@@ -211,7 +211,12 @@ def _build_prompt(
             context.player_persona_note,
         ),
     )
-    return f"{language_hint}\n\n{body}" if language_hint else body
+    aesthetic_note = (
+        "畫面美感提示（女性向・輕量）：開場畫面自然帶出角色當下的視覺美型焦點（神態、眼神、髮絲、衣料或光影溫度），"
+        "深化這一刻的空間與感官氛圍，不要靠硬塞無關事件水字數。"
+    )
+    assembled = f"{language_hint}\n\n{body}" if language_hint else body
+    return f"{assembled}\n\n{aesthetic_note}"
 
 
 def _operator_block_with_persona_note(position_block: str, note: str) -> str:

@@ -553,10 +553,36 @@ export const messages: MessageSchema = {
           label: 'Detailed Visual Novel',
           hint: 'Rich camera framing and sensory texture without cliché body tells or pseudo-philosophical endings.',
         },
+        jinjiang_portrait: {
+          label: 'Jinjiang Portrait & Fishbone',
+          hint: 'Refined female-oriented visual portraiture and deepened present-moment tension (auto-lean on local models).',
+        },
+        literary_sensual: {
+          label: 'Refined Literary Texture',
+          hint: 'Full color/material cadence on cloud LLMs; auto-downgrades to crisp plain prose on local models.',
+        },
+        po18_intense: {
+          label: 'PO18 Intense Erotica',
+          hint: 'Fast, explicit R18 pacing through undressing, foreplay, penetration, and climax (NSFW default).',
+        },
+        po18_sweet: {
+          label: 'PO18 Sweet & Tender',
+          hint: 'Affectionate, whispering passion with full explicit intimacy and climax.',
+        },
+        po18_dark_tension: {
+          label: 'Possessive Tension',
+          hint: 'Controlled charm vs losing control—commanding heat while staying charming and in-character.',
+        },
         custom: {
           label: 'Custom Style',
           hint: 'Follows your custom style instructions and reference excerpt above all else.',
         },
+      },
+      nsfwOptions: {
+        title: 'NSFW Flavor Toggles',
+        explicitLexicon: 'Direct sensual verb & noun lexicon (non-clinical PO18 diction)',
+        onomatopoeia: 'Inline sensual sound effects (never Markdown headings)',
+        dirtyTalkAndInner: 'In-character dirty talk & brief inner monologue contrast',
       },
       customLabel: 'Custom style instructions',
       customPlaceholder: 'e.g. Dry humor, punchy short sentences, subtext-heavy dialogue, minimal weather openings…',

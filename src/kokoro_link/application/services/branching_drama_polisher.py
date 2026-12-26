@@ -81,6 +81,7 @@ class BranchingDramaPolisher:
         content_tolerance: str | None = None,
         nsfw_target: Any | None = None,
         content_mode: str = "normal",
+        model_tier: str = "cloud",
         resource_slot_gate: Any | None = None,
     ) -> str:
         narration_text = (narration_text or "").strip()
@@ -103,6 +104,7 @@ class BranchingDramaPolisher:
             operator_primary_language=operator_primary_language,
             writing_style=writing_style,
             content_mode=content_mode,
+            model_tier=model_tier,
         )
         try:
             raw = await generate_with_studio_sampling(
@@ -174,6 +176,7 @@ def _build_prompt(
     operator_primary_language: str = "zh-TW",
     writing_style: StudioWritingStyle | None = None,
     content_mode: str = "normal",
+    model_tier: str = "cloud",
 ) -> str:
     cast = "、".join(b.short_label() for b in briefs) or "（未指定）"
     brief_block = "\n\n".join(b.text for b in briefs) or "（無）"
@@ -196,7 +199,9 @@ def _build_prompt(
         critique_summary=critique.summary or "（未提供）",
         findings_block=findings_block,
         prose_rules=render_fiction_prose_block(compact=True, nsfw=is_nsfw) + "\n\n",
-        style_block=render_studio_writing_style_block(writing_style) + "\n",
+        style_block=render_studio_writing_style_block(
+            writing_style, content_mode=content_mode, model_tier=model_tier,
+        ) + "\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
     assembled = f"{language_hint}\n\n{body}" if language_hint else body

@@ -94,6 +94,7 @@ class FusionStoryPolisher:
         content_tolerance: str | None = None,
         nsfw_target: Any | None = None,
         content_mode: str = "normal",
+        model_tier: str = "cloud",
         resource_slot_gate: Any | None = None,
         spot_only: bool = False,
     ) -> str:
@@ -131,6 +132,7 @@ class FusionStoryPolisher:
             "content_tolerance": content_tolerance,
             "nsfw_target": nsfw_target,
             "content_mode": content_mode,
+            "model_tier": model_tier,
             "resource_slot_gate": resource_slot_gate,
         }
 
@@ -166,6 +168,7 @@ class FusionStoryPolisher:
         content_tolerance: str | None = None,
         nsfw_target: Any | None = None,
         content_mode: str = "normal",
+        model_tier: str = "cloud",
         resource_slot_gate: Any | None = None,
     ) -> str:
         """Whole-draft rewrite in one LLM call. Falls back to the input
@@ -184,6 +187,7 @@ class FusionStoryPolisher:
             operator_primary_language=operator_primary_language,
             writing_style=writing_style,
             content_mode=content_mode,
+            model_tier=model_tier,
         )
         try:
             raw = await generate_with_studio_sampling(
@@ -219,6 +223,7 @@ class FusionStoryPolisher:
         content_tolerance: str | None = None,
         nsfw_target: Any | None = None,
         content_mode: str = "normal",
+        model_tier: str = "cloud",
         resource_slot_gate: Any | None = None,
         spot_only: bool = False,
     ) -> str:
@@ -261,6 +266,7 @@ class FusionStoryPolisher:
                 content_tolerance=content_tolerance,
                 nsfw_target=nsfw_target,
                 content_mode=content_mode,
+                model_tier=model_tier,
                 resource_slot_gate=resource_slot_gate,
             )
 
@@ -289,6 +295,7 @@ class FusionStoryPolisher:
                 operator_primary_language=operator_primary_language,
                 writing_style=writing_style,
                 content_mode=content_mode,
+                model_tier=model_tier,
             )
             try:
                 raw = await generate_with_studio_sampling(
@@ -335,6 +342,7 @@ def _build_whole_prompt(
     operator_primary_language: str = "zh-TW",
     writing_style: StudioWritingStyle | None = None,
     content_mode: str = "normal",
+    model_tier: str = "cloud",
 ) -> str:
     cast = "、".join(b.short_label() for b in briefs) or "（未指定）"
     voice_block = render_voice_fingerprints_block(briefs)
@@ -355,7 +363,9 @@ def _build_whole_prompt(
         target_min=_TARGET_MIN,
         target_max=_TARGET_MAX,
         prose_rules=render_fiction_prose_block(compact=True, nsfw=is_nsfw) + "\n\n",
-        style_block=render_studio_writing_style_block(writing_style) + "\n\n",
+        style_block=render_studio_writing_style_block(
+            writing_style, content_mode=content_mode, model_tier=model_tier,
+        ) + "\n\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
     assembled = f"{language_hint}\n\n{body}" if language_hint else body
@@ -384,6 +394,7 @@ def _build_spot_prompt(
     voice_block: str = "",
     writing_style: StudioWritingStyle | None = None,
     content_mode: str = "normal",
+    model_tier: str = "cloud",
 ) -> str:
     issue_block = _render_findings_block(
         findings, header="critic 對這一段的具體點評（必須逐條解決）：",
@@ -422,7 +433,9 @@ def _build_spot_prompt(
         issue_block=issue_block,
         ambient_block=ambient_block,
         prose_rules=render_fiction_prose_block(compact=True, nsfw=is_nsfw) + "\n\n",
-        style_block=render_studio_writing_style_block(writing_style) + "\n",
+        style_block=render_studio_writing_style_block(
+            writing_style, content_mode=content_mode, model_tier=model_tier,
+        ) + "\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
     assembled = f"{language_hint}\n\n{body}" if language_hint else body

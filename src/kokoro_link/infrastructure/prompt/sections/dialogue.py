@@ -500,10 +500,12 @@ def _render_response_format_instruction(
             "描寫只使用角色當下已知、能感知的細節；不要為了增加描寫新增不必要的長期事實、"
             "人物、地點或約定，不要替玩家虛構台詞或重大決定，但可自然描寫貼近時直接感知到的對方生理微反應。"
         )
-    return base + (
+    aesthetic_hint = get_default_loader().render("chat/stage_aesthetic_hint").strip()
+    normal_tail = (
         "描寫只使用角色當下已知、能感知的細節；不要為了增加描寫新增不必要的長期事實、"
         "人物、地點或約定，也不要替玩家虛構未宣告的行動、表情、位置或想法。"
     )
+    return f"{base}{normal_tail}\n{aesthetic_hint}" if aesthetic_hint else f"{base}{normal_tail}"
 
 
 def _render_texting_style_lines() -> list[str]:
