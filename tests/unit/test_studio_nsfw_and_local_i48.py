@@ -1417,3 +1417,29 @@ def test_openai_compatible_stream_collect_for_single_slot_local() -> None:
         assert out == "第一段第二段"
 
     asyncio.run(_run())
+
+
+def test_studio_nsfw_prompts_have_no_hardcoded_bathroom_examples() -> None:
+    from kokoro_link.infrastructure.prompt.prose_naturalness import (
+        FICTION_PROSE_NSFW_COMPACT_LINES,
+        FICTION_PROSE_NSFW_LINES,
+    )
+    from kokoro_link.infrastructure.prompts import get_default_loader
+
+    loader = get_default_loader()
+    banned = ("浴室", "洗澡", "蓮蓬", "搓背", "熱水先認出")
+    planner_text = loader.raw("fusion/nsfw_planner")
+    writer_text = loader.raw("fusion/nsfw_writer")
+    addon_text = loader.raw("fusion/nsfw_writer_addon")
+    prose_text = "\n".join((*FICTION_PROSE_NSFW_LINES, *FICTION_PROSE_NSFW_COMPACT_LINES))
+
+    for name, text in (
+        ("fusion/nsfw_planner", planner_text),
+        ("fusion/nsfw_writer", writer_text),
+        ("fusion/nsfw_writer_addon", addon_text),
+        ("FICTION_PROSE_NSFW_*", prose_text),
+    ):
+        for term in banned:
+            assert term not in text, f"{name} must not contain hardcoded bathroom term: {term!r}"
+
+    assert "嚴格忠於操作者提示" in planner_text
