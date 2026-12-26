@@ -150,6 +150,7 @@ class DialogueContext:
     due_open_loops: tuple[OpenLoop, ...] = ()
     retry_axes: tuple[str, ...] = ()
     cooled_phrase_habits: tuple[str, ...] = ()
+    reply_style_lines: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

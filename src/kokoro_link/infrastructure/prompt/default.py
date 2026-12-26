@@ -217,6 +217,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         ongoing_interaction: "OngoingInteraction | None" = None,
         due_promises: "tuple[DuePromise, ...]" = (),
         due_open_loops: "tuple[OpenLoop, ...] | list[OpenLoop] | None" = None,
+        reply_style_lines: "list[str] | tuple[str, ...] | None" = None,
     ) -> str:
         """Render the chat prompt as one combined string."""
         return self.build_parts(
@@ -282,6 +283,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
             ongoing_interaction=ongoing_interaction,
             due_promises=due_promises,
             due_open_loops=due_open_loops,
+            reply_style_lines=reply_style_lines,
         ).combined
 
     def build_parts(
@@ -349,6 +351,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         ongoing_interaction: "OngoingInteraction | None" = None,
         due_promises: "tuple[DuePromise, ...]" = (),
         due_open_loops: "tuple[OpenLoop, ...] | list[OpenLoop] | None" = None,
+        reply_style_lines: "list[str] | tuple[str, ...] | None" = None,
     ) -> PromptParts:
         """Render the chat prompt split into ``(stable_prefix, volatile_turn)``."""
         context = self._build_context(
@@ -413,6 +416,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
                 ongoing_interaction=ongoing_interaction,
                 due_promises=due_promises,
                 due_open_loops=due_open_loops,
+                reply_style_lines=reply_style_lines,
         )
         override_ctx = (
             request_template_overrides(template_overrides)
@@ -492,6 +496,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         ongoing_interaction: "OngoingInteraction | None" = None,
         due_promises: "tuple[DuePromise, ...]" = (),
         due_open_loops: "tuple[OpenLoop, ...] | list[OpenLoop] | None" = None,
+        reply_style_lines: "list[str] | tuple[str, ...] | None" = None,
     ) -> PromptSectionContext:
         """Freeze this turn into the snapshot every section reads.
 
@@ -588,6 +593,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
                 presence_frame=presence_frame or PresenceFrame.web_stage(),
                 stage_nudge=stage_nudge,
                 due_open_loops=tuple(due_open_loops or ()),
+                reply_style_lines=tuple(reply_style_lines or ()),
             ),
             tools=ToolsContext(
                 available_tools=tuple(available_tools or ()),

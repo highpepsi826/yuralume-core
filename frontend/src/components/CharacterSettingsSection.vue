@@ -11,6 +11,7 @@ import CollapsibleSection from './CollapsibleSection.vue'
 import ConflictResponseSetting from './ConflictResponseSetting.vue'
 import IdentityCardSaveFromCharacter from './IdentityCardSaveFromCharacter.vue'
 import InitialRelationshipSettingsEditor from './InitialRelationshipSettingsEditor.vue'
+import CharacterReplyStylePanel from './CharacterReplyStylePanel.vue'
 import PlayerPersonaNoteSetting from './PlayerPersonaNoteSetting.vue'
 import ProactiveMessageSetting from './ProactiveMessageSetting.vue'
 import SimpleVoicePicker from './SimpleVoicePicker.vue'
@@ -85,6 +86,17 @@ defineExpose({
     <PlayerPersonaNoteSetting
       :key="`${character.id}:player-persona-note`"
       :character="character"
+    />
+  </CollapsibleSection>
+
+  <CollapsibleSection
+    :title="t('replyStyle.sectionTitle')"
+    :hint="t('replyStyle.sectionHint', { name: character.name })"
+    :default-open="false"
+  >
+    <CharacterReplyStylePanel
+      :key="`${character.id}:reply-style`"
+      :character-id="character.id"
     />
   </CollapsibleSection>
 

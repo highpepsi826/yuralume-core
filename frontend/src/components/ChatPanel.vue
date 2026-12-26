@@ -58,6 +58,7 @@ import ActionPriceHint from '@/components/ActionPriceHint.vue'
 import PlayerGuideEntry from '@/components/playerGuide/PlayerGuideEntry.vue'
 import PlayerPersonaNoteChip from '@/components/PlayerPersonaNoteChip.vue'
 import PlayerPersonaNoteModal from '@/components/PlayerPersonaNoteModal.vue'
+import CharacterReplyStylePanel from '@/components/CharacterReplyStylePanel.vue'
 import InsufficientCreditsNotice from '@/components/InsufficientCreditsNotice.vue'
 import NsfwModeAtmosphere from '@/components/NsfwModeAtmosphere.vue'
 import { UiButton } from '@/components/ui'
@@ -774,6 +775,11 @@ const MAX_ATTACHMENTS_PER_TURN = 4
 // Action menu (⋯) — collapses attach + undo into one trigger so the
 // input row doesn't get crowded on narrow screens.
 const actionMenuOpen = ref(false)
+const replyStyleModalOpen = ref(false)
+function handleReplyStyleClick() {
+  closeActionMenu()
+  replyStyleModalOpen.value = true
+}
 function toggleActionMenu() {
   actionMenuOpen.value = !actionMenuOpen.value
 }
@@ -3002,6 +3008,16 @@ defineExpose({
                 >{{ t('chat.input.attachLimit', { n: MAX_ATTACHMENTS_PER_TURN }) }}</span>
               </button>
               <button
+                type="button"
+                role="menuitem"
+                class="action-item"
+                :disabled="sending"
+                @click="handleReplyStyleClick"
+              >
+                <span class="action-icon">✎</span>
+                <span class="action-label">{{ t('replyStyle.quickMenuAction') }}</span>
+              </button>
+              <button
                 v-if="conversationId && localMessages.length >= 2"
                 type="button"
                 role="menuitem"
@@ -3088,6 +3104,30 @@ defineExpose({
         @saved="handlePlayerPersonaNoteSaved"
         @reload="reloadPlayerPersonaNote"
       />
+      <div
+        v-if="replyStyleModalOpen"
+        class="reply-style-modal-backdrop"
+        @click.self="replyStyleModalOpen = false"
+      >
+        <div class="reply-style-modal" role="dialog" :aria-label="t('replyStyle.sectionTitle')">
+          <div class="reply-style-modal__header">
+            <h4 class="reply-style-modal__title">{{ t('replyStyle.sectionTitle') }}</h4>
+            <button
+              type="button"
+              class="reply-style-modal__close"
+              :aria-label="t('common.close')"
+              @click="replyStyleModalOpen = false"
+            >
+              <CloseOutlined />
+            </button>
+          </div>
+          <CharacterReplyStylePanel
+            :character-id="character.id"
+            compact
+            @saved="replyStyleModalOpen = false"
+          />
+        </div>
+      </div>
     </template>
   </div>
 </template>
@@ -3844,5 +3884,47 @@ defineExpose({
 .send-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+.reply-style-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.reply-style-modal {
+  width: min(480px, 100%);
+  max-height: 85vh;
+  overflow-y: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+}
+
+.reply-style-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.reply-style-modal__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.reply-style-modal__close {
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 4px;
 }
 </style>

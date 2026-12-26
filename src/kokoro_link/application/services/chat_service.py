@@ -436,6 +436,12 @@ from kokoro_link.infrastructure.memory.ranker import rank, rank_hybrid
 from kokoro_link.infrastructure.repositories.in_memory_prompt_material_digests import (
     InMemoryPromptMaterialDigestRepository,
 )
+from kokoro_link.application.services.character_reply_style_store import (
+    read_character_reply_style,
+)
+from kokoro_link.infrastructure.prompt.character_reply_style import (
+    render_character_reply_style_lines,
+)
 from kokoro_link.infrastructure.prompt.initial_relationship import (
     render_initial_relationship_seed_lines,
     render_relationship_context_lines,
@@ -863,6 +869,10 @@ def _log_image_rejection_degrade(
 
 def _build_chat_prompt_parts(builder: object, **kwargs: object) -> PromptParts:
     """Use ``build_parts`` when supported, falling back to single-string stubs."""
+    # Omit optional I-52 / I-51 kwargs when empty so narrow test stubs keep working.
+    for opt_key in ("reply_style_lines", "pinned_memory_lines"):
+        if opt_key in kwargs and not kwargs[opt_key]:
+            kwargs.pop(opt_key, None)
     build_parts = getattr(builder, "build_parts", None)
     if callable(build_parts):
         return build_parts(**kwargs)
@@ -3584,6 +3594,12 @@ class ChatService:
         address_change_lines = await self._load_address_change_lines(
             character, operator,
         )
+        reply_style_lines = await self._load_reply_style_lines(
+            character.id,
+            presence_frame=presence_frame,
+            content_mode=content_mode.value,
+            nsfw_local_friendly=stream_local_friendly,
+        )
         async def build_stream_prompt(
             retry_directive: str | None = None,
             retry_axes: tuple[str, ...] = (),
@@ -3643,6 +3659,7 @@ class ChatService:
                 resolved_player_address=resolved_player_address,
                 resolved_character_address=resolved_character_address,
                 address_change_lines=address_change_lines,
+                reply_style_lines=reply_style_lines,
                 experiment_overlay=experiment_overlay,
                 presence_frame=presence_frame,
                 content_mode=content_mode,
@@ -5394,6 +5411,12 @@ class ChatService:
         address_change_lines = await self._load_address_change_lines(
             character, operator,
         )
+        reply_style_lines = await self._load_reply_style_lines(
+            character.id,
+            presence_frame=presence_frame,
+            content_mode=content_mode,
+            nsfw_local_friendly=_tool_local_friendly,
+        )
         tool_messages = tool_context_messages or recent_messages
         template_overrides = await self._load_prompt_template_overrides(character, operator)
         if not tool_descriptors or self._tool_orchestrator is None:
@@ -5451,6 +5474,7 @@ class ChatService:
                     resolved_player_address=resolved_player_address,
                     resolved_character_address=resolved_character_address,
                     address_change_lines=address_change_lines,
+                    reply_style_lines=reply_style_lines,
                     experiment_overlay=experiment_overlay,
                     presence_frame=presence_frame,
                     content_mode=content_mode,
@@ -5757,6 +5781,7 @@ class ChatService:
                 resolved_player_address=resolved_player_address,
                 resolved_character_address=resolved_character_address,
                 address_change_lines=address_change_lines,
+                reply_style_lines=reply_style_lines,
                 experiment_overlay=experiment_overlay,
                 presence_frame=presence_frame,
                 content_mode=content_mode,
@@ -6113,6 +6138,7 @@ class ChatService:
                 resolved_player_address=resolved_player_address,
                 resolved_character_address=resolved_character_address,
                 address_change_lines=address_change_lines,
+                reply_style_lines=reply_style_lines,
                 experiment_overlay=experiment_overlay,
                 presence_frame=presence_frame,
                 content_mode=content_mode,
@@ -7378,6 +7404,35 @@ class ChatService:
             seed=seed, preference=address_preference, character=character,
         )
         return player, character_direction
+
+    async def _load_reply_style_lines(
+        self,
+        character_id: str,
+        *,
+        presence_frame: PresenceFrame | None,
+        content_mode: str,
+        nsfw_local_friendly: bool,
+    ) -> list[str]:
+        """Load and render per-character Author's Note and preference chips (I-52)."""
+        repo = self._runtime_settings_repository
+        if repo is None:
+            return []
+        try:
+            config = await read_character_reply_style(repo, character_id)
+        except Exception:
+            _LOGGER.debug(
+                "Failed to load character reply style character=%s",
+                character_id,
+                exc_info=True,
+            )
+            return []
+        is_stage = bool(presence_frame.is_stage) if presence_frame is not None else False
+        return render_character_reply_style_lines(
+            config,
+            is_stage=is_stage,
+            content_mode=content_mode,
+            nsfw_local_friendly=nsfw_local_friendly,
+        )
 
     async def _load_address_change_lines(
         self,
