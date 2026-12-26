@@ -230,6 +230,31 @@ def _build_prompt(
         else ""
     )
     is_nsfw = content_mode == "nsfw"
+    if is_nsfw:
+        body = get_default_loader().render(
+            "fusion/nsfw_writer",
+            beat_number=beat.sequence + 1,
+            total_beats=len(outline.beats),
+            beat_act=beat.act,
+            beat_title=beat.title,
+            target_chars=beat.target_chars,
+            prompt_text=prompt.strip() or "（未指定）",
+            outline_title=outline.title,
+            outline_theme=outline.theme,
+            outline_premise=outline.premise,
+            full_outline=full_outline,
+            previously_block=previously_block,
+            transition_block=transition_block,
+            beat_hook=beat.hook,
+            beat_dramatic_question=beat.dramatic_question or "（請依 hook 推動本幕情慾與情緒張力）",
+            brief_block=brief_block,
+            regenerate_block=regenerate_block,
+            prose_rules=render_fiction_prose_block(compact=True, nsfw=True) + "\n\n",
+            style_block=render_studio_writing_style_block(writing_style) + "\n",
+        )
+        language_hint = render_operator_language_hint(operator_primary_language)
+        return f"{language_hint}\n\n{body}" if language_hint else body
+
     body = get_default_loader().render(
         "fusion/writer",
         beat_number=beat.sequence + 1,
@@ -247,18 +272,11 @@ def _build_prompt(
         beat_dramatic_question=beat.dramatic_question or "（請依 hook 自行發掘）",
         brief_block=brief_block,
         regenerate_block=regenerate_block,
-        prose_rules=render_fiction_prose_block(nsfw=is_nsfw) + "\n\n",
+        prose_rules=render_fiction_prose_block(nsfw=False) + "\n\n",
         style_block=render_studio_writing_style_block(writing_style) + "\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
-    assembled = f"{language_hint}\n\n{body}" if language_hint else body
-    if is_nsfw:
-        prefix = f"{language_hint}\n\n{_NSFW_TOP_ANCHOR}" if language_hint else _NSFW_TOP_ANCHOR
-        assembled = f"{prefix}\n\n{body}"
-        addon = get_default_loader().render("fusion/nsfw_writer_addon").strip()
-        if addon:
-            assembled = f"{assembled}\n\n{addon}"
-    return assembled
+    return f"{language_hint}\n\n{body}" if language_hint else body
 
 
 def _clean(raw: str) -> str:

@@ -25,6 +25,12 @@ from kokoro_link.application.services.model_resolver import ModelResolver
 from kokoro_link.contracts.llm import SamplingOverrides, bind_sampling_overrides
 
 STUDIO_NSFW_MAX_TOKENS_FLOOR = 2048
+STUDIO_NSFW_DEFAULT_SAMPLING = SamplingOverrides(
+    temperature=0.90,
+    top_p=0.92,
+    presence_penalty=0.35,
+    frequency_penalty=0.25,
+)
 
 
 def resolve_studio_sampling_overrides(
@@ -110,8 +116,12 @@ async def generate_with_studio_model(
 
     prose_overrides: SamplingOverrides | None = None
     if apply_prose_sampling:
-        prose_overrides = _resolve_nsfw_sampling_overrides(nsfw_target)
-        if prose_overrides is None:
+        if nsfw_target is not None:
+            prose_overrides = (
+                _resolve_nsfw_sampling_overrides(nsfw_target)
+                or STUDIO_NSFW_DEFAULT_SAMPLING
+            )
+        else:
             prose_overrides = resolve_studio_sampling_overrides(
                 sampling_settings_provider,
             )
@@ -189,6 +199,7 @@ async def generate_with_studio_sampling(
 
 
 __all__ = [
+    "STUDIO_NSFW_DEFAULT_SAMPLING",
     "STUDIO_NSFW_MAX_TOKENS_FLOOR",
     "bind_studio_runtime_overrides",
     "generate_with_studio_model",

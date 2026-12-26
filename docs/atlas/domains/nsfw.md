@@ -289,7 +289,7 @@ NSFW mode 不只換模型，也換**寫作方向**。`content_mode` 從 `chat_se
 | Prompt Playground | 走同一套 tolerance 判定 | `prompt_playground_service.py` |
 | 雲端模式 | 開關與 target 寫入皆 403，回應 `locked: true` | `api/routes/nsfw_mode.py` |
 | Telegram 快捷指令 | 授權私訊（`messaging`／`stage`）精確比對 `/nsfw`、`/nsfw on`、`/nsfw off`（雲端模式拒絕）；直接回覆狀態，**不寫入 `messages`** 亦不呼叫 `ChatService`（查證於 2026-12-25，by Antigravity） | `messaging_dispatcher.py::_maybe_handle_nsfw_command` |
-| 創作專區作品級 NSFW（`I-48`／`F-41`） | 短篇小說與分歧劇場建立時將 `content_mode`／`execution_profile` 鎖定於 `app_runtime_settings`（`studio_nsfw:*`，零 migration），全程讀 `configured_target`（不受聊天 30m TTL 影響）、圖片 `image_profile_id=None` 時靜默跳圖且絕不 fallback；v2.1 起 NSFW 大綱／分歧／語氣分類／正文／潤稿全面固定走本地 NSFW 目標（移除玩家端混合模式切換），並拆分 NSFW 專用 `render_fiction_prose_block(..., nsfw=True)` 移除「克制」與親密身體部位禁令＋首尾雙錨定（查證於 2026-12-26，by Antigravity） | `studio_nsfw_store.py::StudioNsfwConfig` |
+| 創作專區作品級 NSFW（`I-48`／`F-41`） | 短篇小說與分歧劇場建立時將 `content_mode`／`execution_profile` 鎖定於 `app_runtime_settings`（`studio_nsfw:*`，零 migration），全程讀 `configured_target`（不受聊天 30m TTL 影響）、圖片 `image_profile_id=None` 時靜默跳圖且絕不 fallback；v2.1 起 NSFW 大綱／分歧／語氣分類／正文／潤稿全面固定走本地 NSFW 目標；v3 起短篇 NSFW 改用獨立 5 幕 PO18 範本（`fusion/nsfw_planner.txt`、`fusion/nsfw_writer.txt`，允許 4–6 幕、禁報時開場／推拿說明書／偽文青怪話／混英文）並提供防重複預設採樣 `STUDIO_NSFW_DEFAULT_SAMPLING`（後台手動設定優先）（查證於 2026-12-26，by Antigravity） | `studio_nsfw_store.py::StudioNsfwConfig` |
 | 前端 | `useNsfwMode` 模組層 singleton，內建 30 秒時鐘算倒數；`NsfwModeAtmosphere` 在 ChatPanel 疊氛圍層 | `frontend/src/composables/` |
 
 ## 不變式

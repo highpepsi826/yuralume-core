@@ -113,6 +113,7 @@ symbols:
   - src/kokoro_link/application/services/studio_execution_lease.py::StudioLeaseSession
   - src/kokoro_link/application/services/studio_nsfw_store.py::StudioNsfwConfig
   - src/kokoro_link/application/services/studio_nsfw_store.py::resolve_studio_execution_plan
+  - src/kokoro_link/infrastructure/prompt/studio_sampling.py::STUDIO_NSFW_DEFAULT_SAMPLING
 ---
 
 # 改動地圖
@@ -695,9 +696,9 @@ PG integration suite。
 - **`BranchingDramaService` 優先權 scope**：`I-49` 已於建立／prefetch 掛上 `P3_STUDIO_BATCH`、`interact_session`／`advance_session` 掛上 `P0_INTERACTIVE_CHAT`、`_redraw_node_image` 掛上 `P1_INTERACTIVE_MEDIA`；唯獨 `start_session` 尚未進入 `resource_priority_scope`（目前落回預設 `P4_BACKGROUND_MAINTENANCE`）。
 - **`StudioLeaseSession` 心跳行為**：`studio_execution_lease.py::StudioLeaseSession` 開啟期間已具備背景心跳續期（每 `ttl / 3`＝預設 `40s`，`max_lifetime=None`），長幕生成不會無故掉租約。
 
-**創作專區 NSFW 與單槽本地排程實作（`I-48`／`F-41`，含 v2.1 修正，查證於 2026-12-26，by Antigravity）：**
+**創作專區 NSFW 與單槽本地排程實作（`I-48`／`F-41`，含 v2.1 與 v3 PO18 重構，查證於 2026-12-26，by Antigravity）：**
 - **作品級 NSFW 快照與 TTL 隔離**：`studio_nsfw_store.py::StudioNsfwConfig` 重用 `app_runtime_settings`（`studio_nsfw:fusion:{id}`、`studio_nsfw:drama:{id}`，零 migration），建立前同步檢核（雲端鎖定 403、未配置目標 400）；建立後走 `configured_target`（不受聊天 30 分鐘 TTL 影響），`normal` 作品維持不吃全域 NSFW 路由。
-- **8 執行器全本地 NSFW 路由與雙錨定（v2.1）**：全部 8 個創作執行器接通 `character`／`content_tolerance`／`nsfw_target` runtime overrides（`studio_sampling.py::generate_with_studio_model`，`max_tokens >= 2048` 地板、正文優先 `nsfw_target.sampling`），新增 3 份外置範本（`fusion/nsfw_writer_addon`、`branching/nsfw_narrate_addon`、`branching/nsfw_interact_addon`）；v2.1 起 `resolve_studio_execution_plan` 對 NSFW 作品一律固定 `planner_mode = "local"`（避免雲端安全模型洗白大綱，相容既有 `"hybrid"` 快照），前端移除玩家端執行模式切換；`prose_naturalness.py::render_fiction_prose_block(..., nsfw=True)` 移除「旁白克制／兩段克制」與親密身體部位禁令，並於正文／潤稿開頭與結尾雙錨定成人向寫作。
+- **8 執行器全本地 NSFW 路由、五幕 PO18 專屬範本與預設採樣（v2.1 + v3）**：全部 8 個創作執行器接通 `character`／`content_tolerance`／`nsfw_target` runtime overrides（`studio_sampling.py::generate_with_studio_model`，`max_tokens >= 2048` 地板；正文優先 `nsfw_target.sampling`，未填時套用 `STUDIO_NSFW_DEFAULT_SAMPLING` 防重複預設）；v2.1 起 `resolve_studio_execution_plan` 對 NSFW 作品一律固定 `planner_mode = "local"`（相容既有 `"hybrid"` 快照），前端移除玩家端執行模式切換；v3 新增獨立五幕 PO18 範本 `fusion/nsfw_planner.txt`（4–6 幕、預設 5 幕、禁無關水日常換場與報時）與 `fusion/nsfw_writer.txt`（直白露骨不淡出、禁推拿說明書／報時／AI 毒瘤句／水對白／偽文青／英文），並同步升級 3 份 addon 與 `prose_naturalness.py::render_fiction_prose_block(..., nsfw=True)`。
 - **自架生圖與 `start_session` `P0` 修正**：`container.py::_build_scene_image_port` 在 `ActiveImageProvider.has_registered_profiles()` 為真時接通 `ActiveProviderSceneImageAdapter`；作品級 `content_mode="nsfw"` 讀取 `configured_target`，`image_profile_id=None` 時預生圖靜默跳過、手動重繪回 `SceneImageUnavailable`（絕不 fallback）。`BranchingDramaService.start_session` 已補掛 `P0_INTERACTIVE_CHAT`。
 - **單槽自適應調度與包裝鏈透傳（v2.1）**：`resolve_studio_execution_plan` 依 `is_single_slot or (nsfw and local_friendly)` 判斷（`normal` 作品切到本地單槽亦適用）——短篇小說自動建立改直出（0 輪潤稿）、手動潤飾限 1 輪 `spot_only`；分歧劇場降為 `_OUTLINE_CONCURRENCY=1`、`initial_outline_depth=1`（`initial_node_target` 同步）、`outline_prefetch_depth=1`、開局與推進跳過同步 `_review_and_polish`。`MeteredChatModel` 與 `ScriptNormalizingChatModel` 補齊 `is_single_slot`、`resource_slot_policy`、`with_*_overrides` 透傳；`OpenAICompatibleChatModel` 在 `max_concurrency=1` 且未停用串流時以 `stream_collect_for_generate` 經 SSE 收集 `generate()` 以避開 Cloudflare 100s `524`。
 

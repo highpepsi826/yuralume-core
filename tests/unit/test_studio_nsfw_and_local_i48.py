@@ -445,6 +445,13 @@ def test_nsfw_prompt_addons_registered_with_expected_metadata() -> None:
         assert entry.player_editable is False
         assert entry.variables == ()
 
+    for name in ("fusion/nsfw_planner", "fusion/nsfw_writer"):
+        assert name in catalog
+        entry = catalog[name]
+        assert entry.important is True
+        assert entry.player_editable is False
+        assert len(entry.variables) > 0
+
 
 def test_studio_nsfw_store_round_trip_and_fallback() -> None:
     async def _run() -> None:
@@ -566,6 +573,34 @@ def test_studio_sampling_prefers_nsfw_sampling_and_floors_max_tokens() -> None:
         assert model.calls[1]["sampling"] is None
         assert model.calls[1]["max_tokens"] == STUDIO_NSFW_MAX_TOKENS_FLOOR
 
+        # When nsfw_target has no explicit sampling, PO18 anti-repetition default applies.
+        from kokoro_link.infrastructure.prompt.studio_sampling import STUDIO_NSFW_DEFAULT_SAMPLING
+
+        target_no_sampling = NsfwModeTarget(
+            llm_provider_id="strata",
+            llm_model_id="qwen-local",
+            image_profile_id=None,
+            sampling=None,
+            max_tokens=1024,
+            request_timeout_seconds=300,
+        )
+        await generate_with_studio_sampling(
+            resolver,
+            "nsfw prose",
+            lambda: _SiteStudioSampling(),
+            nsfw_target=target_no_sampling,
+        )
+        assert model.calls[2]["sampling"] == STUDIO_NSFW_DEFAULT_SAMPLING
+
+        # Normal Studio prose (nsfw_target=None) still uses site.studio_sampling.
+        await generate_with_studio_sampling(
+            resolver,
+            "normal prose",
+            lambda: _SiteStudioSampling(),
+            nsfw_target=None,
+        )
+        assert model.calls[3]["sampling"].temperature == 0.65
+
     asyncio.run(_run())
 
 
@@ -584,19 +619,28 @@ def test_all_eight_executors_route_nsfw_target_and_inject_addons() -> None:
         normal = _FakeModel("normal-out", provider_id="openai")
         nsfw = _FakeModel(
             json.dumps({
-                "title": "夜雨",
-                "theme": "親密",
-                "premise": "雨夜共處",
+                "title": "浴間熱意",
+                "theme": "甜蜜溫馨",
+                "premise": "一起洗澡迅速升溫到親密結合",
                 "beats": [
                     {
-                        "act": ACT_OPENING,
-                        "title": "靠緊",
-                        "hook": "開始",
-                        "dramatic_question": "如何發展",
-                        "target_chars": 600,
+                        "act": act,
+                        "title": title,
+                        "hook": "推進",
+                        "dramatic_question": "張力如何升溫",
+                        "target_chars": 950,
                         "focus_character_ids": ["c1"],
+                        "entry_state": "浴室熱水下貼近",
+                        "exit_state": "進入下一步",
+                        "transition_from_previous": "直接承接",
                     }
-                    for _ in range(6)
+                    for act, title in (
+                        ("opening", "破題貼近"),
+                        ("rising", "褪衣前戲"),
+                        ("rising", "私處愛撫"),
+                        ("turn", "實質交合"),
+                        ("resolution", "餘韻溫存"),
+                    )
                 ],
             }, ensure_ascii=False),
             provider_id="strata",
@@ -611,24 +655,26 @@ def test_all_eight_executors_route_nsfw_target_and_inject_addons() -> None:
             appearing_character_ids=("c1",),
         )
 
-        # 1. FusionStoryPlanner
+        # 1. FusionStoryPlanner (dedicated 5-act PO18 template & 4-6 beat parser)
         fp = FusionStoryPlanner(provider=provider, feature_key="fusion_story")
-        await fp.plan(
-            prompt="雨夜",
+        parsed_nsfw_outline = await fp.plan(
+            prompt="一起洗澡",
             briefs=[brief],
             character=char,
             content_tolerance=CONTENT_TOLERANCE_COMMUNITY,
             nsfw_target=target,
             content_mode="nsfw",
         )
-        assert "女性向成人（NSFW）短篇大綱指引" in nsfw.calls[-1]["prompt"]
+        assert len(parsed_nsfw_outline.beats) == 5
+        assert "PO18 黃金五幕肉文結構" in nsfw.calls[-1]["prompt"]
+        assert "嚴禁寫「下午五點十分」" in nsfw.calls[-1]["prompt"]
         assert nsfw.calls[-1]["max_tokens"] == STUDIO_NSFW_MAX_TOKENS_FLOOR
 
-        # 2. FusionStoryWriter
+        # 2. FusionStoryWriter (dedicated PO18 writer template)
         nsfw._response = "這是一段正文"
         fw = FusionStoryWriter(provider=provider, feature_key="fusion_story")
         await fw.write_beat(
-            prompt="雨夜",
+            prompt="一起洗澡",
             outline=outline,
             beat=outline.beats[0],
             briefs=[brief],
@@ -637,7 +683,8 @@ def test_all_eight_executors_route_nsfw_target_and_inject_addons() -> None:
             nsfw_target=target,
             content_mode="nsfw",
         )
-        assert "成人向親密寫作指引" in nsfw.calls[-1]["prompt"]
+        assert "PO18 成人肉文硬性寫作規則" in nsfw.calls[-1]["prompt"]
+        assert "禁止開頭報時" in nsfw.calls[-1]["prompt"]
 
         # 3. FusionStoryCritic
         nsfw._response = '{"severity":0,"summary":"ok","findings":[]}'
@@ -701,7 +748,7 @@ def test_all_eight_executors_route_nsfw_target_and_inject_addons() -> None:
             nsfw_target=target,
             content_mode="nsfw",
         )
-        assert "女性向成人（NSFW）分歧劇場大綱指引" in nsfw.calls[-1]["prompt"]
+        assert "PO18 女性向成人（NSFW）分歧劇場大綱指引" in nsfw.calls[-1]["prompt"]
 
         # 6. BranchingDramaDirector (narrate + respond_in_scene + classify)
         bd = BranchingDramaDirector(provider=provider, feature_key="branching_drama")
@@ -715,7 +762,7 @@ def test_all_eight_executors_route_nsfw_target_and_inject_addons() -> None:
             nsfw_target=target,
             content_mode="nsfw",
         )
-        assert "成人向場景演繹指引" in nsfw.calls[-1]["prompt"]
+        assert "PO18 場景演繹指引" in nsfw.calls[-1]["prompt"]
 
         nsfw._response = '{"response":"貼近耳邊","advance_hint":null}'
         await bd.respond_in_scene(
@@ -729,7 +776,7 @@ def test_all_eight_executors_route_nsfw_target_and_inject_addons() -> None:
             nsfw_target=target,
             content_mode="nsfw",
         )
-        assert "成人向場景互動指引" in nsfw.calls[-1]["prompt"]
+        assert "PO18 場景互動指引" in nsfw.calls[-1]["prompt"]
 
         nsfw._response = "sunny"
         await bd.classify_tone(
@@ -778,7 +825,7 @@ def test_all_eight_executors_route_nsfw_target_and_inject_addons() -> None:
             nsfw_target=target,
             content_mode="nsfw",
         )
-        assert "成人向場景演繹指引" in nsfw.calls[-1]["prompt"]
+        assert "PO18 場景演繹指引" in nsfw.calls[-1]["prompt"]
         assert len(normal.calls) == 0
 
     asyncio.run(_run())
@@ -1207,10 +1254,12 @@ def test_nsfw_prose_rules_and_dual_anchors() -> None:
     assert "旁白克制" not in nsfw_full
     assert "兩段克制" not in nsfw_full
     assert "不要反覆盯著「指尖" not in nsfw_full
-    assert "允許並鼓勵直白具體的身體部位" in nsfw_full
-    assert "不退回克制含蓄" in nsfw_compact
+    assert "允許並鼓勵直白寫出胸乳" in nsfw_full
+    assert "推拿說明書" in nsfw_full
+    assert "禁報時開場" in nsfw_full
+    assert "裝酷偽文青" in nsfw_compact
 
-    # Check top + bottom dual anchoring on Writer, Narrator, and Interact prompts.
+    # Check dedicated PO18 writer template & BranchingDramaDirector dual anchoring.
     from kokoro_link.application.services.fusion_story_writer import _build_prompt as build_writer_prompt
     from kokoro_link.application.services.branching_drama_director import (
         _build_narrate_prompt,
@@ -1223,18 +1272,19 @@ def test_nsfw_prose_rules_and_dual_anchors() -> None:
     node = DramaNode.create_root(drama_id="d1", title="開場", summary="雨夜", appearing_character_ids=("c1",))
 
     wp = build_writer_prompt(
-        prompt="雨夜", outline=outline, beat=outline.beats[0], briefs=[brief],
+        prompt="一起洗澡", outline=outline, beat=outline.beats[0], briefs=[brief],
         previously_summary="", previous_tail="", regenerate_hint=None, content_mode="nsfw",
     )
-    assert "【成人向 NSFW 寫作模式】" in wp
-    assert "成人向親密寫作指引" in wp
+    assert "PO18 成人肉文硬性寫作規則" in wp
+    assert "禁止開頭報時" in wp
+    assert "不退回克制擦邊" in wp
     assert "旁白克制" not in wp
 
     np = _build_narrate_prompt(
         node=node, briefs=[brief], previous_turns=(), player_input="", content_mode="nsfw",
     )
     assert "【成人向 NSFW 演繹模式】" in np
-    assert "成人向場景演繹指引" in np
+    assert "PO18 場景演繹指引" in np
     assert "旁白克制" not in np
 
     ip = _build_scene_response_prompt(
@@ -1242,7 +1292,7 @@ def test_nsfw_prose_rules_and_dual_anchors() -> None:
         player_input="靠過去", content_mode="nsfw",
     )
     assert "【成人向 NSFW 演繹模式】" in ip
-    assert "成人向場景互動指引" in ip
+    assert "PO18 場景互動指引" in ip
 
 
 def test_openai_compatible_stream_collect_for_single_slot_local() -> None:

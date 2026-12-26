@@ -1,6 +1,6 @@
 # 創作專區 NSFW 模式支援與本地單槽模型重新排程設計參考
 
-**Status:** v2.1 實作中（2026-12-26，Owner 已拍板 4 項線上實測修正，零 DB migration；v2 `5a40df2` 已部署，by Antigravity）  
+**Status:** v3 PO18 五幕肉文專屬重構實作中（2026-12-26，Owner 已拍板 5 幕並切換 `sc117 Qwen3.8`，零 DB migration；v2.1 `eec14ae` 已部署，by Antigravity）  
 **Date:** 2026-12-26 (revised from 2026-12-25, by Antigravity)  
 **Backlog ID:** `I-48`  
 **Depends on:** [UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md](UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md)（`I-49`，已於 `fcb7f7d` 上線驗證）  
@@ -219,8 +219,33 @@
 
 ### v2.1 驗證清單
 
-- [ ] 包裝鏈透傳測試：`MeteredChatModel(ScriptNormalizingChatModel(GatedChatModel(OpenAICompatibleChatModel)))`
-- [ ] Studio NSFW 全階段固定走本地 NSFW 目標（含 `auto` / `hybrid` 舊快照）與強化大綱指引測試
-- [ ] `render_fiction_prose_block(nsfw=False/True)` 與 Writer / Narrator / Interact / Polisher 雙錨定測試
-- [ ] `stream_collect_for_generate=True` SSE 收集與 `build_chat_model` 啟用條件測試
-- [ ] `prompt_golden/` 26/26 全過、`frontend npm run build`、`atlas_check.py`、`fork_delta_check.py`、Coolify 部署與線上驗證
+- [x] 包裝鏈透傳測試：`MeteredChatModel(ScriptNormalizingChatModel(GatedChatModel(OpenAICompatibleChatModel)))`
+- [x] Studio NSFW 全階段固定走本地 NSFW 目標（含 `auto` / `hybrid` 舊快照）與強化大綱指引測試
+- [x] `render_fiction_prose_block(nsfw=False/True)` 與 Writer / Narrator / Interact / Polisher 雙錨定測試
+- [x] `stream_collect_for_generate=True` SSE 收集與 `build_chat_model` 啟用條件測試
+- [x] `prompt_golden/` 26/26 全過、`frontend npm run build`、`atlas_check.py`、`fork_delta_check.py`、Coolify 部署與線上驗證（`eec14ae`，GHCR run `51900976271`，digest `sha256:c6f4625bc214f624c2c7df16f90d40ea214f64fee49385601e5b3b2e796bf3d2`）
+
+---
+
+## 10. v3 PO18 女性向五幕肉文專屬重構（2026-12-26，Owner 已拍板）
+
+於 `eec14ae` 實測《熱水裡的掌心》（`7830cdb8…`）確認排程與防斷線完全生效（9/9 成功、0 輪潤稿、0 次 `524`、9.5 分鐘），但共用一般文學 `8` 幕範本導致前 5 幕水日常跳地點、報時開場、隔著衣服搓背推拿無實質交合高潮；另確認 `hy4-flash-sq-64` 內建審查，Owner 已切換為 `qwen-custom-sc117-abliterated-iq3-xxs` 並開啟 `local_friendly: true`。Owner 拍板 **5 幕 PO18 女性向肉文專屬重構**（零 DB migration；`normal` 作品與 `prompt_golden/` 26/26 逐字不變）：
+
+1. **獨立 `src/kokoro_link/data/prompts/fusion/nsfw_planner.txt`（五幕 PO18 肉文結構）**：
+   - 預設 **5 幕**（允許 `4–6` 幕，總字數 `3,800–5,800` 字，預設 `4,800` 字，每幕至少 `500` 字），`normal` 維持 `6–10` 幕。
+   - 固定五幕遞進：`opening`（快速入戲貼近）→ `rising`（褪衣與上身敏感帶前戲）→ `rising`（下身私處愛撫與失守）→ `turn`（實質交合與濃烈肉慾高潮）→ `resolution`（高潮餘韻與親密溫存）。
+   - 允許五幕全程在同一私密空間連貫推進，嚴禁無關水日常換場；`entry_state`／`exit_state` 只寫姿勢與場景狀態，禁止精確時間戳；禁止偽文青怪異標題與鉤子。
+2. **獨立 `src/kokoro_link/data/prompts/fusion/nsfw_writer.txt`（PO18 R18 直白肉文筆法）**：
+   - 直白露骨不閃躲、該脫衣就脫衣、該進入抽插高潮就寫透，禁止隔衣敷衍或「推到最深處就結束」。
+   - 禁止段首報時（如「九點二十二分，浴室蓮蓬下…」）、禁止推拿說明書式報備、禁止 AI 毒瘤句（`停了一下／慢半拍／喉結動了一下／指節彎了彎／沒急著／沒退／沒躲／先是 A 接著 B 再是 C`）、禁止水對白與裝酷偽文青怪話、禁止夾雜英文單字。
+3. **既有 NSFW addon、分歧劇場與去 AI 腔規則同步升級**：
+   - 升級 `fusion/nsfw_writer_addon.txt`、`branching/nsfw_narrate_addon.txt`、`branching/nsfw_interact_addon.txt`、`branching_drama_planner.py::_NSFW_BRANCHING_PACING_NOTE` 與 `prose_naturalness.py::FICTION_PROSE_NSFW_*` 對齊 PO18 標準。
+4. **創作專區 NSFW 正文預設防重複採樣參數**：
+   - `studio_sampling.py::STUDIO_NSFW_DEFAULT_SAMPLING = SamplingOverrides(temperature=0.90, top_p=0.92, presence_penalty=0.35, frequency_penalty=0.25)`；僅在 `nsfw_target` 存在且未手動填寫 `nsfw_target.sampling` 時生效（後台手動設定永遠優先；`normal` 作品零影響）。
+
+### v3 驗證清單
+
+- [ ] `fusion/nsfw_planner` 與 `fusion/nsfw_writer` 已註冊於 `registry.py`，變數契約通過驗證
+- [ ] 5 幕 NSFW 大綱正確解析（`len(beats) == 5` 不退回 8 幕模板）；`normal` 仍維持 `6–10` 幕與既有範本
+- [ ] `STUDIO_NSFW_DEFAULT_SAMPLING` 預設生效、後台手動設定優先、`normal` 零影響
+- [ ] `prompt_golden/` 26/26 全過、`atlas_check.py`、`fork_delta_check.py`、Coolify 部署與線上驗證

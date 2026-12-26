@@ -73,6 +73,15 @@ _PER_BEAT_FLOOR = 500
 """Each beat must clear this so a slacker LLM doesn't emit a 200-char
 "幕" that's really just a summary line."""
 
+# Dedicated PO18 NSFW short-story beat bounds (I-48 v3).
+# Compact 5-act curve keeps pacing hot and cuts local runtime nearly in half.
+_NSFW_MIN_BEATS = 4
+_NSFW_MAX_BEATS = 6
+_NSFW_DEFAULT_BEATS = 5
+_NSFW_DEFAULT_TARGET_TOTAL = 4800
+_NSFW_TARGET_MIN = 3800
+_NSFW_TARGET_MAX = 5800
+
 
 # Fallback template — 8 beats, distribution 起1 / 承4 / 轉2 / 合1.
 # Used whenever the planner LLM call fails / returns garbage; lets the
@@ -447,16 +456,14 @@ class FusionStoryPlanner:
                 operator_primary_language=operator_primary_language,
             )
 
-        include_nsfw_note = (
-            content_mode == "nsfw"
-            and content_tolerance == CONTENT_TOLERANCE_COMMUNITY
-        )
+        is_nsfw = content_mode == "nsfw"
         full_prompt = _build_prompt(
             prompt=prompt,
             briefs=briefs,
             previous_outline=previous_outline,
             operator_primary_language=operator_primary_language,
-            include_nsfw_pacing_note=include_nsfw_note,
+            include_nsfw_pacing_note=is_nsfw and content_tolerance == CONTENT_TOLERANCE_COMMUNITY,
+            is_nsfw=is_nsfw,
         )
         try:
             raw = await generate_with_studio_model(
@@ -477,7 +484,16 @@ class FusionStoryPlanner:
                 operator_primary_language=operator_primary_language,
             )
 
-        parsed = _parse_outline(raw, briefs=briefs)
+        parsed = _parse_outline(
+            raw,
+            briefs=briefs,
+            min_beats=_NSFW_MIN_BEATS if is_nsfw else _MIN_BEATS,
+            max_beats=_NSFW_MAX_BEATS if is_nsfw else _MAX_BEATS,
+            default_beats=_NSFW_DEFAULT_BEATS if is_nsfw else _DEFAULT_BEATS,
+            default_target_total=(
+                _NSFW_DEFAULT_TARGET_TOTAL if is_nsfw else _DEFAULT_TARGET_TOTAL
+            ),
+        )
         if parsed is None:
             _LOGGER.warning("fusion planner: unparseable LLM output")
             if raise_on_failure:
@@ -499,6 +515,7 @@ def _build_prompt(
     previous_outline: FusionOutline | None,
     operator_primary_language: str = "zh-TW",
     include_nsfw_pacing_note: bool = False,
+    is_nsfw: bool = False,
 ) -> str:
     brief_block = "\n\n".join(b.text for b in briefs)
     char_ids = ", ".join(b.character_id for b in briefs)
@@ -524,6 +541,25 @@ def _build_prompt(
             )
             + "\n"
         )
+    use_nsfw_template = is_nsfw or include_nsfw_pacing_note
+    if use_nsfw_template:
+        body = get_default_loader().render(
+            "fusion/nsfw_planner",
+            char_names=char_names,
+            char_ids=char_ids,
+            default_beats=_NSFW_DEFAULT_BEATS,
+            min_beats=_NSFW_MIN_BEATS,
+            max_beats=_NSFW_MAX_BEATS,
+            target_min=_NSFW_TARGET_MIN,
+            target_max=_NSFW_TARGET_MAX,
+            per_beat_floor=_PER_BEAT_FLOOR,
+            prompt_text=prompt.strip() or "（未指定，請依角色資料自行構思成人向親密情節）",
+            brief_block=brief_block,
+            previous_block=previous_block.rstrip(),
+        )
+        language_hint = render_operator_language_hint(operator_primary_language)
+        return f"{language_hint}\n\n{body}" if language_hint else body
+
     body = get_default_loader().render(
         "fusion/planner",
         char_names=char_names,
@@ -539,10 +575,7 @@ def _build_prompt(
         previous_block=previous_block.rstrip(),
     )
     language_hint = render_operator_language_hint(operator_primary_language)
-    assembled = f"{language_hint}\n\n{body}" if language_hint else body
-    if include_nsfw_pacing_note:
-        assembled = f"{assembled}\n\n{_NSFW_OUTLINE_PACING_NOTE}"
-    return assembled
+    return f"{language_hint}\n\n{body}" if language_hint else body
 
 
 
@@ -562,7 +595,13 @@ def _crude_object_span_decodes(text: str) -> bool:
 
 
 def _parse_outline(
-    raw: str, *, briefs: Sequence[CharacterBrief],
+    raw: str,
+    *,
+    briefs: Sequence[CharacterBrief],
+    min_beats: int = _MIN_BEATS,
+    max_beats: int = _MAX_BEATS,
+    default_beats: int = _DEFAULT_BEATS,
+    default_target_total: int = _DEFAULT_TARGET_TOTAL,
 ) -> FusionOutline | None:
     # DH2-services: fence-stripping is folded into the shared scanner
     # (fence-agnostic by construction) and truncation repair is on —
@@ -589,10 +628,10 @@ def _parse_outline(
 
     valid_ids = {b.character_id for b in briefs}
     default_per_beat = max(
-        _PER_BEAT_FLOOR, _DEFAULT_TARGET_TOTAL // _DEFAULT_BEATS,
+        _PER_BEAT_FLOOR, default_target_total // default_beats,
     )
     ordered: list[FusionBeatPlan] = []
-    for idx, entry in enumerate(raw_beats[:_MAX_BEATS]):
+    for idx, entry in enumerate(raw_beats[:max_beats]):
         if not isinstance(entry, dict):
             continue
         act = _coerce_act_loose(entry.get("act"))
@@ -627,7 +666,7 @@ def _parse_outline(
                 idx, entry,
             )
             continue
-    if len(ordered) < _MIN_BEATS:
+    if len(ordered) < min_beats:
         return None
     if not _acts_monotone(ordered):
         # LLM emitted beats that go backwards in canonical order (e.g.
