@@ -301,6 +301,90 @@ class MeteredChatModel(ChatModelPort):
                 error=error,
             )
 
+    async def generate_with_finish(
+        self,
+        prompt: str,
+        *,
+        image_urls: Sequence[str] = (),
+        model: str | None = None,
+        system_prompt: str | None = None,
+    ) -> tuple[str, str | None]:
+        with diagnostic_scope(captured=self._diagnostic_context,
+                              character_id=_character_id(self._character), feature_key=self._feature_key):
+            return await self._generate_with_finish(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+            )
+
+    @observed("generation.feature")
+    async def _generate_with_finish(
+        self,
+        prompt: str,
+        *,
+        image_urls: Sequence[str] = (),
+        model: str | None = None,
+        system_prompt: str | None = None,
+    ) -> tuple[str, str | None]:
+        inner_fn = getattr(self._inner, "generate_with_finish", None)
+        if not callable(inner_fn):
+            text = await self._generate(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+            )
+            return text, None
+        recorder = self._recorder()
+        use_system = bool(system_prompt and accepts_system_prompt(inner_fn))
+        if recorder is None:
+            if use_system:
+                return await inner_fn(
+                    prompt,
+                    image_urls=image_urls,
+                    model=model,
+                    system_prompt=system_prompt,
+                )
+            return await inner_fn(
+                combine_system_and_user_prompt(prompt, system_prompt),
+                image_urls=image_urls,
+                model=model,
+            )
+        start = time.monotonic()
+        output = ""
+        finish_reason: str | None = None
+        error: BaseException | None = None
+        try:
+            if use_system:
+                output, finish_reason = await inner_fn(
+                    prompt,
+                    image_urls=image_urls,
+                    model=model,
+                    system_prompt=system_prompt,
+                )
+            else:
+                output, finish_reason = await inner_fn(
+                    combine_system_and_user_prompt(prompt, system_prompt),
+                    image_urls=image_urls,
+                    model=model,
+                )
+            return output, finish_reason
+        except (Exception, asyncio.CancelledError) as exc:
+            error = exc
+            raise
+        finally:
+            await self._record_usage(
+                recorder=recorder,
+                prompt=combine_system_and_user_prompt(prompt, system_prompt),
+                output=output,
+                elapsed_ms=int((time.monotonic() - start) * 1000),
+                model=model,
+                image_urls=image_urls,
+                stream=False,
+                error=error,
+            )
+
     def generate_stream(
         self,
         prompt: str,

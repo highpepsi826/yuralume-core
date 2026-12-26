@@ -137,6 +137,35 @@ class GatedChatModel:
                 system_prompt=system_prompt,
             )
 
+    async def generate_with_finish(
+        self,
+        prompt: str,
+        *,
+        image_urls: Sequence[str] = (),
+        model: str | None = None,
+        system_prompt: str | None = None,
+    ) -> tuple[str, str | None]:
+        fn = getattr(self._inner, "generate_with_finish", None)
+        async with self._gate.acquire(
+            pool_key=self._policy.pool_key,
+            max_concurrency=self._policy.max_concurrency,
+            purpose="llm.generate_with_finish",
+        ):
+            if callable(fn):
+                return await fn(
+                    prompt,
+                    image_urls=image_urls,
+                    model=model,
+                    system_prompt=system_prompt,
+                )
+            text = await self._inner.generate(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+            )
+            return text, None
+
     async def generate_with_metadata(
         self,
         prompt: str,

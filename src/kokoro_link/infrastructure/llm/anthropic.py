@@ -96,6 +96,9 @@ class AnthropicChatModel(ChatModelPort):
         # if someone later adds temperature support.
         self._thinking_budget_tokens = thinking_budget_tokens
         self._sampling_overrides: SamplingOverrides | None = None
+        # Signal-driven memo: models that reject sampling params with HTTP 400
+        # (e.g. Opus 4.7/4.8 fixed-sampling). Shared across ``copy.copy`` clones.
+        self._sampling_unsupported_models: set[str] = set()
         self._models_cache: list[str] | None = None
         self._models_cache_at: float = 0.0
 
@@ -214,6 +217,7 @@ class AnthropicChatModel(ChatModelPort):
         model: str | None = None,
         max_tokens_override: int | None = None,
         system_prompt: str | None = None,
+        ignore_sampling: bool = False,
     ) -> dict:
         if system_prompt and system_prompt.strip() and max_tokens_override is None:
             system_field: str | list[dict] = [
@@ -225,8 +229,9 @@ class AnthropicChatModel(ChatModelPort):
             ]
         else:
             system_field = _SYSTEM_PROMPT
+        resolved_model = self._resolve_model(model)
         payload: dict = {
-            "model": self._resolve_model(model),
+            "model": resolved_model,
             "max_tokens": (
                 max_tokens_override
                 if max_tokens_override is not None
@@ -251,14 +256,22 @@ class AnthropicChatModel(ChatModelPort):
                 "budget_tokens": self._thinking_budget_tokens,
             }
         elif (
-            self._sampling_overrides is not None
+            not ignore_sampling
+            and self._sampling_overrides is not None
             and not self._sampling_overrides.is_empty
             and max_tokens_override is None
+            and resolved_model not in self._sampling_unsupported_models
         ):
+            # Single-sampler guard (I-54): Claude 4.x rejects simultaneous
+            # ``temperature`` and ``top_p``, and requires ``temperature <= 1.0``.
             if self._sampling_overrides.temperature is not None:
-                payload["temperature"] = self._sampling_overrides.temperature
-            if self._sampling_overrides.top_p is not None:
-                payload["top_p"] = self._sampling_overrides.top_p
+                payload["temperature"] = max(
+                    0.0, min(1.0, float(self._sampling_overrides.temperature)),
+                )
+            elif self._sampling_overrides.top_p is not None:
+                payload["top_p"] = max(
+                    0.0, min(1.0, float(self._sampling_overrides.top_p)),
+                )
         if stream:
             payload["stream"] = True
         return payload
@@ -296,6 +309,52 @@ class AnthropicChatModel(ChatModelPort):
     # ---- generate -----------------------------------------------------
 
     @observed("provider.anthropic_completion")
+    async def generate_with_finish(
+        self,
+        prompt: str,
+        *,
+        image_urls: Sequence[str] = (),
+        model: str | None = None,
+        system_prompt: str | None = None,
+    ) -> tuple[str, str | None]:
+        payload = self._build_payload(
+            prompt,
+            image_urls=image_urls,
+            model=model,
+            system_prompt=system_prompt,
+        )
+        sent_sampling = "temperature" in payload or "top_p" in payload
+        resolved_model = str(payload.get("model") or self._model)
+        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
+            response = await client.post(
+                self._api_url("messages"),
+                json=payload,
+                headers=self._headers(),
+            )
+            if response.status_code == 400 and sent_sampling:
+                self._sampling_unsupported_models.add(resolved_model)
+                _LOGGER.info(
+                    "anthropic: model %s rejected sampling params (HTTP 400); retrying once without sampling",
+                    resolved_model,
+                )
+                payload = self._build_payload(
+                    prompt,
+                    image_urls=image_urls,
+                    model=model,
+                    system_prompt=system_prompt,
+                    ignore_sampling=True,
+                )
+                response = await client.post(
+                    self._api_url("messages"),
+                    json=payload,
+                    headers=self._headers(),
+                )
+            _raise_with_body(response)
+            data = response.json()
+        raw_stop = data.get("stop_reason") if isinstance(data, dict) else None
+        stop_reason = str(raw_stop).strip().lower() if isinstance(raw_stop, str) and raw_stop.strip() else None
+        return _extract_text(data), stop_reason
+
     async def generate(
         self,
         prompt: str,
@@ -304,21 +363,13 @@ class AnthropicChatModel(ChatModelPort):
         model: str | None = None,
         system_prompt: str | None = None,
     ) -> str:
-        payload = self._build_payload(
+        text, _ = await self.generate_with_finish(
             prompt,
             image_urls=image_urls,
             model=model,
             system_prompt=system_prompt,
         )
-        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
-            response = await client.post(
-                self._api_url("messages"),
-                json=payload,
-                headers=self._headers(),
-            )
-            _raise_with_body(response)
-            data = response.json()
-        return _extract_text(data)
+        return text
 
     @observed_stream("provider.anthropic_stream")
     async def generate_stream(
@@ -336,48 +387,73 @@ class AnthropicChatModel(ChatModelPort):
             model=model,
             system_prompt=system_prompt,
         )
+        resolved_model = str(payload.get("model") or self._model)
+        sampling_retried = False
         async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
-            async with client.stream(
-                "POST",
-                self._api_url("messages"),
-                json=payload,
-                headers=self._headers(),
-            ) as response:
-                if response.status_code >= 400:
-                    body = await response.aread()
-                    text = body.decode("utf-8", errors="replace")
-                    log_http_error_response(
-                        _LOGGER,
-                        response,
-                        operation="Anthropic LLM stream",
-                        body_text=text,
-                    )
-                    raise httpx.HTTPStatusError(
-                        f"{response.status_code} from anthropic: {text[:500]}",
-                        request=response.request, response=response,
-                    )
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
-                    data_str = line[6:].strip()
-                    if not data_str or data_str == "[DONE]":
-                        continue
-                    try:
-                        chunk = json.loads(data_str)
-                    except json.JSONDecodeError:
-                        continue
-                    # Token deltas arrive as ``content_block_delta``
-                    # events with ``delta.type == "text_delta"``. Other
-                    # events (``message_start``, ``content_block_start``,
-                    # ``ping``) we just skip.
-                    if chunk.get("type") != "content_block_delta":
-                        continue
-                    delta = chunk.get("delta") or {}
-                    if delta.get("type") != "text_delta":
-                        continue
-                    text = delta.get("text", "")
-                    if text:
-                        yield text
+            while True:
+                sent_sampling = "temperature" in payload or "top_p" in payload
+                async with client.stream(
+                    "POST",
+                    self._api_url("messages"),
+                    json=payload,
+                    headers=self._headers(),
+                ) as response:
+                    if response.status_code >= 400:
+                        body = await response.aread()
+                        text = body.decode("utf-8", errors="replace")
+                        if (
+                            response.status_code == 400
+                            and sent_sampling
+                            and not sampling_retried
+                        ):
+                            sampling_retried = True
+                            self._sampling_unsupported_models.add(resolved_model)
+                            _LOGGER.info(
+                                "anthropic: stream model %s rejected sampling params (HTTP 400); retrying once without sampling",
+                                resolved_model,
+                            )
+                            payload = self._build_payload(
+                                prompt,
+                                stream=True,
+                                image_urls=image_urls,
+                                model=model,
+                                system_prompt=system_prompt,
+                                ignore_sampling=True,
+                            )
+                            continue
+                        log_http_error_response(
+                            _LOGGER,
+                            response,
+                            operation="Anthropic LLM stream",
+                            body_text=text,
+                        )
+                        raise httpx.HTTPStatusError(
+                            f"{response.status_code} from anthropic: {text[:500]}",
+                            request=response.request, response=response,
+                        )
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data: "):
+                            continue
+                        data_str = line[6:].strip()
+                        if not data_str or data_str == "[DONE]":
+                            continue
+                        try:
+                            chunk = json.loads(data_str)
+                        except json.JSONDecodeError:
+                            continue
+                        # Token deltas arrive as ``content_block_delta``
+                        # events with ``delta.type == "text_delta"``. Other
+                        # events (``message_start``, ``content_block_start``,
+                        # ``ping``) we just skip.
+                        if chunk.get("type") != "content_block_delta":
+                            continue
+                        delta = chunk.get("delta") or {}
+                        if delta.get("type") != "text_delta":
+                            continue
+                        text = delta.get("text", "")
+                        if text:
+                            yield text
+                    return
 
     async def list_models(self) -> list[str]:
         """Fetch model IDs via ``GET /v1/models``.

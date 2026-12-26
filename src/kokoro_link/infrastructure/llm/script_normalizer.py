@@ -109,6 +109,45 @@ class ScriptNormalizingChatModel:
             )
         return normalized
 
+    async def generate_with_finish(
+        self,
+        prompt: str,
+        *,
+        image_urls: Sequence[str] = (),
+        model: str | None = None,
+        system_prompt: str | None = None,
+    ) -> tuple[str, str | None]:
+        fn = getattr(self._inner, "generate_with_finish", None)
+        if not callable(fn):
+            text = await self.generate(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+            )
+            return text, None
+        if system_prompt and accepts_system_prompt(fn):
+            raw, finish_reason = await fn(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+            )
+        else:
+            raw, finish_reason = await fn(
+                combine_system_and_user_prompt(prompt, system_prompt),
+                image_urls=image_urls,
+                model=model,
+            )
+        normalized, corrected = normalize_to_traditional_reporting(raw)
+        if corrected:
+            _LOGGER.info(
+                "script drift corrected: provider=%s model=%s chars=%d",
+                getattr(self._inner, "provider_id", "?"), model or "-",
+                len(raw),
+            )
+        return normalized, finish_reason
+
     def with_sampling_overrides(self, overrides: Any) -> "ScriptNormalizingChatModel":
         """Preserve script normalization when cloning with sampling overrides."""
         binder = getattr(self._inner, "with_sampling_overrides", None)

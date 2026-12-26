@@ -129,6 +129,7 @@ class FusionStoryWriter:
                 content_tolerance=content_tolerance,
                 nsfw_target=nsfw_target,
                 resource_slot_gate=resource_slot_gate,
+                auto_continue_on_truncation=True,
             )
         except Exception:
             _LOGGER.exception(

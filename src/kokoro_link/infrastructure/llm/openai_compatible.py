@@ -1,5 +1,6 @@
 from kokoro_link.infrastructure.observability.runtime_diagnostics import event, observed, observed_stream, response_shape
 
+import asyncio
 import copy
 import json
 import logging
@@ -143,6 +144,79 @@ class OpenAICompatibleResponseShapeError(RuntimeError):
     tool-call-only, reasoning-only, or malformed response. A successful HTTP
     status is not enough for the chat contract: callers need actual text.
     """
+
+
+_RETRYABLE_STREAM_ERROR_CODES = frozenset({
+    "overloaded",
+    "overloaded_error",
+    "capacity_saturated",
+    "server_error",
+    "service_unavailable",
+    "rate_limit",
+    "rate_limit_exceeded",
+    "too_many_requests",
+})
+_PRE_TOKEN_RETRY_STATUSES = frozenset({429, 502, 503, 529})
+
+
+class OpenAICompatibleStreamError(RuntimeError):
+    """Structured non-null ``error`` frame received inside an SSE stream (I-54)."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "",
+        retryable: bool = False,
+        retry_after_seconds: float | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.retryable = retryable
+        self.retry_after_seconds = retry_after_seconds
+
+
+def _parse_sse_error(chunk: object) -> OpenAICompatibleStreamError | None:
+    """Return an error object for a non-null SSE ``error`` payload, else ``None``.
+
+    Many OpenAI-compatible relays emit ``"error": null`` on healthy chunks;
+    those must be ignored rather than aborting the stream.
+    """
+    if not isinstance(chunk, dict) or "error" not in chunk:
+        return None
+    err = chunk.get("error")
+    if err is None:
+        return None
+    if isinstance(err, str):
+        text = err.strip()
+        return OpenAICompatibleStreamError(text or "SSE stream error") if text else None
+    if not isinstance(err, dict):
+        return OpenAICompatibleStreamError(str(err))
+    raw_code = err.get("code") or err.get("type") or ""
+    code = str(raw_code).strip().lower()
+    raw_msg = err.get("message") or code or "SSE stream error"
+    message = str(raw_msg).strip() or "SSE stream error"
+    retry_after: float | None = None
+    raw_retry_after = err.get("retry_after_seconds")
+    if isinstance(raw_retry_after, (int, float)) and not isinstance(raw_retry_after, bool):
+        retry_after = max(0.0, float(raw_retry_after))
+    retryable = bool(err.get("retryable")) or code in _RETRYABLE_STREAM_ERROR_CODES
+    return OpenAICompatibleStreamError(
+        message,
+        code=code,
+        retryable=retryable,
+        retry_after_seconds=retry_after,
+    )
+
+
+def _parse_retry_after_header(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        parsed = float(value.strip())
+    except ValueError:
+        return None
+    return max(0.0, parsed)
 
 
 class _LearnedQuirks:
@@ -1557,6 +1631,22 @@ class OpenAICompatibleChatModel(ChatModelPort):
         model: str | None = None,
         system_prompt: str | None = None,
     ) -> str:
+        content, _ = await self._generate_primary_with_finish(
+            prompt,
+            image_urls=image_urls,
+            model=model,
+            system_prompt=system_prompt,
+        )
+        return content
+
+    async def _generate_primary_with_finish(
+        self,
+        prompt: str,
+        *,
+        image_urls: Sequence[str] = (),
+        model: str | None = None,
+        system_prompt: str | None = None,
+    ) -> tuple[str, str | None]:
         """Send one normal completion to this adapter's primary protocol."""
         payload = self._build_payload(
             prompt,
@@ -1646,7 +1736,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
                         "OpenAI-compatible completion response still lacked "
                         "usable assistant text after one retry"
                     ) from retry_error
-        return content
+        return content, _extract_finish_reason(response, uses_responses=self._uses_responses_api)
 
     async def _generate_via_stream_collect(
         self,
@@ -1655,6 +1745,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         image_urls: Sequence[str] = (),
         model: str | None = None,
         system_prompt: str | None = None,
+        finish_sink: list[str | None] | None = None,
     ) -> str:
         """Collect an SSE completion into one string to avoid proxy idle 524s."""
         chunks: list[str] = []
@@ -1663,6 +1754,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
             image_urls=image_urls,
             model=model,
             system_prompt=system_prompt,
+            _finish_sink=finish_sink,
         )
         try:
             async for chunk in stream:
@@ -1673,6 +1765,44 @@ class OpenAICompatibleChatModel(ChatModelPort):
             if callable(aclose):
                 await aclose()
         return "".join(chunks)
+
+    async def generate_with_finish(
+        self,
+        prompt: str,
+        *,
+        image_urls: Sequence[str] = (),
+        model: str | None = None,
+        system_prompt: str | None = None,
+    ) -> tuple[str, str | None]:
+        """Generate one complete response along with its normalized finish reason."""
+        finish_reason: str | None = None
+        if self._has_structured_streaming_responses_profile:
+            content = await self._generate_structured_streaming_responses(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+            )
+        elif self._stream_collect_for_generate and not self._disable_streaming:
+            sink: list[str | None] = []
+            content = await self._generate_via_stream_collect(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+                finish_sink=sink,
+            )
+            finish_reason = sink[-1] if sink else None
+        else:
+            content, finish_reason = await self._generate_primary_with_finish(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+            )
+        if self._strip_think_tags:
+            return strip_think_tags_text(content), finish_reason
+        return content, finish_reason
 
     async def generate(
         self,
@@ -1692,29 +1822,12 @@ class OpenAICompatibleChatModel(ChatModelPort):
         via SSE (``stream_collect_for_generate``) so long non-streaming
         completions bypass reverse-proxy idle timeouts (e.g. Cloudflare 524).
         """
-        if self._has_structured_streaming_responses_profile:
-            content = await self._generate_structured_streaming_responses(
-                prompt,
-                image_urls=image_urls,
-                model=model,
-                system_prompt=system_prompt,
-            )
-        elif self._stream_collect_for_generate and not self._disable_streaming:
-            content = await self._generate_via_stream_collect(
-                prompt,
-                image_urls=image_urls,
-                model=model,
-                system_prompt=system_prompt,
-            )
-        else:
-            content = await self._generate_primary(
-                prompt,
-                image_urls=image_urls,
-                model=model,
-                system_prompt=system_prompt,
-            )
-        if self._strip_think_tags:
-            return strip_think_tags_text(content)
+        content, _ = await self.generate_with_finish(
+            prompt,
+            image_urls=image_urls,
+            model=model,
+            system_prompt=system_prompt,
+        )
         return content
 
     async def generate_stream(
@@ -1749,6 +1862,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         image_urls: Sequence[str] = (),
         model: str | None = None,
         system_prompt: str | None = None,
+        _finish_sink: list[str | None] | None = None,
     ) -> AsyncIterator[str]:
         if (
             self._disable_streaming
@@ -1803,12 +1917,16 @@ class OpenAICompatibleChatModel(ChatModelPort):
             # non-stream fallback below. Exhausting the defensive cap
             # falls through to the same fallback, whose generate() then
             # either succeeds or raises with the diagnostic body.
-            for stream_attempt in range(_MAX_PRESCRIBED_RETRIES):
+            overload_retried = False
+            stream_attempt = 0
+            while stream_attempt < _MAX_PRESCRIBED_RETRIES:
+                stream_attempt += 1
                 attempt_fields = dict(provider_id=self.provider_id,
                                       model_id=str(payload.get("model") or self._model),
                                       protocol="responses_stream" if self._uses_responses_api else "chat_completions_stream",
-                                      attempt=stream_attempt + 1, attempt_id=uuid4().hex)
+                                      attempt=stream_attempt, attempt_id=uuid4().hex)
                 event("provider.stream_attempt.started", **attempt_fields)
+                retry_delay: float | None = None
                 async with client.stream(
                     "POST",
                     self._completion_url(),
@@ -1818,59 +1936,100 @@ class OpenAICompatibleChatModel(ChatModelPort):
                     event("provider.stream_attempt.headers", **attempt_fields, http_status=response.status_code)
                     if response.status_code < 400:
                         stream_iterator = (
-                            _iter_responses_stream(response)
+                            _iter_responses_stream(response, finish_sink=_finish_sink)
                             if self._uses_responses_api
-                            else _iter_openai_stream(response)
+                            else _iter_openai_stream(response, finish_sink=_finish_sink)
                         )
                         chars = 0
-                        async for chunk in stream_iterator:
-                            chars += len(chunk)
-                            yield chunk
-                        event("provider.stream_attempt.completed", **attempt_fields,
-                              text_chars=chars, has_text=chars > 0, status="succeeded")
-                        return
-                    # Read the body for diagnostics before raising —
-                    # otherwise the stream is closed and the operator
-                    # just sees "400 Bad Request" with no clue which
-                    # field the server rejected. ``aread`` is safe
-                    # inside the stream context.
-                    body = await response.aread()
-                    text = body.decode("utf-8", errors="replace")
-                    if _is_stream_verification_error(
-                        status_code=response.status_code,
-                        body=text,
-                        payload=payload,
-                    ):
-                        if self._uses_structured_streaming_responses_profile:
-                            _raise_stream_error(response, text)
-                        self._remember_non_stream_fallback(
-                            str(payload.get("model") or self._model),
-                        )
-                        break
-                    adapted = self._adapted_payload_for_rejection(
-                        status_code=response.status_code,
-                        body=text,
-                        payload=payload,
-                        prompt=prompt,
-                        stream=True,
-                        image_urls=image_urls,
-                        model=model,
-                        system_prompt=system_prompt,
-                    )
-                    if adapted is None:
-                        # 4xx surfaces before the first token — classify
-                        # image rejection here so the caller can degrade.
                         try:
-                            _raise_stream_error(response, text)
-                        except httpx.HTTPStatusError as exc:
-                            _raise_image_rejection_if_applicable(
+                            async for chunk in stream_iterator:
+                                chars += len(chunk)
+                                yield chunk
+                        except OpenAICompatibleStreamError as exc:
+                            if chars == 0 and exc.retryable and not overload_retried:
+                                overload_retried = True
+                                retry_delay = min(
+                                    exc.retry_after_seconds
+                                    if exc.retry_after_seconds is not None
+                                    else 1.5,
+                                    3.0,
+                                )
+                                event(
+                                    "provider.stream_attempt.retry_overload",
+                                    **attempt_fields,
+                                    error_code=exc.code,
+                                    delay_seconds=retry_delay,
+                                )
+                            else:
+                                raise
+                        else:
+                            event("provider.stream_attempt.completed", **attempt_fields,
+                                  text_chars=chars, has_text=chars > 0, status="succeeded")
+                            return
+                    else:
+                        # Read the body for diagnostics before raising —
+                        # otherwise the stream is closed and the operator
+                        # just sees "400 Bad Request" with no clue which
+                        # field the server rejected. ``aread`` is safe
+                        # inside the stream context.
+                        body = await response.aread()
+                        text = body.decode("utf-8", errors="replace")
+                        if (
+                            response.status_code in _PRE_TOKEN_RETRY_STATUSES
+                            and not overload_retried
+                        ):
+                            overload_retried = True
+                            header_delay = _parse_retry_after_header(
+                                response.headers.get("retry-after"),
+                            )
+                            retry_delay = min(
+                                header_delay if header_delay is not None else 1.5,
+                                3.0,
+                            )
+                            event(
+                                "provider.stream_attempt.retry_overload",
+                                **attempt_fields,
+                                http_status=response.status_code,
+                                delay_seconds=retry_delay,
+                            )
+                        elif _is_stream_verification_error(
+                            status_code=response.status_code,
+                            body=text,
+                            payload=payload,
+                        ):
+                            if self._uses_structured_streaming_responses_profile:
+                                _raise_stream_error(response, text)
+                            self._remember_non_stream_fallback(
+                                str(payload.get("model") or self._model),
+                            )
+                            break
+                        else:
+                            adapted = self._adapted_payload_for_rejection(
                                 status_code=response.status_code,
                                 body=text,
                                 payload=payload,
-                                cause=exc,
+                                prompt=prompt,
+                                stream=True,
+                                image_urls=image_urls,
+                                model=model,
+                                system_prompt=system_prompt,
                             )
-                            raise
-                    payload = adapted
+                            if adapted is None:
+                                # 4xx surfaces before the first token — classify
+                                # image rejection here so the caller can degrade.
+                                try:
+                                    _raise_stream_error(response, text)
+                                except httpx.HTTPStatusError as exc:
+                                    _raise_image_rejection_if_applicable(
+                                        status_code=response.status_code,
+                                        body=text,
+                                        payload=payload,
+                                        cause=exc,
+                                    )
+                                    raise
+                            payload = adapted
+                if retry_delay is not None:
+                    await asyncio.sleep(retry_delay)
         if self._uses_structured_streaming_responses_profile:
             # This profile's relay only accepts SSE. Never turn a failed
             # stream into the normal JSON fallback, even if an instance had
@@ -2122,7 +2281,11 @@ class OpenAICompatibleChatModel(ChatModelPort):
         )
 
 
-async def _iter_openai_stream(response: httpx.Response) -> AsyncIterator[str]:
+async def _iter_openai_stream(
+    response: httpx.Response,
+    *,
+    finish_sink: list[str | None] | None = None,
+) -> AsyncIterator[str]:
     async for line in response.aiter_lines():
         if not line.startswith("data:"):
             continue
@@ -2131,15 +2294,30 @@ async def _iter_openai_stream(response: httpx.Response) -> AsyncIterator[str]:
             break
         try:
             chunk = json.loads(data_str)
-            delta = chunk["choices"][0].get("delta", {})
+        except json.JSONDecodeError:
+            continue
+        stream_err = _parse_sse_error(chunk)
+        if stream_err is not None:
+            raise stream_err
+        try:
+            first_choice = chunk["choices"][0]
+            if finish_sink is not None and isinstance(first_choice, dict):
+                raw_reason = first_choice.get("finish_reason")
+                if isinstance(raw_reason, str) and raw_reason.strip():
+                    finish_sink.append(raw_reason.strip().lower())
+            delta = first_choice.get("delta", {})
             content = delta.get("content", "")
             if content:
                 yield content
-        except (json.JSONDecodeError, KeyError, IndexError):
+        except (KeyError, IndexError, TypeError, AttributeError):
             continue
 
 
-async def _iter_responses_stream(response: httpx.Response) -> AsyncIterator[str]:
+async def _iter_responses_stream(
+    response: httpx.Response,
+    *,
+    finish_sink: list[str | None] | None = None,
+) -> AsyncIterator[str]:
     """Yield text from native Responses SSE events.
 
     A native stream emits ``response.output_text.delta`` events. Some
@@ -2161,6 +2339,9 @@ async def _iter_responses_stream(response: httpx.Response) -> AsyncIterator[str]
             continue
         if not isinstance(event, dict):
             continue
+        stream_err = _parse_sse_error(event)
+        if stream_err is not None:
+            raise stream_err
         if event.get("type") == "response.output_text.delta":
             delta = event.get("delta")
             if isinstance(delta, str) and delta:
@@ -2173,6 +2354,15 @@ async def _iter_responses_stream(response: httpx.Response) -> AsyncIterator[str]
                 completed_response = candidate
             elif "output" in event or "output_text" in event:
                 completed_response = event
+            if finish_sink is not None and completed_response is not None:
+                raw_status = completed_response.get("status")
+                incomplete = completed_response.get("incomplete_details")
+                if isinstance(incomplete, dict) and incomplete.get("reason"):
+                    finish_sink.append(str(incomplete["reason"]).strip().lower())
+                elif raw_status == "incomplete":
+                    finish_sink.append("length")
+                elif isinstance(raw_status, str) and raw_status.strip():
+                    finish_sink.append(raw_status.strip().lower())
     if emitted_delta or completed_response is None:
         return
     try:
@@ -2599,6 +2789,33 @@ def _responses_text_from_data(data: object) -> str:
     raise OpenAICompatibleResponseShapeError(
         "OpenAI-compatible Responses reply had no usable assistant content"
     )
+
+
+def _extract_finish_reason(
+    response: httpx.Response,
+    *,
+    uses_responses: bool,
+) -> str | None:
+    try:
+        data = response.json()
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    if uses_responses:
+        incomplete = data.get("incomplete_details")
+        if isinstance(incomplete, dict) and incomplete.get("reason"):
+            return str(incomplete["reason"]).strip().lower()
+        status = data.get("status")
+        if status == "incomplete":
+            return "length"
+        return str(status).strip().lower() if isinstance(status, str) and status.strip() else None
+    choices = data.get("choices")
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        reason = choices[0].get("finish_reason")
+        if isinstance(reason, str) and reason.strip():
+            return reason.strip().lower()
+    return None
 
 
 def _completion_text(response: httpx.Response) -> str:

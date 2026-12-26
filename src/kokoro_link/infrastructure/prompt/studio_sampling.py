@@ -23,8 +23,53 @@ from typing import Any
 
 from kokoro_link.application.services.model_resolver import ModelResolver
 from kokoro_link.contracts.llm import SamplingOverrides, bind_sampling_overrides
+from kokoro_link.infrastructure.observability.runtime_diagnostics import event
 
 STUDIO_NSFW_MAX_TOKENS_FLOOR = 2048
+_TRUNCATION_FINISH_REASONS = frozenset({"length", "max_tokens"})
+_CONTINUATION_TAIL_CHARS = 800
+_CONTINUATION_OVERLAP_MAX_CHARS = 120
+
+
+def has_unclosed_code_fence(text: str) -> bool:
+    """Return True when Markdown fenced code blocks (``` or ~~~) are unclosed."""
+    open_marker = ""
+    for line in (text or "").splitlines():
+        stripped = line.lstrip()
+        if len(stripped) < 3 or stripped[0] not in ("`", "~"):
+            continue
+        ch = stripped[0]
+        count = 0
+        while count < len(stripped) and stripped[count] == ch:
+            count += 1
+        marker = ch * count
+        if not open_marker:
+            open_marker = marker
+        elif ch == open_marker[0] and count >= len(open_marker) and not stripped[count:].strip():
+            open_marker = ""
+    return bool(open_marker)
+
+
+def stitch_continuation(prefix: str, continuation: str) -> str:
+    """Join continuation onto prefix, stripping any repeated overlap boundary."""
+    if not continuation:
+        return prefix
+    if not prefix:
+        return continuation
+    cont = continuation.lstrip("\r\n")
+    max_check = min(len(prefix), len(cont), _CONTINUATION_OVERLAP_MAX_CHARS)
+    for overlap in range(max_check, 3, -1):
+        if prefix[-overlap:] == cont[:overlap]:
+            return prefix + cont[overlap:]
+    return prefix + cont
+
+
+def _should_continue(text: str, finish_reason: str | None) -> bool:
+    if not text or not text.strip():
+        return False
+    if finish_reason and finish_reason.strip().lower() in _TRUNCATION_FINISH_REASONS:
+        return True
+    return has_unclosed_code_fence(text)
 STUDIO_NSFW_DEFAULT_SAMPLING = SamplingOverrides(
     temperature=0.90,
     top_p=0.92,
@@ -106,6 +151,7 @@ async def generate_with_studio_model(
     nsfw_target: Any | None = None,
     apply_prose_sampling: bool = False,
     resource_slot_gate: Any | None = None,
+    auto_continue_on_truncation: bool = False,
 ) -> str:
     """Resolve, bind optional sampling/runtime overrides, gate if needed, generate."""
     resolve_kwargs: dict[str, Any] = {}
@@ -138,7 +184,7 @@ async def generate_with_studio_model(
         and resource_slot_gate is not None
     )
 
-    if not needs_binding and not needs_implicit_gate:
+    if not needs_binding and not needs_implicit_gate and not auto_continue_on_truncation:
         return await resolver.generate(prompt, **resolve_kwargs)
 
     model, model_id = await resolver.resolve(**resolve_kwargs)
@@ -148,10 +194,46 @@ async def generate_with_studio_model(
     if max_tokens is not None or read_timeout is not None:
         bound = bind_studio_runtime_overrides(bound, nsfw_target)
 
-    async def _invoke() -> str:
+    async def _invoke_once(call_prompt: str) -> tuple[str, str | None]:
+        fn = getattr(bound, "generate_with_finish", None)
+        if callable(fn):
+            if model_id is not None:
+                return await fn(call_prompt, model=model_id)
+            return await fn(call_prompt)
         if model_id is not None:
-            return await bound.generate(prompt, model=model_id)
-        return await bound.generate(prompt)
+            return await bound.generate(call_prompt, model=model_id), None
+        return await bound.generate(call_prompt), None
+
+    is_single_slot = bool(getattr(model, "is_single_slot", False)) or bool(
+        nsfw_target is not None and getattr(nsfw_target, "local_friendly", False),
+    )
+
+    async def _invoke() -> str:
+        text, finish_reason = await _invoke_once(prompt)
+        if (
+            auto_continue_on_truncation
+            and not is_single_slot
+            and _should_continue(text, finish_reason)
+        ):
+            tail = text[-_CONTINUATION_TAIL_CHARS:]
+            cont_prompt = (
+                "你剛才的正文因長度限制在中途截斷。請緊接以下結尾直接續寫剩餘情節直到自然收束，"
+                "不要重複已寫出的句子，不要加前言或解釋：\n\n"
+                f"{tail}"
+            )
+            cont_text, cont_finish = await _invoke_once(cont_prompt)
+            if cont_text and cont_text.strip():
+                event(
+                    "studio.truncation_continued",
+                    provider_id=str(getattr(bound, "provider_id", "") or ""),
+                    model_id=str(model_id or ""),
+                    initial_finish_reason=finish_reason or "unclosed_fence",
+                    continuation_finish_reason=cont_finish or "",
+                    initial_chars=len(text),
+                    continuation_chars=len(cont_text),
+                )
+                return stitch_continuation(text, cont_text)
+        return text
 
     if (
         needs_implicit_gate
@@ -184,6 +266,7 @@ async def generate_with_studio_sampling(
     content_tolerance: str | None = None,
     nsfw_target: Any | None = None,
     resource_slot_gate: Any | None = None,
+    auto_continue_on_truncation: bool = False,
 ) -> str:
     """Resolve the model, bind Studio/NSFW sampling if enabled, and generate."""
     return await generate_with_studio_model(
@@ -195,6 +278,7 @@ async def generate_with_studio_sampling(
         nsfw_target=nsfw_target,
         apply_prose_sampling=True,
         resource_slot_gate=resource_slot_gate,
+        auto_continue_on_truncation=auto_continue_on_truncation,
     )
 
 
@@ -204,6 +288,8 @@ __all__ = [
     "bind_studio_runtime_overrides",
     "generate_with_studio_model",
     "generate_with_studio_sampling",
+    "has_unclosed_code_fence",
     "resolve_studio_runtime_overrides",
     "resolve_studio_sampling_overrides",
+    "stitch_continuation",
 ]
