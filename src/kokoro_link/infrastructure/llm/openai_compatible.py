@@ -192,6 +192,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         extra_request_params: dict | None = None,
         strip_think_tags: bool = False,
         request_timeout_seconds: float | None = None,
+        stream_collect_for_generate: bool = False,
     ) -> None:
         self.provider_id = provider_id
         self.supports_vision = supports_vision
@@ -247,6 +248,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         else:
             self._request_timeout = _REQUEST_TIMEOUT
         self._strip_think_tags = strip_think_tags
+        self._stream_collect_for_generate = bool(stream_collect_for_generate)
         self._models_cache: list[str] | None = None
         self._models_cache_at: float = 0.0
         self._non_chat_model_overrides: set[str] = set()
@@ -1646,6 +1648,32 @@ class OpenAICompatibleChatModel(ChatModelPort):
                     ) from retry_error
         return content
 
+    async def _generate_via_stream_collect(
+        self,
+        prompt: str,
+        *,
+        image_urls: Sequence[str] = (),
+        model: str | None = None,
+        system_prompt: str | None = None,
+    ) -> str:
+        """Collect an SSE completion into one string to avoid proxy idle 524s."""
+        chunks: list[str] = []
+        stream = self._raw_generate_stream(
+            prompt,
+            image_urls=image_urls,
+            model=model,
+            system_prompt=system_prompt,
+        )
+        try:
+            async for chunk in stream:
+                if chunk:
+                    chunks.append(chunk)
+        finally:
+            aclose = getattr(stream, "aclose", None)
+            if callable(aclose):
+                await aclose()
+        return "".join(chunks)
+
     async def generate(
         self,
         prompt: str,
@@ -1660,9 +1688,19 @@ class OpenAICompatibleChatModel(ChatModelPort):
         dual-mode opt-in: callers that need a complete response (the
         background/auxiliary path) use the verified Responses SSE relay,
         whereas ``generate_stream()`` below remains on Chat Completions.
+        Single-slot local connections with streaming enabled also collect
+        via SSE (``stream_collect_for_generate``) so long non-streaming
+        completions bypass reverse-proxy idle timeouts (e.g. Cloudflare 524).
         """
         if self._has_structured_streaming_responses_profile:
             content = await self._generate_structured_streaming_responses(
+                prompt,
+                image_urls=image_urls,
+                model=model,
+                system_prompt=system_prompt,
+            )
+        elif self._stream_collect_for_generate and not self._disable_streaming:
+            content = await self._generate_via_stream_collect(
                 prompt,
                 image_urls=image_urls,
                 model=model,
@@ -2086,9 +2124,9 @@ class OpenAICompatibleChatModel(ChatModelPort):
 
 async def _iter_openai_stream(response: httpx.Response) -> AsyncIterator[str]:
     async for line in response.aiter_lines():
-        if not line.startswith("data: "):
+        if not line.startswith("data:"):
             continue
-        data_str = line[6:].strip()
+        data_str = line[5:].strip()
         if data_str == "[DONE]":
             break
         try:

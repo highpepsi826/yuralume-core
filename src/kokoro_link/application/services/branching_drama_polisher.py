@@ -158,6 +158,12 @@ def _render_findings(findings: tuple[DramaCritiqueFinding, ...]) -> str:
     return "\n".join(lines)
 
 
+_NSFW_TOP_ANCHOR = (
+    "【成人向 NSFW 潤稿模式】保留並強化原文的成人親密張力、直白感官與主動前戲描寫，"
+    "嚴禁將親密段落改寫得更克制、含蓄或淡出。"
+)
+
+
 def _build_prompt(
     *,
     node: DramaNode,
@@ -177,6 +183,7 @@ def _build_prompt(
         f"本段取向：{node.tone}" if node.tone else "本段取向：（未指定）"
     )
 
+    is_nsfw = content_mode == "nsfw"
     body = get_default_loader().render(
         "branching/polisher",
         brief_block=brief_block,
@@ -188,12 +195,14 @@ def _build_prompt(
         narration_text=narration_text,
         critique_summary=critique.summary or "（未提供）",
         findings_block=findings_block,
-        prose_rules=render_fiction_prose_block(compact=True) + "\n\n",
+        prose_rules=render_fiction_prose_block(compact=True, nsfw=is_nsfw) + "\n\n",
         style_block=render_studio_writing_style_block(writing_style) + "\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
     assembled = f"{language_hint}\n\n{body}" if language_hint else body
-    if content_mode == "nsfw":
+    if is_nsfw:
+        prefix = f"{language_hint}\n\n{_NSFW_TOP_ANCHOR}" if language_hint else _NSFW_TOP_ANCHOR
+        assembled = f"{prefix}\n\n{body}"
         addon = get_default_loader().render("branching/nsfw_narrate_addon").strip()
         if addon:
             assembled = f"{assembled}\n\n{addon}"

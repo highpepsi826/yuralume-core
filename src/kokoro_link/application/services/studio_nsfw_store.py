@@ -373,41 +373,12 @@ async def resolve_studio_execution_plan(
 
     if not config.is_nsfw:
         planner_mode = "normal"
-    elif config.execution_profile == STUDIO_EXECUTION_LOCAL_SERIAL:
-        planner_mode = "local"
-    elif config.execution_profile == STUDIO_EXECUTION_HYBRID:
-        planner_mode = "hybrid"
     else:
-        # auto: use hybrid when normal planner resolves to a distinct,
-        # non-single-slot, non-fake provider; otherwise fall back to local.
+        # v2.1: NSFW works ALWAYS keep planning, branching, tone classification,
+        # and prose on the configured NSFW target model so safety-aligned cloud
+        # models never sanitize outlines into PG beats or see explicit exchanges.
+        # Legacy stored "auto" / "hybrid" / "local_serial" snapshots all map here.
         planner_mode = "local"
-        planner_resolver = _resolver_of(planner_stage)
-        if planner_resolver is not None and nsfw_target is not None:
-            try:
-                is_fake = False
-                if callable(getattr(planner_resolver, "is_fake", None)):
-                    is_fake = bool(await planner_resolver.is_fake(character=None))
-                if not is_fake:
-                    planner_model, planner_single_slot = await _probe_single_slot(
-                        planner_resolver,
-                        character=None,
-                        content_tolerance=None,
-                    )
-                    planner_provider_id = str(
-                        getattr(planner_model, "provider_id", "") or "",
-                    ).strip()
-                    nsfw_provider_id = str(
-                        getattr(nsfw_target, "llm_provider_id", "") or "",
-                    ).strip()
-                    if (
-                        planner_model is not None
-                        and not planner_single_slot
-                        and planner_provider_id
-                        and planner_provider_id != nsfw_provider_id
-                    ):
-                        planner_mode = "hybrid"
-            except Exception:
-                planner_mode = "local"
 
     return StudioExecutionPlan(
         config=config,

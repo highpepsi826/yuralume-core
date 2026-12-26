@@ -387,6 +387,8 @@ def build_chat_model(
         # the row's base_url) decides which reasoning dialect this
         # connection speaks — per-preset protocol adaptation.
         catalog_entry = catalog_by_id().get(row.provider)
+        disable_streaming = _config_bool(row, "disable_streaming", False)
+        slot_policy = extract_resource_slot_policy(row)
         return OpenAICompatibleChatModel(
             # Row-scoped, not preset-scoped: two rows of one preset must
             # occupy two registry slots instead of overwriting each other
@@ -402,7 +404,7 @@ def build_chat_model(
             # parts (404 "No endpoints found that support image input").
             supports_vision=_config_bool(row, "supports_vision", False),
             max_tokens=_config_optional_int(row, "max_tokens"),
-            disable_streaming=_config_bool(row, "disable_streaming", False),
+            disable_streaming=disable_streaming,
             llm_protocol=_config_str(row, "llm_protocol", "chat_completions"),
             responses_request_profile=_config_str(
                 row, "responses_request_profile", "standard",
@@ -426,6 +428,11 @@ def build_chat_model(
                 if row.provider in {"custom_openai_compatible", "local_openai_compatible"}
                 and (t := _config_optional_int(row, "timeout_seconds")) is not None
                 else None
+            ),
+            stream_collect_for_generate=bool(
+                slot_policy is not None
+                and slot_policy.is_single_slot
+                and not disable_streaming
             ),
         )
     return None

@@ -52,15 +52,40 @@ FICTION_PROSE_COMPACT_LINES: tuple[str, ...] = (
 )
 
 
-def render_fiction_prose_block(*, compact: bool = False) -> str:
+FICTION_PROSE_NSFW_LINES: tuple[str, ...] = (
+    "去 AI 腔與敘事品質紀律（成人向親密相容版，依語意執行）：",
+    *SHARED_PROSE_CORE_LINES,
+    "  4. 去 AI 腔語病：用自然中文語序，不堆英譯長定語；少套「指令／執行／機制／簽收／驗收／歸位／額度／處理方式」等官僚流程詞；少湊「A、B、C」盤點式排比；少把感受壓縮成「踏實感／存在感／儀式感／重量／沉澱／一種近乎／微妙的」等抽象空殼詞。",
+    "  5. 比喻「像…」嚴格節制：每幕只保留 1–2 個最準確新鮮的比喻，避開「像是在／像是要／像某種」湊數比喻；直接寫具體觸感、體溫、聲音與動作更有張力。",
+    "  6. 感官與身體描寫鮮活輪換：成人親密場景允許並鼓勵直白具體的身體部位與撫觸刺激描寫（含唇舌、耳畔、頸側、鎖骨、指腹掌心、腰臀與敏感帶等）；同時變化角度、力道、節奏與反應，避開「瞳孔微縮／唇角勾起／空氣彷彿凝固／時間像被按下暫停」等陳腐套話。",
+    "  7. 禁段尾／幕尾偽哲理昇華與動作後翻譯情緒：收尾落在動作、呼吸、對白或餘溫畫面，不硬補「那一刻他忽然明白……」「有些東西不必說出口……」；別替讀者翻譯「那是一種近乎……」。",
+    "  8. 旁白與對白聲線分離：旁白感官飽滿、直白不閃躲、有臨場熱度；對白必須貼合各自角色的說話風格，允許低喘、停頓、口語與失控感，不要讓所有人都講統一書面腔。",
+    "  9. 句長錯落與開場不空轉：交替短句與中長句，減少「只(是/剩/有)／停了半秒／沒急著」拐杖詞與過密的「……／——」；非必要不以天色、光線斜照、窗外或杯中飲品起幕，優先切入貼近、動作、物件或對白；貼合 target_chars 預算不注水膨脹。",
+)
+
+FICTION_PROSE_NSFW_COMPACT_LINES: tuple[str, ...] = (
+    "去 AI 腔與敘事紀律（成人向親密相容版）：",
+    "- 嚴控「像…」比喻（直接寫具體觸感、體溫、聲音與動作）；允許直白描寫身體部位、前戲與感官刺激，並變化角度與節奏，勿套「瞳孔微縮／空氣凝固／時間暫停」。",
+    "- 避開反物理英譯動詞（視線落回）、對偶公式（不是 X，而是 Y／越 X 越 Y）、盤點排比（A、B、C）與抽象空殼詞（重量／沉澱／一種近乎）。",
+    "- 旁白保持臨場感官熱度，不自我審查、不退回克制含蓄；不補段尾偽哲理總結；對白須貼合角色各自的說話風格。",
+    "- 句長錯落、少用「……／——」與「只／停了半秒／沒急著」拐杖詞，避免以天色光影空轉起手。",
+)
+
+
+def render_fiction_prose_block(*, compact: bool = False, nsfw: bool = False) -> str:
     """Render the Studio fiction anti-AI-prose rules block."""
-    lines = FICTION_PROSE_COMPACT_LINES if compact else FICTION_PROSE_LINES
+    if nsfw:
+        lines = FICTION_PROSE_NSFW_COMPACT_LINES if compact else FICTION_PROSE_NSFW_LINES
+    else:
+        lines = FICTION_PROSE_COMPACT_LINES if compact else FICTION_PROSE_LINES
     return "\n".join(lines)
 
 
 __all__ = [
     "FICTION_PROSE_COMPACT_LINES",
     "FICTION_PROSE_LINES",
+    "FICTION_PROSE_NSFW_COMPACT_LINES",
+    "FICTION_PROSE_NSFW_LINES",
     "PROSE_NATURALNESS_LINES",
     "SHARED_PROSE_CORE_LINES",
     "render_fiction_prose_block",

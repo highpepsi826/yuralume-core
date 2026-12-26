@@ -528,10 +528,7 @@ export const messages: MessageSchema = {
     nsfw: {
       badge: 'NSFW',
       toggleLabel: '成人向け（NSFW モード）',
-      toggleHint: '作成時に成人向け作品として固定され、チャット側の30分自動失効の影響を受けず NSFW モデルへルーティングされます。',
-      executionProfileLabel: '実行モード',
-      profileAuto: '自動（ハイブリッド優先・拒否時はローカルへフォールバック）',
-      profileLocalSerial: '完全ローカル単一スロットを強制（直列出力）',
+      toggleHint: '作成時に成人向け作品として固定され、構成・本文・会話すべてを NSFW ターゲットモデルで実行します（チャット側の30分自動失効の影響なし）。単一スロットのローカルモデルは自動で直列出力に切り替わります。',
       imageDisabledHint: '現在の NSFW ターゲットでは画像生成が無効です。分岐劇場のシーン画像はスキップされ、通常モデルへはフォールバックしません。',
     },
     writingStyle: {

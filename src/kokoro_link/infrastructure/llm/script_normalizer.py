@@ -116,6 +116,37 @@ class ScriptNormalizingChatModel:
             return ScriptNormalizingChatModel(binder(overrides))
         return self
 
+    def with_runtime_overrides(
+        self,
+        *,
+        max_tokens: int | None = None,
+        read_timeout_seconds: float | None = None,
+    ) -> "ScriptNormalizingChatModel":
+        """Preserve script normalization when cloning with runtime overrides."""
+        binder = getattr(self._inner, "with_runtime_overrides", None)
+        if callable(binder):
+            return ScriptNormalizingChatModel(
+                binder(
+                    max_tokens=max_tokens,
+                    read_timeout_seconds=read_timeout_seconds,
+                ),
+            )
+        return self
+
+    def with_reasoning_overrides(self, overrides: Any) -> "ScriptNormalizingChatModel":
+        """Preserve script normalization when cloning with reasoning overrides."""
+        binder = getattr(self._inner, "with_reasoning_overrides", None)
+        if callable(binder):
+            return ScriptNormalizingChatModel(binder(overrides))
+        return self
+
+    def with_supports_vision(self, supports_vision: bool) -> "ScriptNormalizingChatModel":
+        """Preserve script normalization when cloning with vision overrides."""
+        binder = getattr(self._inner, "with_supports_vision", None)
+        if callable(binder):
+            return ScriptNormalizingChatModel(binder(supports_vision))
+        return self
+
     # ---- everything else stays the inner adapter's ---------------------
 
     def __getattr__(self, name: str) -> Any:

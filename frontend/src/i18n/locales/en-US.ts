@@ -530,10 +530,7 @@ export const messages: MessageSchema = {
     nsfw: {
       badge: 'NSFW',
       toggleLabel: 'Adult (NSFW mode)',
-      toggleHint: 'Locks this work to the NSFW routing target at creation time, immune to the 30-minute chat idle TTL.',
-      executionProfileLabel: 'Execution mode',
-      profileAuto: 'Auto (hybrid first, local fallback on refusal)',
-      profileLocalSerial: 'Force standalone local single-slot (serial)',
+      toggleHint: 'Locks this work to the NSFW routing target for planning, prose, and interaction (immune to the 30-minute chat idle TTL), and automatically adapts for single-slot local models.',
       imageDisabledHint: 'Your NSFW target currently has image generation disabled; Branching Drama skips scene art prefetch with no fallback.',
     },
     writingStyle: {

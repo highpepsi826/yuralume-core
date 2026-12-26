@@ -237,6 +237,12 @@ class BranchingDramaDirector:
 # ── prompt builders ───────────────────────────────────────────────────
 
 
+_NSFW_TOP_ANCHOR = (
+    "【成人向 NSFW 演繹模式】本劇本為成人向情慾親密作品：直接、具體、飽滿描寫感官刺激與角色主動前戲，"
+    "不淡出、不自我審查、不寫成純情克制或反覆詢問「可以嗎」的清水劇本。"
+)
+
+
 def _build_narrate_prompt(
     *,
     node: DramaNode,
@@ -275,6 +281,7 @@ def _build_narrate_prompt(
         f"\n本段取向：{_tone_label(node.tone)}\n" if node.tone else ""
     )
 
+    is_nsfw = content_mode == "nsfw"
     body = "\n".join([
         "你是「分歧劇場」的場景導演。",
         "請根據劇本綱要，以視覺小說 / 美少女遊戲的敘事風格演繹這個段落。",
@@ -306,13 +313,15 @@ def _build_narrate_prompt(
         "- **不要重複「之前發生的事」的情緒進展、衝突點、標誌性措辭或停頓動作**",
         "- 直接輸出段落文字，不要標題、不要前言",
         "",
-        render_fiction_prose_block(),
+        render_fiction_prose_block(nsfw=is_nsfw),
         "",
         render_studio_writing_style_block(writing_style),
     ])
     language_hint = render_operator_language_hint(operator_primary_language)
     assembled = f"{language_hint}\n\n{body}" if language_hint else body
-    if content_mode == "nsfw":
+    if is_nsfw:
+        prefix = f"{language_hint}\n\n{_NSFW_TOP_ANCHOR}" if language_hint else _NSFW_TOP_ANCHOR
+        assembled = f"{prefix}\n\n{body}"
         addon = get_default_loader().render("branching/nsfw_narrate_addon").strip()
         if addon:
             assembled = f"{assembled}\n\n{addon}"
@@ -350,6 +359,7 @@ def _build_scene_response_prompt(
     # this path has no critic pass to notice which framing won.
     framing = render_drama_interact_framing(operator_position)
 
+    is_nsfw = content_mode == "nsfw"
     body = "\n".join([
         "你是「分歧劇場」的場景導演。",
         framing.brief,
@@ -381,12 +391,12 @@ def _build_scene_response_prompt(
             operator_position, operator_note, stage=STAGE_DIRECTOR_INTERACT,
         ),
         "",
-        render_fiction_prose_block(compact=True),
+        render_fiction_prose_block(compact=True, nsfw=is_nsfw),
         "",
         render_studio_writing_style_block(writing_style),
         *(
             ["", get_default_loader().render("branching/nsfw_interact_addon").strip()]
-            if content_mode == "nsfw"
+            if is_nsfw
             else []
         ),
         "",
@@ -400,6 +410,9 @@ def _build_scene_response_prompt(
         "- 這個提示會顯示在按鈕上供玩家參考，不會出現在劇情文字中",
     ])
     language_hint = render_operator_language_hint(operator_primary_language)
+    if is_nsfw:
+        prefix = f"{language_hint}\n\n{_NSFW_TOP_ANCHOR}" if language_hint else _NSFW_TOP_ANCHOR
+        return f"{prefix}\n\n{body}"
     return f"{language_hint}\n\n{body}" if language_hint else body
 
 

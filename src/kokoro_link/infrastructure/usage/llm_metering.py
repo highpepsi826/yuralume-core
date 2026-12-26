@@ -7,6 +7,7 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import datetime, timezone
+from typing import Any
 
 from kokoro_link.infrastructure.observability.runtime_diagnostics import (
     current_context, diagnostic_scope, observed, observed_stream,
@@ -156,6 +157,73 @@ class MeteredChatModel(ChatModelPort):
     @property
     def last_request_id(self) -> str:
         return _last_request_id(self._inner)
+
+    @property
+    def is_single_slot(self) -> bool:
+        return bool(getattr(self._inner, "is_single_slot", False))
+
+    @property
+    def resource_slot_policy(self) -> Any:
+        return getattr(self._inner, "resource_slot_policy", None)
+
+    @property
+    def resource_pool_key(self) -> Any:
+        return getattr(self._inner, "resource_pool_key", None)
+
+    def _rewrap(self, cloned: ChatModelPort) -> "MeteredChatModel":
+        return MeteredChatModel(
+            inner=cloned,
+            recorder=self._recorder,
+            feature_key=self._feature_key,
+            character=self._character,
+            operator_id=self._operator_id,
+            content_tolerance=self._content_tolerance,
+            source_surface=self._source_surface,
+            routing_mode=self._routing_mode,
+            conversation_id=self._conversation_id,
+            turn_record_id=self._turn_record_id,
+            metered_by=self._metered_by,
+            diagnostic_context=self._diagnostic_context,
+        )
+
+    def with_sampling_overrides(self, overrides: Any) -> "MeteredChatModel":
+        binder = getattr(self._inner, "with_sampling_overrides", None)
+        if not callable(binder):
+            return self
+        return self._rewrap(binder(overrides))
+
+    def with_runtime_overrides(
+        self,
+        *,
+        max_tokens: int | None = None,
+        read_timeout_seconds: float | None = None,
+    ) -> "MeteredChatModel":
+        binder = getattr(self._inner, "with_runtime_overrides", None)
+        if not callable(binder):
+            return self
+        return self._rewrap(
+            binder(
+                max_tokens=max_tokens,
+                read_timeout_seconds=read_timeout_seconds,
+            ),
+        )
+
+    def with_reasoning_overrides(self, overrides: Any) -> "MeteredChatModel":
+        binder = getattr(self._inner, "with_reasoning_overrides", None)
+        if not callable(binder):
+            return self
+        return self._rewrap(binder(overrides))
+
+    def with_supports_vision(self, supports_vision: bool) -> "MeteredChatModel":
+        binder = getattr(self._inner, "with_supports_vision", None)
+        if not callable(binder):
+            return self
+        return self._rewrap(binder(supports_vision))
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "_inner":
+            raise AttributeError(name)
+        return getattr(self._inner, name)
 
     async def generate(
         self,

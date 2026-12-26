@@ -33,7 +33,6 @@ import type { TemplateDraftPayload } from '@/types/arcTemplateIntake'
 import type {
   FusionToArcOperatorMode,
   StudioContentMode,
-  StudioExecutionProfile,
 } from '@/types/fusionStory'
 import type {
   BranchingDrama,
@@ -107,7 +106,6 @@ const selectedCharacterIds = ref<string[]>([])
 const promptText = ref('')
 const writingStyle = ref<StudioWritingStyle>({ ...DEFAULT_STUDIO_WRITING_STYLE })
 const contentMode = ref<StudioContentMode>('normal')
-const executionProfile = ref<StudioExecutionProfile>('auto')
 const totalSegments = ref(6)
 const operatorPosition = ref<DramaOperatorPosition>(
   DEFAULT_DRAMA_OPERATOR_POSITION,
@@ -638,7 +636,7 @@ async function handleCreate() {
       visual_style: visualStyle.value,
       writing_style: writingStyle.value,
       content_mode: contentMode.value,
-      execution_profile: executionProfile.value,
+      execution_profile: contentMode.value === 'nsfw' ? 'local_serial' : 'auto',
     })
     selectedDrama.value = created
     selectedCharacterIds.value = []
@@ -1172,7 +1170,6 @@ onBeforeUnmount(stopPolling)
           <div class="bd-page__field">
             <StudioNsfwOptions
               v-model:content-mode="contentMode"
-              v-model:execution-profile="executionProfile"
               show-image-disabled-hint
             />
           </div>

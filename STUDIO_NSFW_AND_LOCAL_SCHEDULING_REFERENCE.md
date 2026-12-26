@@ -1,6 +1,6 @@
 # 創作專區 NSFW 模式支援與本地單槽模型重新排程設計參考
 
-**Status:** Implemented & Verified (2026-12-26, owner 已拍板 `Q1`–`Q4` 與 `A`、`B`，零 DB migration；611/611 pytest + `frontend npm run build` 通過，by Antigravity)  
+**Status:** v2.1 實作中（2026-12-26，Owner 已拍板 4 項線上實測修正，零 DB migration；v2 `5a40df2` 已部署，by Antigravity）  
 **Date:** 2026-12-26 (revised from 2026-12-25, by Antigravity)  
 **Backlog ID:** `I-48`  
 **Depends on:** [UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md](UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md)（`I-49`，已於 `fcb7f7d` 上線驗證）  
@@ -194,4 +194,33 @@
 6. [x] 接通單槽自適應偵測（`is_single_slot or local_friendly`）、`BranchingDramaService.start_session` `P0` scope、短篇直出（手動潤飾限 1 輪 `polish_spots`）與分歧劇場單槽重排程（`concurrency=1`、`initial_outline_depth=1`、`prefetch=1`、單次 `narrate`、進度條分母）
 7. [x] 更新前端 `FusionStoryPage.vue` / `BranchingDramaPage.vue` 建立表單（NSFW 開關與執行模式選項）與三語 i18n
 8. [x] 補齊單元測試、更新 Atlas / `FORK_DELTA.md` / `FEATURE_MANUAL.md` / `IDEAS_BACKLOG.md`
-9. [ ] 執行測試、`frontend npm run build`、`atlas_check.py`、`fork_delta_check.py`，commit/push、Coolify 部署與驗證（完成後接續實測本地模型 `max_concurrency = 1`）
+9. [x] 執行測試、`frontend npm run build`、`atlas_check.py`、`fork_delta_check.py`，commit/push、Coolify 部署與驗證（`5a40df2`）
+
+---
+
+## 9. v2.1 線上實測修正（2026-12-26，Owner 已拍板）
+
+於 `5a40df2` 線上實測短篇小說（`6e711bc9…`）後查獲 3 個程式／Prompt 缺陷與 1 個代理逾時限制，Owner 拍板以下 4 項修正（**零 DB migration；Admin `structural_features` 含 `memory_consolidate` 維持原樣不變**）：
+
+1. **修復 LLM 包裝層透傳（同步修好 `I-48` 與 `I-49`）**：
+   - `MeteredChatModel` 原本未透傳 `is_single_slot`、`resource_slot_policy`、`resource_pool_key`、`with_sampling_overrides`、`with_runtime_overrides`、`with_reasoning_overrides`、`with_supports_vision` 與 `__getattr__`，導致線上 `max_concurrency=1` 時 `getattr(model, "is_single_slot", False)` 永遠回 `False`（誤進 3 輪 `polish_whole` 連吃 3 次 `HTTP 524`），且 NSFW 採樣／逾時覆寫被靜默吞掉。
+   - `ScriptNormalizingChatModel` 同步補齊 `with_runtime_overrides`、`with_reasoning_overrides`、`with_supports_vision`，克隆後保留繁體轉換包裝。
+2. **創作專區 NSFW 全面改走純本地目標模型，移除玩家端執行模式切換**：
+   - `hybrid` 將大綱交給雲端安全模型時，雲端不會報錯拒寫而是把整套 8 幕大綱默默洗白成清水劇本；`classify_tone` 也會將成人場景對話外送。
+   - `resolve_studio_execution_plan` 在 `content_mode == "nsfw"` 時一律固定 `planner_mode = "local"`（`use_hybrid_planner = False`，相容既有 DB 快照中的 `"hybrid"`／`"auto"`）；強化 `fusion_story_planner` 與 `branching_drama_planner` 的成人向大綱指引（要求升溫、主動前戲與親密高潮，不得洗白）。
+   - 前端 `StudioNsfwOptions.vue` 與 `FusionStoryPage.vue`／`BranchingDramaPage.vue` 移除玩家端「自動（混合優先）／強制純本地單槽」按鈕，僅保留乾淨的「成人向（NSFW 模式）」勾選；單槽減載一律由系統自動偵測。
+3. **拆分 NSFW 專用小說去 AI 腔規則並雙重錨定成人向寫作**：
+   - 既有 `FICTION_PROSE_LINES` 明寫「旁白克制」「兩段克制」並禁止於親密描寫聚焦「指尖／掌心／指腹／鎖骨／耳尖」，與 `nsfw_writer_addon.txt` 正面衝突。
+   - `render_fiction_prose_block(*, compact=False, nsfw=False)` 新增 NSFW 變體（`normal` 逐字不變）：保留自然中文、禁官僚詞／對偶公式／偽哲理收尾等去 AI 腔核心，移除「克制」與親密身體部位禁令。
+   - 在 `FusionStoryWriter`、`BranchingDramaDirector.narrate`／`respond_in_scene` 與兩邊 `Polisher` 的 NSFW prompt 開頭與結尾雙重錨定成人向定位。
+4. **單槽本地模型非串流 `generate()` 內部改走 SSE 串流收集（防 Cloudflare 100s `524`）**：
+   - `OpenAICompatibleChatModel` 新增 `stream_collect_for_generate: bool = False`，`adapter_builders.build_chat_model` 僅在 `max_concurrency == 1` 且 `disable_streaming == False` 時啟用。
+   - `generate()` 改為消費 `_raw_generate_stream()` 收齊全文（維持 `<think>` 過濾與雲端零變更），以 SSE 首字回應徹底繞開 Cloudflare 100 秒無首字 `524` 斷線。
+
+### v2.1 驗證清單
+
+- [ ] 包裝鏈透傳測試：`MeteredChatModel(ScriptNormalizingChatModel(GatedChatModel(OpenAICompatibleChatModel)))`
+- [ ] Studio NSFW 全階段固定走本地 NSFW 目標（含 `auto` / `hybrid` 舊快照）與強化大綱指引測試
+- [ ] `render_fiction_prose_block(nsfw=False/True)` 與 Writer / Narrator / Interact / Polisher 雙錨定測試
+- [ ] `stream_collect_for_generate=True` SSE 收集與 `build_chat_model` 啟用條件測試
+- [ ] `prompt_golden/` 26/26 全過、`frontend npm run build`、`atlas_check.py`、`fork_delta_check.py`、Coolify 部署與線上驗證

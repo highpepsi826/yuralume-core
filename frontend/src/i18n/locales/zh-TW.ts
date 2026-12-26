@@ -529,10 +529,7 @@ export const messages = {
     nsfw: {
       badge: 'NSFW',
       toggleLabel: '成人向（NSFW 模式）',
-      toggleHint: '建立時鎖定為成人向作品，全程走 NSFW 模型路由，不受聊天 30 分鐘閒置逾時影響。',
-      executionProfileLabel: '執行模式',
-      profileAuto: '自動（混合優先，拒絕時退回本地）',
-      profileLocalSerial: '強制純本地單槽（串行直出）',
+      toggleHint: '建立時鎖定為成人向作品，大綱、正文與互動全程走 NSFW 目標模型（不受聊天 30 分鐘閒置逾時影響），單槽本地模型會自動啟用串行直出。',
       imageDisabledHint: '目前 NSFW 目標已設定為不出圖；分歧劇場將自動跳過場景預生圖，且不會退回正常生圖。',
     },
     writingStyle: {

@@ -206,7 +206,16 @@ class _FakeModel:
         clone.runtime_read_timeout = read_timeout_seconds
         return clone
 
-    async def generate(self, prompt: str, *, model: str | None = None) -> str:
+    supports_vision: bool = False
+
+    async def generate(
+        self,
+        prompt: str,
+        *,
+        image_urls: Any = (),
+        model: str | None = None,
+        system_prompt: str | None = None,
+    ) -> str:
         self.calls.append({
             "prompt": prompt,
             "model": model,
@@ -612,7 +621,7 @@ def test_all_eight_executors_route_nsfw_target_and_inject_addons() -> None:
             nsfw_target=target,
             content_mode="nsfw",
         )
-        assert "成人向親密節奏指引" in nsfw.calls[-1]["prompt"]
+        assert "女性向成人（NSFW）短篇大綱指引" in nsfw.calls[-1]["prompt"]
         assert nsfw.calls[-1]["max_tokens"] == STUDIO_NSFW_MAX_TOKENS_FLOOR
 
         # 2. FusionStoryWriter
@@ -692,7 +701,7 @@ def test_all_eight_executors_route_nsfw_target_and_inject_addons() -> None:
             nsfw_target=target,
             content_mode="nsfw",
         )
-        assert "成人向親密節奏指引" in nsfw.calls[-1]["prompt"]
+        assert "女性向成人（NSFW）分歧劇場大綱指引" in nsfw.calls[-1]["prompt"]
 
         # 6. BranchingDramaDirector (narrate + respond_in_scene + classify)
         bd = BranchingDramaDirector(provider=provider, feature_key="branching_drama")
@@ -906,6 +915,8 @@ def test_fusion_hybrid_fallback_and_single_slot_direct_output() -> None:
             runtime_settings_repository=kv,
             nsfw_mode_service=_FakeNsfwModeService(active=None, configured=target),
         )
+        # v2.1: even a legacy "hybrid" snapshot routes planning + prose locally
+        # on the configured NSFW target (no cloud censoring LLM on outlines).
         story = await service.create(
             character_ids=["c1"],
             prompt="雨夜",
@@ -916,11 +927,13 @@ def test_fusion_hybrid_fallback_and_single_slot_direct_output() -> None:
         await asyncio.sleep(0.05)
         saved = await repo.get(story.id)
         assert saved is not None and saved.status == FUSION_READY
-        # Hybrid stripped NSFW memories for cloud planner.
-        assert True in brief_builder.build_many_calls
+        # Full local planning never triggers cloud-filtered brief_builder call.
+        assert True not in brief_builder.build_many_calls
         plan_calls = [c for c in calls if c["stage"] == "plan"]
-        assert len(plan_calls) == 2
-        assert plan_calls[1].get("content_tolerance") == CONTENT_TOLERANCE_COMMUNITY
+        assert len(plan_calls) == 1
+        assert plan_calls[0].get("content_tolerance") == CONTENT_TOLERANCE_COMMUNITY
+        assert plan_calls[0].get("character") is not None
+        assert not plan_calls[0].get("raise_on_failure")
         # Single-slot direct output: 0 critic/polish calls on create.
         assert [c for c in calls if c["stage"] in ("critic", "polish")] == []
 
@@ -1069,5 +1082,288 @@ def test_normal_single_slot_uses_serial_scheduling_without_nsfw_addon() -> None:
         )
         assert "成人向親密寫作指引" not in normal_single.calls[-1]["prompt"]
         assert len(nsfw_model.calls) == 0
+
+    asyncio.run(_run())
+
+
+def test_nsfw_execution_plan_always_uses_local_planner_for_all_profiles() -> None:
+    async def _run() -> None:
+        char = _make_char("c1", "阿軒")
+        cloud_normal = _FakeModel("ok", provider_id="openai", is_single_slot=False)
+        local_nsfw = _FakeModel("ok", provider_id="strata", is_single_slot=True)
+        provider = _FakeActiveLLMProvider(normal_model=cloud_normal, nsfw_model=local_nsfw)
+        target = NsfwModeTarget(
+            llm_provider_id="strata",
+            llm_model_id="local-nsfw",
+            image_profile_id=None,
+            local_friendly=False,
+        )
+        writer = FusionStoryWriter(provider=provider, feature_key="fusion_story")
+        planner = FusionStoryPlanner(provider=provider, feature_key="fusion_story")
+        for profile in (STUDIO_EXECUTION_AUTO, STUDIO_EXECUTION_HYBRID, STUDIO_EXECUTION_LOCAL_SERIAL):
+            plan = await resolve_studio_execution_plan(
+                config=StudioNsfwConfig(content_mode="nsfw", execution_profile=profile),
+                characters=[char],
+                nsfw_mode_service=_FakeNsfwModeService(active=None, configured=target),
+                prose_stage=writer,
+                planner_stage=planner,
+            )
+            assert plan.planner_mode == "local"
+            assert plan.use_hybrid_planner is False
+            assert plan.planner_character is char
+            assert plan.planner_content_tolerance == CONTENT_TOLERANCE_COMMUNITY
+            assert plan.is_single_slot is True
+
+    asyncio.run(_run())
+
+
+def test_wrapper_chain_transparency_metered_script_gated_openai() -> None:
+    async def _run() -> None:
+        from kokoro_link.infrastructure.llm.gated_model import GatedChatModel
+        from kokoro_link.infrastructure.llm.openai_compatible import OpenAICompatibleChatModel
+        from kokoro_link.infrastructure.llm.script_normalizer import ScriptNormalizingChatModel
+        from kokoro_link.infrastructure.usage.llm_metering import MeteredChatModel
+        from kokoro_link.application.services.resource_slot_gate import ResourceSlotGate
+
+        recorded: list[Any] = []
+
+        class _Recorder:
+            async def record(self, draft: Any) -> None:
+                recorded.append(draft)
+
+        base = OpenAICompatibleChatModel(
+            provider_id="strata",
+            base_url="http://127.0.0.1:8080/v1",
+            api_key=None,
+            model="local-m",
+            stream_collect_for_generate=True,
+        )
+        policy = ResourceSlotPolicy(pool_key="provider:strata", max_concurrency=1)
+        gated = GatedChatModel(base, gate=ResourceSlotGate(p2_yield_after_p0_seconds=0.0), policy=policy)
+        normalized = ScriptNormalizingChatModel(gated)
+        metered = MeteredChatModel(
+            inner=normalized,
+            recorder=lambda: _Recorder(),
+            feature_key="fusion_story",
+            character=None,
+            operator_id="u1",
+            content_tolerance=CONTENT_TOLERANCE_COMMUNITY,
+        )
+        assert metered.is_single_slot is True
+        assert metered.resource_slot_policy == policy
+        assert metered.resource_pool_key == "provider:strata"
+
+        from kokoro_link.contracts.llm import ReasoningOverrides
+
+        cloned = (
+            metered
+            .with_sampling_overrides(SamplingOverrides(temperature=0.9))
+            .with_runtime_overrides(max_tokens=4096, read_timeout_seconds=300)
+            .with_reasoning_overrides(ReasoningOverrides(disable_reasoning=True))
+        )
+        assert isinstance(cloned, MeteredChatModel)
+        assert cloned.is_single_slot is True
+        assert cloned.resource_slot_policy == policy
+        assert isinstance(cloned._inner, ScriptNormalizingChatModel)
+        assert isinstance(cloned._inner._inner, GatedChatModel)
+        inner_oa = cloned._inner._inner.inner_model
+        assert isinstance(inner_oa, OpenAICompatibleChatModel)
+        assert inner_oa._sampling_overrides == SamplingOverrides(temperature=0.9)
+        assert inner_oa._max_tokens == 4096
+        assert inner_oa._request_timeout.read == 300.0
+        assert inner_oa._disable_reasoning is True
+        assert inner_oa._stream_collect_for_generate is True
+
+        # Ensure normal script cloning preserves normalization & metering.
+        normal_inner = _FakeModel("简体测试", provider_id="strata", is_single_slot=True)
+        norm2 = ScriptNormalizingChatModel(GatedChatModel(normal_inner, gate=ResourceSlotGate(), policy=policy))
+        met2 = MeteredChatModel(
+            inner=norm2,
+            recorder=lambda: _Recorder(),
+            feature_key="fusion_story",
+            character=None,
+            operator_id="u1",
+            content_tolerance=CONTENT_TOLERANCE_COMMUNITY,
+        )
+        out = await met2.with_runtime_overrides(max_tokens=2048).generate("hi")
+        assert out == "簡體測試"
+        assert len(recorded) == 1
+
+    asyncio.run(_run())
+
+
+def test_nsfw_prose_rules_and_dual_anchors() -> None:
+    from kokoro_link.infrastructure.prompt.prose_naturalness import render_fiction_prose_block
+
+    normal_full = render_fiction_prose_block(compact=False, nsfw=False)
+    normal_compact = render_fiction_prose_block(compact=True, nsfw=False)
+    assert "旁白克制" in normal_full
+    assert "兩段克制" in normal_full
+    assert "指尖／掌心／指節／指腹／鎖骨／喉結" in normal_full
+    assert "指尖／掌心／指節／指腹／鎖骨／喉結" in normal_compact
+
+    nsfw_full = render_fiction_prose_block(compact=False, nsfw=True)
+    nsfw_compact = render_fiction_prose_block(compact=True, nsfw=True)
+    assert "旁白克制" not in nsfw_full
+    assert "兩段克制" not in nsfw_full
+    assert "不要反覆盯著「指尖" not in nsfw_full
+    assert "允許並鼓勵直白具體的身體部位" in nsfw_full
+    assert "不退回克制含蓄" in nsfw_compact
+
+    # Check top + bottom dual anchoring on Writer, Narrator, and Interact prompts.
+    from kokoro_link.application.services.fusion_story_writer import _build_prompt as build_writer_prompt
+    from kokoro_link.application.services.branching_drama_director import (
+        _build_narrate_prompt,
+        _build_scene_response_prompt,
+    )
+
+    char = _make_char("c1", "阿軒")
+    brief = _make_brief(char)
+    outline = _make_outline("c1", count=1)
+    node = DramaNode.create_root(drama_id="d1", title="開場", summary="雨夜", appearing_character_ids=("c1",))
+
+    wp = build_writer_prompt(
+        prompt="雨夜", outline=outline, beat=outline.beats[0], briefs=[brief],
+        previously_summary="", previous_tail="", regenerate_hint=None, content_mode="nsfw",
+    )
+    assert "【成人向 NSFW 寫作模式】" in wp
+    assert "成人向親密寫作指引" in wp
+    assert "旁白克制" not in wp
+
+    np = _build_narrate_prompt(
+        node=node, briefs=[brief], previous_turns=(), player_input="", content_mode="nsfw",
+    )
+    assert "【成人向 NSFW 演繹模式】" in np
+    assert "成人向場景演繹指引" in np
+    assert "旁白克制" not in np
+
+    ip = _build_scene_response_prompt(
+        node=node, briefs=[brief], previous_turns=(), exchanges=(),
+        player_input="靠過去", content_mode="nsfw",
+    )
+    assert "【成人向 NSFW 演繹模式】" in ip
+    assert "成人向場景互動指引" in ip
+
+
+def test_openai_compatible_stream_collect_for_single_slot_local() -> None:
+    from datetime import datetime, timezone
+    import httpx
+    from kokoro_link.contracts.provider_settings import ProviderConnection
+    from kokoro_link.infrastructure.provider_settings.adapter_builders import build_chat_model
+    from kokoro_link.infrastructure.llm.openai_compatible import OpenAICompatibleChatModel
+
+    now = datetime(2026, 12, 26, 0, 0, tzinfo=timezone.utc)
+    row_single = ProviderConnection(
+        id="conn-1",
+        capabilities=("llm",),
+        provider="custom_openai_compatible",
+        label="Strata Local",
+        enabled=True,
+        config={
+            "base_url": "https://strata.example/v1",
+            "default_model": "qwen-local",
+            "max_concurrency": 1,
+            "disable_streaming": False,
+        },
+        encrypted_secret="",
+        secret_fingerprint="",
+        created_at=now,
+        updated_at=now,
+    )
+    adapter_single = build_chat_model(row_single, {"api_key": "k"})
+    assert isinstance(adapter_single, OpenAICompatibleChatModel)
+    assert adapter_single._stream_collect_for_generate is True
+
+    row_multi = ProviderConnection(
+        id="conn-2",
+        capabilities=("llm",),
+        provider="custom_openai_compatible",
+        label="Cloud",
+        enabled=True,
+        config={
+            "base_url": "https://cloud.example/v1",
+            "default_model": "gpt-fast",
+        },
+        encrypted_secret="",
+        secret_fingerprint="",
+        created_at=now,
+        updated_at=now,
+    )
+    adapter_multi = build_chat_model(row_multi, {"api_key": "k"})
+    assert isinstance(adapter_multi, OpenAICompatibleChatModel)
+    assert adapter_multi._stream_collect_for_generate is False
+
+    row_nostream = ProviderConnection(
+        id="conn-3",
+        capabilities=("llm",),
+        provider="custom_openai_compatible",
+        label="Local NoStream",
+        enabled=True,
+        config={
+            "base_url": "https://strata.example/v1",
+            "default_model": "qwen-local",
+            "max_concurrency": 1,
+            "disable_streaming": True,
+        },
+        encrypted_secret="",
+        secret_fingerprint="",
+        created_at=now,
+        updated_at=now,
+    )
+    adapter_nostream = build_chat_model(row_nostream, {"api_key": "k"})
+    assert isinstance(adapter_nostream, OpenAICompatibleChatModel)
+    assert adapter_nostream._stream_collect_for_generate is False
+
+    async def _run() -> None:
+        captured: list[dict[str, Any]] = []
+
+        class _MockStream(httpx.AsyncByteStream):
+            def __init__(self, body: bytes) -> None:
+                self._body = body
+
+            async def __aiter__(self):
+                yield self._body
+
+        def _handler(request: httpx.Request) -> httpx.Response:
+            payload = json.loads(request.content.decode("utf-8"))
+            captured.append(payload)
+            sse = (
+                'data: {"choices":[{"delta":{"content":"<think>h</think>"}}]}\n\n'
+                'data:{"choices":[{"delta":{"content":"第一段"}}]}\n\n'
+                'data: {"choices":[{"delta":{"content":"第二段"}}]}\n\n'
+                "data: [DONE]\n\n"
+            ).encode("utf-8")
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                stream=_MockStream(sse),
+            )
+
+        orig_async_client = httpx.AsyncClient
+
+        def _patched_client(*args, **kwargs):
+            kwargs["transport"] = httpx.MockTransport(_handler)
+            return orig_async_client(*args, **kwargs)
+
+        import kokoro_link.infrastructure.llm.openai_compatible as oa_mod
+
+        old = oa_mod.httpx.AsyncClient
+        oa_mod.httpx.AsyncClient = _patched_client  # type: ignore[assignment]
+        try:
+            model = OpenAICompatibleChatModel(
+                provider_id="strata",
+                base_url="https://strata.example/v1",
+                api_key="k",
+                model="qwen-local",
+                strip_think_tags=True,
+                stream_collect_for_generate=True,
+            )
+            out = await model.generate("write a scene")
+        finally:
+            oa_mod.httpx.AsyncClient = old  # type: ignore[assignment]
+
+        assert len(captured) == 1
+        assert captured[0]["stream"] is True
+        assert out == "第一段第二段"
 
     asyncio.run(_run())

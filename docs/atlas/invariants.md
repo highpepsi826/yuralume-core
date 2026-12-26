@@ -20,6 +20,8 @@ sources:
   - src/kokoro_link/application/services/resource_slot_gate.py
   - src/kokoro_link/application/services/nsfw_local_gate.py
   - src/kokoro_link/infrastructure/llm/gated_model.py
+  - src/kokoro_link/infrastructure/llm/script_normalizer.py
+  - src/kokoro_link/infrastructure/usage/llm_metering.py
   - src/kokoro_link/infrastructure/image/gated_provider.py
   - src/kokoro_link/infrastructure/embedder/gated_embedder.py
   - src/kokoro_link/infrastructure/llm/priority_gate.py
@@ -39,6 +41,8 @@ symbols:
   - src/kokoro_link/application/services/resource_slot_gate.py::ResourceSlotGate
   - src/kokoro_link/application/services/nsfw_local_gate.py::NsfwLocalExecutionGate
   - src/kokoro_link/infrastructure/llm/gated_model.py::GatedChatModel
+  - src/kokoro_link/infrastructure/llm/script_normalizer.py::ScriptNormalizingChatModel
+  - src/kokoro_link/infrastructure/usage/llm_metering.py::MeteredChatModel
   - src/kokoro_link/infrastructure/image/gated_provider.py::GatedImageProvider
   - src/kokoro_link/infrastructure/embedder/gated_embedder.py::GatedEmbedder
   - src/kokoro_link/infrastructure/llm/priority_gate.py::LLMSerialisationGate
@@ -130,6 +134,7 @@ symbols:
 - **可重入不變式**：以 `contextvars`（`_HELD_POOLS`）追蹤目前 asyncio task 已持有的池鍵，避免外層服務鎖（例如 `NsfwLocalExecutionGate`）與內層 adapter 包裹（`GatedChatModel`）同池巢狀死鎖。
 - **雲端零開銷不變式**：只有連線設定了 `max_concurrency` 或 `resource_pool` 時，`runtime_sync` 與 `ImageProfileRegistry` 才會以 `GatedChatModel`／`GatedImageProvider`／`GatedEmbedder` 包裹 adapter；未設定的雲端連線一律回傳原始 adapter，零排隊開銷、零額外 DB 查詢。
 - **串流時序不變式**：`GatedChatModel.generate_stream` 必須在開啟上游串流／prefill **前**取得槽位，直到讀完、拋錯或 `aclose()` 才釋放；`with_*_overrides`／`with_supports_vision`／`with_model` 克隆後必須保留閘門包裹。
+- **LLM 包裝鏈透傳不變式（`I-48` v2.1 修正，2026-12-26，by Antigravity）**：生產環境實際包裹鏈為 `MeteredChatModel` → `ScriptNormalizingChatModel` → `GatedChatModel` → adapter。任一外層裝飾器都必須透傳 `is_single_slot`、`resource_slot_policy`、`resource_pool_key`，並在 `with_sampling_overrides`／`with_runtime_overrides`／`with_reasoning_overrides`／`with_supports_vision` 克隆後重新包回自身，否則單槽偵測、NSFW 採樣覆寫與繁中正規化會靜默失效。
 - **五級 `ResourcePriority`（`contextvars`，預設 `P4`）**：`P0_INTERACTIVE_CHAT`（WebUI／Telegram／DurableChat／分歧劇場互動）＞ `P1_INTERACTIVE_MEDIA`（`/pic`、手動重繪肖像與場景）＞ `P2_TURN_FOLLOWUP`（`post_turn`、safe summary、`pending_follow_up_release`；剛跑完 `P0` 時預設禮讓 `3s`）＞ `P3_STUDIO_BATCH`（短篇／分歧劇場背景產生與預抓）＞ `P4_BACKGROUND_MAINTENANCE`（背景排程鏈、`WorldEventScheduler`）。
 - **舊閘門收斂**：`NsfwLocalExecutionGate` 委派至 `ResourceSlotGate`（目標未填 `max_concurrency` 時仍隱含單槽保護以維持 `I-47` 相容）；孤兒 `LLMSerialisationGate` 已自 `container.py` 卸除並標註 deprecated。
 - **上游排程整理**：

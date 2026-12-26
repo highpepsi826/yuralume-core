@@ -145,6 +145,12 @@ class FusionStoryWriter:
         return cleaned
 
 
+_NSFW_TOP_ANCHOR = (
+    "【成人向 NSFW 寫作模式】本篇為成人向情慾親密故事：直接、具體、飽滿描寫感官刺激與主動前戲，"
+    "不淡出、不自我審查、不寫成純情克制或反覆詢問「可以嗎」的清水劇本。"
+)
+
+
 def _build_prompt(
     *,
     prompt: str,
@@ -223,6 +229,7 @@ def _build_prompt(
         if regenerate_hint and regenerate_hint.strip()
         else ""
     )
+    is_nsfw = content_mode == "nsfw"
     body = get_default_loader().render(
         "fusion/writer",
         beat_number=beat.sequence + 1,
@@ -240,12 +247,14 @@ def _build_prompt(
         beat_dramatic_question=beat.dramatic_question or "（請依 hook 自行發掘）",
         brief_block=brief_block,
         regenerate_block=regenerate_block,
-        prose_rules=render_fiction_prose_block() + "\n\n",
+        prose_rules=render_fiction_prose_block(nsfw=is_nsfw) + "\n\n",
         style_block=render_studio_writing_style_block(writing_style) + "\n",
     )
     language_hint = render_operator_language_hint(operator_primary_language)
     assembled = f"{language_hint}\n\n{body}" if language_hint else body
-    if content_mode == "nsfw":
+    if is_nsfw:
+        prefix = f"{language_hint}\n\n{_NSFW_TOP_ANCHOR}" if language_hint else _NSFW_TOP_ANCHOR
+        assembled = f"{prefix}\n\n{body}"
         addon = get_default_loader().render("fusion/nsfw_writer_addon").strip()
         if addon:
             assembled = f"{assembled}\n\n{addon}"

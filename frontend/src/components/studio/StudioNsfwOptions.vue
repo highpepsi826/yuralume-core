@@ -2,14 +2,10 @@
 import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useNsfwMode } from '@/composables/useNsfwMode'
-import type {
-  StudioContentMode,
-  StudioExecutionProfile,
-} from '@/types/fusionStory'
+import type { StudioContentMode } from '@/types/fusionStory'
 
 const props = withDefaults(defineProps<{
   contentMode: StudioContentMode
-  executionProfile: StudioExecutionProfile
   showImageDisabledHint?: boolean
 }>(), {
   showImageDisabledHint: false,
@@ -17,7 +13,6 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:contentMode', value: StudioContentMode): void
-  (e: 'update:executionProfile', value: StudioExecutionProfile): void
 }>()
 
 const { t } = useI18n()
@@ -39,10 +34,6 @@ function toggleNsfw(event: Event): void {
   const checked = (event.target as HTMLInputElement).checked
   emit('update:contentMode', checked ? 'nsfw' : 'normal')
 }
-
-function selectProfile(profile: StudioExecutionProfile): void {
-  emit('update:executionProfile', profile)
-}
 </script>
 
 <template>
@@ -58,31 +49,9 @@ function selectProfile(profile: StudioExecutionProfile): void {
     <p class="studio-nsfw-options__hint">
       {{ t('studio.nsfw.toggleHint') }}
     </p>
-
-    <div v-if="isNsfw" class="studio-nsfw-options__body">
-      <span class="studio-nsfw-options__label">{{ t('studio.nsfw.executionProfileLabel') }}</span>
-      <div class="studio-nsfw-options__pills">
-        <button
-          type="button"
-          class="studio-nsfw-options__pill"
-          :class="{ 'is-active': executionProfile === 'auto' }"
-          @click="selectProfile('auto')"
-        >
-          {{ t('studio.nsfw.profileAuto') }}
-        </button>
-        <button
-          type="button"
-          class="studio-nsfw-options__pill"
-          :class="{ 'is-active': executionProfile === 'local_serial' }"
-          @click="selectProfile('local_serial')"
-        >
-          {{ t('studio.nsfw.profileLocalSerial') }}
-        </button>
-      </div>
-      <p v-if="imageDisabled" class="studio-nsfw-options__warn">
-        {{ t('studio.nsfw.imageDisabledHint') }}
-      </p>
-    </div>
+    <p v-if="isNsfw && imageDisabled" class="studio-nsfw-options__warn">
+      {{ t('studio.nsfw.imageDisabledHint') }}
+    </p>
   </div>
 </template>
 
@@ -116,39 +85,5 @@ function selectProfile(profile: StudioExecutionProfile): void {
 
 .studio-nsfw-options__warn {
   color: var(--color-warning, #f0b464);
-}
-
-.studio-nsfw-options__body {
-  display: grid;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.studio-nsfw-options__label {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-
-.studio-nsfw-options__pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.studio-nsfw-options__pill {
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(var(--color-primary-rgb), 0.35);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.studio-nsfw-options__pill.is-active {
-  background: rgba(var(--color-primary-rgb), 0.28);
-  border-color: rgba(var(--color-primary-rgb), 0.8);
-  color: var(--color-text);
-  font-weight: 600;
 }
 </style>

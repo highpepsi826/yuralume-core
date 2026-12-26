@@ -32,7 +32,6 @@ import type {
   FusionStoryStatus,
   FusionToArcOperatorMode,
   StudioContentMode,
-  StudioExecutionProfile,
 } from '@/types/fusionStory'
 import { UiButton, UiImage } from '@/components/ui'
 import ActionPriceHint from '@/components/ActionPriceHint.vue'
@@ -75,7 +74,6 @@ const selectedCharacterIds = ref<string[]>([])
 const promptText = ref('')
 const writingStyle = ref<StudioWritingStyle>({ ...DEFAULT_STUDIO_WRITING_STYLE })
 const contentMode = ref<StudioContentMode>('normal')
-const executionProfile = ref<StudioExecutionProfile>('auto')
 // The lone character carried in from a single-character seed (chat /
 // memoir "寫成番外"). Drives a one-time, optional "invite a co-star" nudge
 // (a solo cast is valid on its own since C1-5), which auto-clears the
@@ -293,13 +291,12 @@ async function handleCreate() {
       prompt: promptText.value.trim(),
       writing_style: writingStyle.value,
       content_mode: contentMode.value,
-      execution_profile: executionProfile.value,
+      execution_profile: contentMode.value === 'nsfw' ? 'local_serial' : 'auto',
     })
     selectedStory.value = created
     selectedCharacterIds.value = []
     promptText.value = ''
     contentMode.value = 'normal'
-    executionProfile.value = 'auto'
     await refreshLists()
   } catch (err: unknown) {
     // A fusion run is action-priced (AP2 second wave), so the charge is raised
@@ -681,7 +678,6 @@ onBeforeUnmount(stopPolling)
           <div class="fusion-page__field">
             <StudioNsfwOptions
               v-model:content-mode="contentMode"
-              v-model:execution-profile="executionProfile"
             />
           </div>
           <div class="fusion-page__actions">
