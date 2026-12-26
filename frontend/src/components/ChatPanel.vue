@@ -59,6 +59,7 @@ import PlayerGuideEntry from '@/components/playerGuide/PlayerGuideEntry.vue'
 import PlayerPersonaNoteChip from '@/components/PlayerPersonaNoteChip.vue'
 import PlayerPersonaNoteModal from '@/components/PlayerPersonaNoteModal.vue'
 import CharacterReplyStylePanel from '@/components/CharacterReplyStylePanel.vue'
+import { createPinnedExcerpt } from '@/utils/api/pinnedExcerpts'
 import InsufficientCreditsNotice from '@/components/InsufficientCreditsNotice.vue'
 import NsfwModeAtmosphere from '@/components/NsfwModeAtmosphere.vue'
 import { UiButton } from '@/components/ui'
@@ -779,6 +780,39 @@ const replyStyleModalOpen = ref(false)
 function handleReplyStyleClick() {
   closeActionMenu()
   replyStyleModalOpen.value = true
+}
+const pinModalOpen = ref(false)
+const pinSourceMessageId = ref<string | null>(null)
+const pinDraft = ref('')
+const pinSaving = ref(false)
+const pinStatus = ref('')
+const pinIsError = ref(false)
+function openPinMemoryModal(msg: ChatMessage) {
+  pinSourceMessageId.value = msg.turn_record_id ?? null
+  pinDraft.value = (msg.content ?? '').trim().slice(0, 200)
+  pinStatus.value = ''
+  pinIsError.value = false
+  pinModalOpen.value = true
+}
+async function submitPinMemory() {
+  const characterId = props.character?.id
+  const content = pinDraft.value.trim().slice(0, 200)
+  if (!characterId || !content || pinSaving.value) return
+  pinSaving.value = true
+  pinStatus.value = ''
+  pinIsError.value = false
+  try {
+    await createPinnedExcerpt(characterId, {
+      content,
+      source_message_id: pinSourceMessageId.value,
+    })
+    pinModalOpen.value = false
+  } catch (err) {
+    pinIsError.value = true
+    pinStatus.value = err instanceof Error ? err.message : t('pinnedExcerpts.saveFailed')
+  } finally {
+    pinSaving.value = false
+  }
 }
 function toggleActionMenu() {
   actionMenuOpen.value = !actionMenuOpen.value
@@ -2761,6 +2795,7 @@ defineExpose({
             @reveal-complete="handleBubbleRevealComplete(i)"
             @reveal-progress="handleBubbleRevealProgress(i)"
             @insufficient-credits="creditsExhausted = true"
+            @pin-memory="openPinMemoryModal"
           />
         </template>
         <!-- 串流中的 bubble -->
@@ -3126,6 +3161,51 @@ defineExpose({
             compact
             @saved="replyStyleModalOpen = false"
           />
+        </div>
+      </div>
+      <div
+        v-if="pinModalOpen"
+        class="reply-style-modal-backdrop"
+        @click.self="pinModalOpen = false"
+      >
+        <div class="reply-style-modal" role="dialog" :aria-label="t('pinnedExcerpts.modalTitle')">
+          <div class="reply-style-modal__header">
+            <h4 class="reply-style-modal__title">{{ t('pinnedExcerpts.modalTitle') }}</h4>
+            <button
+              type="button"
+              class="reply-style-modal__close"
+              :aria-label="t('common.close')"
+              @click="pinModalOpen = false"
+            >
+              <CloseOutlined />
+            </button>
+          </div>
+          <p class="pin-modal__hint">{{ t('pinnedExcerpts.modalHint', { chars: 200 }) }}</p>
+          <textarea
+            v-model="pinDraft"
+            class="pin-modal__textarea"
+            maxlength="200"
+            rows="4"
+          />
+          <div class="pin-modal__footer">
+            <span class="pin-modal__count">{{ pinDraft.length }} / 200</span>
+            <div class="pin-modal__actions">
+              <button type="button" class="pin-modal__btn" @click="pinModalOpen = false">
+                {{ t('pinnedExcerpts.cancel') }}
+              </button>
+              <button
+                type="button"
+                class="pin-modal__btn pin-modal__btn--primary"
+                :disabled="pinSaving || !pinDraft.trim()"
+                @click="submitPinMemory"
+              >
+                {{ pinSaving ? t('pinnedExcerpts.saving') : t('pinnedExcerpts.confirmPin') }}
+              </button>
+            </div>
+          </div>
+          <p v-if="pinStatus" class="pin-modal__status" :class="{ 'pin-modal__status--error': pinIsError }">
+            {{ pinStatus }}
+          </p>
         </div>
       </div>
     </template>
@@ -3926,5 +4006,60 @@ defineExpose({
   color: var(--color-text-secondary);
   cursor: pointer;
   padding: 4px;
+}
+.pin-modal__hint {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.pin-modal__textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  padding: 8px 10px;
+  font-size: 13px;
+  resize: vertical;
+}
+.pin-modal__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+.pin-modal__count {
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+.pin-modal__actions {
+  display: flex;
+  gap: 8px;
+}
+.pin-modal__btn {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text);
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.pin-modal__btn--primary {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #fff;
+}
+.pin-modal__btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.pin-modal__status {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+.pin-modal__status--error {
+  color: #f87171;
 }
 </style>

@@ -15,6 +15,8 @@ import asyncio
 import json
 import logging
 import re
+import time
+from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone, tzinfo
@@ -432,7 +434,15 @@ from kokoro_link.domain.value_objects.timezone import timezone_for_id, to_timezo
 from kokoro_link.domain.value_objects.tool_call import ToolAttachment, ToolCall
 from kokoro_link.infrastructure.localization import localized_fallback_text
 from kokoro_link.infrastructure.memory.deduplicator import deduplicate
-from kokoro_link.infrastructure.memory.ranker import rank, rank_hybrid
+from kokoro_link.infrastructure.memory.ranker import (
+    rank,
+    rank_hybrid,
+    rank_lexical_fallback,
+)
+from kokoro_link.application.services.pinned_memory_store import (
+    read_pinned_excerpts,
+    render_pinned_memory_lines,
+)
 from kokoro_link.infrastructure.repositories.in_memory_prompt_material_digests import (
     InMemoryPromptMaterialDigestRepository,
 )
@@ -473,10 +483,14 @@ from kokoro_link.infrastructure.usage.llm_metering import MeteredChatModel
 from kokoro_link.infrastructure.state.recovery import apply_rest_recovery
 
 _MEMORY_POOL_SIZE = 80
+_MEMORY_LEXICAL_POOL_SIZE = 120
 _MEMORY_PROMPT_TOP_K = 10
 _MEMORY_RECENT_RESERVE_SLOTS = 2
 _MEMORY_RECENT_RESERVE_HOURS = 24.0
 _MEMORY_RECENT_RESERVE_MIN_SALIENCE = 0.70
+_QUERY_EMBED_TIMEOUT_SECONDS = 2.5
+_QUERY_EMBED_CACHE_MAX_SIZE = 64
+_QUERY_EMBED_CACHE_TTL_SECONDS = 120.0
 _RECENT_MESSAGE_LIMIT = 16
 _PROMPT_RAW_RECENT_MESSAGE_LIMIT = PROMPT_RAW_TAIL_MESSAGES
 """How many turns stay verbatim. One fact, stated in
@@ -1375,6 +1389,7 @@ class ChatService:
             else max(1, int(dialogue_window_limit))
         )
         self._embedder = embedder
+        self._query_embed_cache: OrderedDict[str, tuple[float, list[float]]] = OrderedDict()
         self._state_tracker = state_tracker
         self._auto_consolidation_trigger = auto_consolidation_trigger
         self._tool_registry = tool_registry
@@ -3600,6 +3615,11 @@ class ChatService:
             content_mode=content_mode.value,
             nsfw_local_friendly=stream_local_friendly,
         )
+        pinned_memory_lines = await self._load_pinned_memory_lines(
+            character.id,
+            content_tolerance=content_tolerance,
+            routing_content_tolerance=routing_content_tolerance,
+        )
         async def build_stream_prompt(
             retry_directive: str | None = None,
             retry_axes: tuple[str, ...] = (),
@@ -3660,6 +3680,7 @@ class ChatService:
                 resolved_character_address=resolved_character_address,
                 address_change_lines=address_change_lines,
                 reply_style_lines=reply_style_lines,
+                pinned_memory_lines=pinned_memory_lines,
                 experiment_overlay=experiment_overlay,
                 presence_frame=presence_frame,
                 content_mode=content_mode,
@@ -5132,13 +5153,12 @@ class ChatService:
                 try:
                     recent_pool = await self._memory_repository.query(
                         character_id,
-                        limit=12,
-                        min_salience=_MEMORY_RECENT_RESERVE_MIN_SALIENCE,
+                        limit=_MEMORY_LEXICAL_POOL_SIZE,
                         world_scope=world_scope,
                     )
                 except Exception:
                     _LOGGER.exception(
-                        "Recent high-salience memory query failed; using semantic candidates only"
+                        "Recent lexical memory query failed; using semantic candidates only"
                     )
                     recent_pool = []
                 for item in recent_pool:
@@ -5152,14 +5172,20 @@ class ChatService:
                     reserved_recent_slots=_MEMORY_RECENT_RESERVE_SLOTS,
                     recent_window_hours=_MEMORY_RECENT_RESERVE_HOURS,
                     recent_min_salience=_MEMORY_RECENT_RESERVE_MIN_SALIENCE,
+                    query_text=query_text,
                 )
 
         pool = await self._memory_repository.query(
             character_id,
-            limit=_MEMORY_POOL_SIZE,
+            limit=_MEMORY_LEXICAL_POOL_SIZE,
             world_scope=world_scope,
         )
-        return rank(pool, top_k=_MEMORY_PROMPT_TOP_K)
+        return rank_lexical_fallback(
+            pool,
+            query_text=query_text,
+            top_k=_MEMORY_PROMPT_TOP_K,
+            now=self._resolve_now(),
+        )
 
     def _describe_tools(self, character: Character) -> list[PromptToolDescriptor]:
         """Resolve the tools available to this character for prompt display.
@@ -5417,6 +5443,11 @@ class ChatService:
             content_mode=content_mode,
             nsfw_local_friendly=_tool_local_friendly,
         )
+        pinned_memory_lines = await self._load_pinned_memory_lines(
+            character.id,
+            content_tolerance=content_tolerance,
+            routing_content_tolerance=routing_content_tolerance,
+        )
         tool_messages = tool_context_messages or recent_messages
         template_overrides = await self._load_prompt_template_overrides(character, operator)
         if not tool_descriptors or self._tool_orchestrator is None:
@@ -5475,6 +5506,7 @@ class ChatService:
                     resolved_character_address=resolved_character_address,
                     address_change_lines=address_change_lines,
                     reply_style_lines=reply_style_lines,
+                    pinned_memory_lines=pinned_memory_lines,
                     experiment_overlay=experiment_overlay,
                     presence_frame=presence_frame,
                     content_mode=content_mode,
@@ -5782,6 +5814,7 @@ class ChatService:
                 resolved_character_address=resolved_character_address,
                 address_change_lines=address_change_lines,
                 reply_style_lines=reply_style_lines,
+                pinned_memory_lines=pinned_memory_lines,
                 experiment_overlay=experiment_overlay,
                 presence_frame=presence_frame,
                 content_mode=content_mode,
@@ -6139,6 +6172,7 @@ class ChatService:
                 resolved_character_address=resolved_character_address,
                 address_change_lines=address_change_lines,
                 reply_style_lines=reply_style_lines,
+                pinned_memory_lines=pinned_memory_lines,
                 experiment_overlay=experiment_overlay,
                 presence_frame=presence_frame,
                 content_mode=content_mode,
@@ -6814,12 +6848,48 @@ class ChatService:
     async def _embed_query(self, query_text: str | None) -> list[float] | None:
         if self._embedder is None or not query_text:
             return None
+        cache_key = " ".join(query_text.strip().lower().split())
+        if not cache_key:
+            return None
+        cache = getattr(self, "_query_embed_cache", None)
+        if cache is None:
+            cache = OrderedDict()
+            self._query_embed_cache = cache
+        now_mono = time.monotonic()
+        cached = cache.get(cache_key)
+        if cached is not None:
+            expires_at, vector = cached
+            if expires_at > now_mono:
+                cache.move_to_end(cache_key)
+                return list(vector)
+            cache.pop(cache_key, None)
         try:
-            vector = await self._embedder.embed(query_text)
+            vector = await asyncio.wait_for(
+                self._embedder.embed(query_text),
+                timeout=_QUERY_EMBED_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            _LOGGER.warning(
+                "Query embedding timed out after %.1fs; falling back to lexical recall",
+                _QUERY_EMBED_TIMEOUT_SECONDS,
+            )
+            event(
+                "memory.query_embed_timeout",
+                timeout_seconds=_QUERY_EMBED_TIMEOUT_SECONDS,
+                query_len=len(cache_key),
+            )
+            return None
         except Exception:
             _LOGGER.exception("Query embedding failed")
             return None
-        return list(vector) if vector is not None else None
+        if vector is None:
+            return None
+        result = list(vector)
+        cache[cache_key] = (now_mono + _QUERY_EMBED_CACHE_TTL_SECONDS, result)
+        cache.move_to_end(cache_key)
+        while len(cache) > _QUERY_EMBED_CACHE_MAX_SIZE:
+            cache.popitem(last=False)
+        return list(result)
 
     async def _load_active_goals(self, character_id: str) -> list[CharacterGoal]:
         if self._goal_service is None:
@@ -7432,6 +7502,48 @@ class ChatService:
             is_stage=is_stage,
             content_mode=content_mode,
             nsfw_local_friendly=nsfw_local_friendly,
+        )
+
+    async def _load_pinned_memory_lines(
+        self,
+        character_id: str,
+        *,
+        content_tolerance: str,
+        routing_content_tolerance: str | None = None,
+    ) -> list[str]:
+        """Load and NSFW-filter player-pinned memory excerpts (I-51 Phase 1).
+
+        NSFW excerpts are permitted only when BOTH the model-level
+        ``content_tolerance`` AND the content-mode-derived
+        ``routing_content_tolerance`` (when provided) are strictly
+        ``CONTENT_TOLERANCE_COMMUNITY``. This prevents a custom/community
+        main chat model from leaking NSFW excerpts onto a NORMAL turn.
+        """
+        repo = self._runtime_settings_repository
+        if repo is None:
+            return []
+        try:
+            excerpts = await read_pinned_excerpts(repo, character_id)
+        except Exception:
+            _LOGGER.debug(
+                "Failed to load pinned memory excerpts character=%s",
+                character_id,
+                exc_info=True,
+            )
+            return []
+        allow_nsfw = (
+            (content_tolerance or "").strip().lower() == CONTENT_TOLERANCE_COMMUNITY
+            and (
+                routing_content_tolerance is None
+                or (routing_content_tolerance or "").strip().lower() == CONTENT_TOLERANCE_COMMUNITY
+            )
+        )
+        effective_tolerance = (
+            CONTENT_TOLERANCE_COMMUNITY if allow_nsfw else CONTENT_TOLERANCE_FRONTIER
+        )
+        return render_pinned_memory_lines(
+            excerpts,
+            content_tolerance=effective_tolerance,
         )
 
     async def _load_address_change_lines(

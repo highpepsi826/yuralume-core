@@ -218,6 +218,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         due_promises: "tuple[DuePromise, ...]" = (),
         due_open_loops: "tuple[OpenLoop, ...] | list[OpenLoop] | None" = None,
         reply_style_lines: "list[str] | tuple[str, ...] | None" = None,
+        pinned_memory_lines: "list[str] | tuple[str, ...] | None" = None,
     ) -> str:
         """Render the chat prompt as one combined string."""
         return self.build_parts(
@@ -284,6 +285,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
             due_promises=due_promises,
             due_open_loops=due_open_loops,
             reply_style_lines=reply_style_lines,
+            pinned_memory_lines=pinned_memory_lines,
         ).combined
 
     def build_parts(
@@ -352,6 +354,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         due_promises: "tuple[DuePromise, ...]" = (),
         due_open_loops: "tuple[OpenLoop, ...] | list[OpenLoop] | None" = None,
         reply_style_lines: "list[str] | tuple[str, ...] | None" = None,
+        pinned_memory_lines: "list[str] | tuple[str, ...] | None" = None,
     ) -> PromptParts:
         """Render the chat prompt split into ``(stable_prefix, volatile_turn)``."""
         context = self._build_context(
@@ -417,6 +420,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
                 due_promises=due_promises,
                 due_open_loops=due_open_loops,
                 reply_style_lines=reply_style_lines,
+                pinned_memory_lines=pinned_memory_lines,
         )
         override_ctx = (
             request_template_overrides(template_overrides)
@@ -497,6 +501,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         due_promises: "tuple[DuePromise, ...]" = (),
         due_open_loops: "tuple[OpenLoop, ...] | list[OpenLoop] | None" = None,
         reply_style_lines: "list[str] | tuple[str, ...] | None" = None,
+        pinned_memory_lines: "list[str] | tuple[str, ...] | None" = None,
     ) -> PromptSectionContext:
         """Freeze this turn into the snapshot every section reads.
 
@@ -535,6 +540,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
                 active_goals=tuple(active_goals or ()),
                 emotion_events=tuple(emotion_events or ()),
                 self_reflections=tuple(self_reflections or ()),
+                pinned_memory_lines=tuple(pinned_memory_lines or ()),
             ),
             schedule=ScheduleContext(
                 current_activity=current_activity,

@@ -21,6 +21,10 @@ from math import exp
 
 from kokoro_link.contracts.memory import ScoredMemory
 from kokoro_link.domain.entities.memory_item import MemoryItem
+from kokoro_link.infrastructure.memory.lexical_ranker import (
+    rrf_lexical_boost,
+    score_lexical_candidates,
+)
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -115,8 +119,10 @@ def rank_hybrid(
     reserved_recent_slots: int = 0,
     recent_window_hours: float = 24.0,
     recent_min_salience: float = 0.70,
+    query_text: str | None = None,
+    lexical_weight: float = 0.12,
 ) -> list[MemoryItem]:
-    """Rank memories using salience + recency + similarity + access.
+    """Rank memories using salience + recency + similarity + access (+ optional lexical RRF).
 
     Accepts either ``ScoredMemory`` tuples (from ``query_semantic``) or
     bare ``MemoryItem``s combined with an explicit ``similarities``
@@ -132,6 +138,10 @@ def rank_hybrid(
     slots prioritise recent high-salience memories (within
     ``recent_window_hours`` and ``salience >= recent_min_salience``),
     backfilling from the remaining ranked list if fewer qualify.
+
+    When ``query_text`` is provided (I-51), lexically matched items receive
+    a bounded RRF boost so exact passcodes, proper nouns, and numbers are
+    surfaced without disturbing existing behavior when ``query_text`` is omitted.
     """
     if top_k <= 0:
         return []
@@ -152,8 +162,16 @@ def rank_hybrid(
 
     half_life_seconds = max(1.0, active.half_life_hours * 3600.0)
 
+    candidate_list = list(candidates)
+    lex_ranks: dict[str, int] = {}
+    if query_text and query_text.strip() and lexical_weight > 0.0:
+        all_items = [
+            c.item if isinstance(c, ScoredMemory) else c for c in candidate_list
+        ]
+        _, lex_ranks = score_lexical_candidates(all_items, query_text)
+
     scored: list[tuple[float, MemoryItem]] = []
-    for candidate in candidates:
+    for candidate in candidate_list:
         if isinstance(candidate, ScoredMemory):
             item = candidate.item
             similarity = candidate.similarity
@@ -176,6 +194,7 @@ def rank_hybrid(
             + w_recency * recency
             + w_similarity * clamped_similarity
             + w_access * access_signal
+            + rrf_lexical_boost(lex_ranks, item.id, weight=lexical_weight)
         )
         scored.append((blended, item))
     scored.sort(key=lambda pair: pair[0], reverse=True)
@@ -212,3 +231,42 @@ def rank_hybrid(
             if len(result) >= top_k:
                 break
     return result
+
+
+def rank_lexical_fallback(
+    items: Iterable[MemoryItem],
+    *,
+    query_text: str | None,
+    top_k: int,
+    now: datetime | None = None,
+    weights: RankingWeights | None = None,
+) -> list[MemoryItem]:
+    """Fallback ranker when query embedding is unavailable or timed out (I-51).
+
+    Blends ``0.45 * lexical_tfidf + 0.35 * salience + 0.20 * recency``.
+    Degrades cleanly to :func:`rank` when ``query_text`` produces no lexical hits.
+    """
+    if top_k <= 0:
+        return []
+    pool = list(items)
+    if not pool:
+        return []
+    if not query_text or not query_text.strip():
+        return rank(pool, top_k=top_k, now=now, weights=weights)
+    lex_scores, _ = score_lexical_candidates(pool, query_text)
+    if not lex_scores:
+        return rank(pool, top_k=top_k, now=now, weights=weights)
+    reference_now = now or datetime.now(timezone.utc)
+    active_weights = weights or RankingWeights()
+    half_life_seconds = max(1.0, active_weights.half_life_hours * 3600.0)
+    scored: list[tuple[float, MemoryItem]] = []
+    for item in pool:
+        age_seconds = max(
+            0.0, (_as_utc(reference_now) - _as_utc(item.created_at)).total_seconds(),
+        )
+        recency = exp(-age_seconds / half_life_seconds)
+        lex = lex_scores.get(item.id, 0.0)
+        blended = 0.45 * lex + 0.35 * item.salience + 0.20 * recency
+        scored.append((blended, item))
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    return [item for _, item in scored[:top_k]]

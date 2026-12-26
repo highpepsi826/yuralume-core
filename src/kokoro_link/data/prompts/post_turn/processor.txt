@@ -56,7 +56,8 @@ title／summary／narrative 共同適用；state 與 address_changes 不受此�
 
 memories 欄位：
 - 是一個 JSON 陣列。
-- 每個元素包含欄位：kind, content, salience, tags, participants, location, audience。
+- 每個元素包含欄位：kind, content, salience, tags, participants, location, audience；
+  可另附選填欄位 `fact_type`（`"event"` 已發生客觀事件 / `"statement"` 人物自述——內容請記作「某人說／提到…」而非客觀定論 / `"state"` 當時狀態須帶時點 / `"hard_fact"` 密碼、數字、編號、過敏、忌口、明確禁忌或關鍵個人屬性）與 `evidence_quote`（若屬 `hard_fact`，請摘錄**本輪**對話原文短句作證據，勿改寫）。
 - kind 必須是以下其中之一：${kinds_hint}。
 - content 是一句短句，從角色的第一人稱視角描述這則記憶。
 - **content 必須直接、直述、白話**：直接寫發生了什麼事、對方說了什麼、

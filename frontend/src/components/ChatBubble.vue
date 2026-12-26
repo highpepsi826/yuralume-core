@@ -56,6 +56,7 @@ const emit = defineEmits<{
    * notice for the whole conversation.
    */
   insufficientCredits: []
+  pinMemory: [message: ChatMessage]
 }>()
 
 const KNOWN_EXTERNAL_SOURCES = new Set([
@@ -214,6 +215,17 @@ const writeExtraEligible = computed(
     && !!props.characterId
     && (props.message.content ?? '').trim().length > 0,
 )
+
+const pinMemoryEligible = computed(
+  () => !!props.characterId
+    && (!!props.message.turn_record_id || !!props.message.created_at)
+    && (props.message.content ?? '').trim().length > 0,
+)
+
+function handlePinMemory() {
+  if (!pinMemoryEligible.value) return
+  emit('pinMemory', props.message)
+}
 
 /**
  * Turn this chat moment into a fusion side-story seed and hand it to the
@@ -531,6 +543,16 @@ watch(
         @click="handleWriteExtra"
       >
         <span class="bubble-extra-icon" aria-hidden="true">✎</span>
+      </button>
+      <button
+        v-if="pinMemoryEligible && allBubblesVisible && bubbleIdx === bubbleTexts.length - 1"
+        type="button"
+        class="bubble-extra"
+        :title="t('pinnedExcerpts.pinButton')"
+        :aria-label="t('pinnedExcerpts.pinButton')"
+        @click="handlePinMemory"
+      >
+        <span class="bubble-extra-icon" aria-hidden="true">★</span>
       </button>
       <div
         v-if="feedbackEligible && allBubblesVisible && bubbleIdx === bubbleTexts.length - 1"

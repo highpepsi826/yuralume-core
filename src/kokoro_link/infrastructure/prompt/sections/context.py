@@ -89,6 +89,7 @@ class StateContext:
     active_goals: tuple[CharacterGoal, ...]
     emotion_events: tuple[object, ...]
     self_reflections: tuple[object, ...]
+    pinned_memory_lines: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -611,7 +611,10 @@ def _relationship_milestones(ctx: PromptSectionContext) -> list[str]:
 
 
 def _memory(ctx: PromptSectionContext) -> list[str]:
-    return _render_memory_block(list(ctx.state.memories), now=ctx.time.now)
+    lines = _render_memory_block(list(ctx.state.memories), now=ctx.time.now)
+    if ctx.state.pinned_memory_lines:
+        lines = [*lines, *ctx.state.pinned_memory_lines]
+    return lines
 
 
 def _relationship_anchor(ctx: PromptSectionContext) -> list[str]:

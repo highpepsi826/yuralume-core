@@ -14,6 +14,7 @@ import { useTimezone } from '@/composables/useTimezone'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { formatDateTime } from '@/i18n/formatters'
 import { UiButton } from '@/components/ui'
+import PinnedExcerptsPanel from '@/components/PinnedExcerptsPanel.vue'
 
 const props = defineProps<{
   characterId: string | null
@@ -225,6 +226,8 @@ watch(kindFilter, () => reload())
           {{ t('memoryBrowser.hint') }}
         </p>
       </div>
+
+      <PinnedExcerptsPanel :character-id="characterId" />
 
       <!-- 試查（hybrid ranker preview） -->
       <div class="memory-search">

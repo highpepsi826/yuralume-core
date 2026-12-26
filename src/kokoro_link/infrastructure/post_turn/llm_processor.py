@@ -9,6 +9,7 @@ extraction quality.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from datetime import date, datetime, timezone, tzinfo
@@ -68,6 +69,7 @@ from kokoro_link.infrastructure.prompt.timing_utils import (
     render_current_time_fact_lines,
     render_date_anchor_lines,
 )
+from kokoro_link.infrastructure.observability.runtime_diagnostics import event as diag_event
 from kokoro_link.infrastructure.prompts import get_default_loader
 from kokoro_link.llm_output import extract_object_outcome, log_parse_outcome
 
@@ -229,6 +231,7 @@ class LLMPostTurnProcessor(PostTurnProcessorPort):
             character_id=character.id,
             conversation_id=conversation_id,
             user_message=user_message,
+            assistant_message=assistant_message,
             known_activity_ids=known_ids,
             activity_key_ids=activity_keys,
             known_beat_ids=known_beat_ids,
@@ -847,6 +850,7 @@ def _parse_response(
     character_id: str,
     conversation_id: str,
     user_message: str | None = None,
+    assistant_message: str | None = None,
     known_activity_ids: set[str] | None = None,
     activity_key_ids: dict[str, set[str]] | None = None,
     known_beat_ids: set[str] | None = None,
@@ -872,7 +876,13 @@ def _parse_response(
     if obj is None:
         return PostTurnResult()
 
-    memories = _parse_memories(obj.get("memories"), character_id=character_id, conversation_id=conversation_id)
+    memories = _parse_memories(
+        obj.get("memories"),
+        character_id=character_id,
+        conversation_id=conversation_id,
+        user_message=user_message,
+        assistant_message=assistant_message,
+    )
     state_suggestion = _parse_state(obj.get("state"))
     adjustments = _parse_adjustments(
         obj.get("schedule_adjustments"),
@@ -1506,11 +1516,37 @@ def _trim(raw: Any, limit: int) -> str:
 # Memory parsing (mirrors llm_extractor logic)
 # ------------------------------------------------------------------
 
+_EVIDENCE_STRIP_RE = re.compile(r"[\s，。！？、；：「」『』（）()【】\[\],.!?;:\"'`~～—–-]+")
+_HARD_FACT_UNVERIFIED_SALIENCE_CAP = 0.45
+
+
+def _normalize_for_evidence(text: str) -> str:
+    return _EVIDENCE_STRIP_RE.sub("", (text or "").lower())
+
+
+def _verify_hard_fact_evidence(
+    evidence_quote: str,
+    *,
+    user_message: str | None,
+    assistant_message: str | None,
+) -> bool:
+    norm_quote = _normalize_for_evidence(evidence_quote)
+    if len(norm_quote) < 2:
+        return False
+    haystacks = (
+        _normalize_for_evidence(user_message or ""),
+        _normalize_for_evidence(assistant_message or ""),
+    )
+    return any(norm_quote in h for h in haystacks if h)
+
+
 def _parse_memories(
     raw: Any,
     *,
     character_id: str,
     conversation_id: str,
+    user_message: str | None = None,
+    assistant_message: str | None = None,
 ) -> list[MemoryItem]:
     if not isinstance(raw, list):
         return []
@@ -1519,7 +1555,13 @@ def _parse_memories(
     for payload in raw[:_MAX_ITEMS]:
         if not isinstance(payload, dict):
             continue
-        item = _payload_to_item(payload, character_id=character_id, conversation_id=conversation_id)
+        item = _payload_to_item(
+            payload,
+            character_id=character_id,
+            conversation_id=conversation_id,
+            user_message=user_message,
+            assistant_message=assistant_message,
+        )
         if item is not None:
             items.append(item)
     return items
@@ -1530,6 +1572,8 @@ def _payload_to_item(
     *,
     character_id: str,
     conversation_id: str,
+    user_message: str | None = None,
+    assistant_message: str | None = None,
 ) -> MemoryItem | None:
     content = payload.get("content")
     if not isinstance(content, str) or not content.strip():
@@ -1538,6 +1582,25 @@ def _payload_to_item(
 
     kind = _coerce_kind(payload.get("kind"))
     salience = _coerce_salience(payload.get("salience"))
+    fact_type = _coerce_plain_str(payload.get("fact_type")).lower()
+    evidence_quote = _coerce_plain_str(payload.get("evidence_quote"))
+    if (
+        (user_message is not None or assistant_message is not None)
+        and (fact_type == "hard_fact" or bool(evidence_quote))
+    ):
+        if not _verify_hard_fact_evidence(
+            evidence_quote,
+            user_message=user_message,
+            assistant_message=assistant_message,
+        ):
+            salience = min(salience, _HARD_FACT_UNVERIFIED_SALIENCE_CAP)
+            diag_event(
+                "memory.evidence_unverified",
+                character_id=character_id,
+                conversation_id=conversation_id,
+                fact_type=fact_type or "unspecified",
+                has_quote=bool(evidence_quote),
+            )
     tags = _coerce_tags(payload.get("tags"))
     participants = _coerce_participants(payload.get("participants"))
     location = _coerce_location(payload.get("location"))
