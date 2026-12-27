@@ -53,6 +53,13 @@ sources:
   - src/kokoro_link/infrastructure/app_runtime_settings/schemas.py
   - src/kokoro_link/application/services/studio_execution_lease.py
   - src/kokoro_link/application/services/studio_nsfw_store.py
+  - src/kokoro_link/infrastructure/memory/lexical_ranker.py
+  - src/kokoro_link/infrastructure/memory/ranker.py
+  - src/kokoro_link/application/services/pinned_memory_store.py
+  - src/kokoro_link/application/services/character_reply_style_store.py
+  - src/kokoro_link/infrastructure/prompt/character_reply_style.py
+  - src/kokoro_link/api/routes/character_reply_style.py
+  - src/kokoro_link/api/routes/pinned_excerpts.py
 symbols:
   - src/kokoro_link/application/services/feature_keys.py::FEATURE_GROUP_MEMBERS
   - src/kokoro_link/application/services/active_llm_provider.py::PreferenceBackedActiveLLMProvider
@@ -116,6 +123,18 @@ symbols:
   - src/kokoro_link/infrastructure/prompt/studio_sampling.py::STUDIO_NSFW_DEFAULT_SAMPLING
   - src/kokoro_link/infrastructure/prompt/studio_writing_style.py::render_studio_writing_style_block
   - src/kokoro_link/infrastructure/prompt/studio_writing_style.py::StudioNsfwStyleOptions
+  - src/kokoro_link/infrastructure/llm/anthropic.py::_sampling_unsupported_models
+  - src/kokoro_link/infrastructure/llm/openai_compatible.py::OpenAICompatibleStreamError
+  - src/kokoro_link/infrastructure/llm/openai_compatible.py::_parse_sse_error
+  - src/kokoro_link/infrastructure/prompt/studio_sampling.py::stitch_continuation
+  - src/kokoro_link/infrastructure/prompt/character_reply_style.py::render_character_reply_style_lines
+  - src/kokoro_link/application/services/character_reply_style_store.py::read_character_reply_style
+  - src/kokoro_link/application/services/chat_service.py::_load_reply_style_lines
+  - src/kokoro_link/application/services/chat_service.py::_load_pinned_memory_lines
+  - src/kokoro_link/infrastructure/memory/lexical_ranker.py::score_lexical_candidates
+  - src/kokoro_link/infrastructure/memory/ranker.py::rank_lexical_fallback
+  - src/kokoro_link/application/services/pinned_memory_store.py::filter_pinned_excerpts_for_tolerance
+  - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_verify_hard_fact_evidence
 ---
 
 # 改動地圖
@@ -199,6 +218,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 **必跑測試：** `tests/unit/test_active_llm_provider.py`（62）
 雲端變體另跑 `tests/unit/test_cloud_active_llm_provider.py`（19）。
 
+**跨供應商採樣護欄與 SSE 錯誤重試（`I-54`／`F-43`，查證於 `85adbf5`，2026-12-27，by Antigravity）：** `AnthropicChatModel` 加入單一採樣器夾限與 HTTP `400` 退回記憶集合 `_sampling_unsupported_models`；`OpenAICompatibleChatModel` 保留既有 `_LearnedQuirks`／`_max_tokens_param`，並新增 `OpenAICompatibleStreamError`、`_parse_sse_error`（忽略 `"error": null`）、`generate_with_finish()` 與首字前（`chars == 0`）過載單次退避重試。`GatedChatModel`／`ScriptNormalizingChatModel`／`MeteredChatModel` 皆透傳 `generate_with_finish()`。
+
 **輔助呼叫的 NSFW 路由隔離（PF-20 已修）：** `register_profile`、`novelty_gate`、
 `prompt_material_digest` 已與 `image_recognition` 對齊，改依本輪 `content_mode`
 （`routing_content_tolerance`）路由並對歷史訊息做 `sanitize_messages_for_tolerance`，
@@ -213,7 +234,7 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 **層：** `infrastructure`（組裝在 `application` 被呼叫）
 
 **檔案：**
-- `infrastructure/prompt/sections/order.py` — `SECTION_ORDER` :38–178，**66 個 section**、`PREFIX_BOUNDARY_SECTION = "presence_frame"`（I-37 Phase B 重分層；I-35 Phase 2B 加入 `"open_loops"`；`I-45`／`F-34` 將 `"retry_directive"` 移至 `"instructions_footer"` 之後並把 `PROSE_NATURALNESS_LINES` 放入快取前綴 `core_principles`，2026-12-19，by Antigravity）
+- `infrastructure/prompt/sections/order.py` — `SECTION_ORDER` :38–178，**69 個 section**、`PREFIX_BOUNDARY_SECTION = "presence_frame"`（`I-52`／`F-44` 於 volatile 區 `latest_user_message` 與 `character_voice_anchor` 之間新增 `"author_note_and_preferences"`；查證於 `deef864`，2026-12-27，by Antigravity）
 - `infrastructure/prompt/sections/registry.py` — `assemble_parts()`、`assemble()`、`default_registry()`、`PromptSectionRegistry.ordered()`
 - `infrastructure/prompt/sections/` — `identity.py`、`dialogue.py`、`state.py`、`schedule.py`、`story.py`、`intimacy.py`、`context.py`、`vision.py`、`health_care.py`、`tools.py`、`text.py`
 - `infrastructure/prompt/default.py` — `build_parts()`、`build()`、`assemble_parts`
@@ -586,6 +607,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 
 **`post_turn` 記憶防重記與去重盲點（查證於 0b201b4，2026-12-19，by Antigravity）：** `ChatService._do_post_turn` 寫入 `memory_items` 前僅呼叫 `deduplicator.py::deduplicate` 做字元 bigram Jaccard 相似度比對；當 `post_turn` 把前幾輪或剛才主動訊息重提的舊互動換句話重述時會繞過去重，甚至佔滿 Phase 3 近 24h 高顯著度保底槽位。`data/prompts/post_turn/processor.txt` 因此明確加入「只記本輪新事，禁止重寫前情舊互動」，並將「純假設（`<= 0.35`）」、「真實互動中的可愛打趣（`（開玩笑／打趣）`、`salience 0.40–0.55`、`audience="private"`，不擠佔 `>= 0.70` 24h 保底）」與「玩笑語氣夾帶的生活事實（白話記錄、`salience 0.55–0.65`）」分級處理（`F-33`）。
 
+**混合詞法檢索、證據守衛與 NSFW 隔離收藏釘選（`I-51`／`F-45`，查證於 `8515475`，2026-12-27，by Antigravity）：** `ChatService._embed_query` 已加上 `2.5s` 逾時（發 `memory.query_embed_timeout`）與 64 筆 / 120s TTL `OrderedDict` 快取；`_select_memories` 合併有界近 120 筆池至 `rank_hybrid(..., query_text=..., lexical_weight=0.12)`（保留 `F-31` 近 24h 保底），無向量／逾時改走 `rank_lexical_fallback`（`0.45 * lex + 0.35 * salience + 0.20 * recency`）。`llm_processor.py::_verify_hard_fact_evidence` 對 `fact_type == "hard_fact"` 或帶 `evidence_quote` 者檢核當輪原文，未通過壓至 `salience <= 0.45` 並發 `memory.evidence_unverified`。`pinned_memory_store.py` 透過 `app_runtime_settings` 存每角最多 3 則 / 200 字收藏摘錄並寫死 `content_mode`；`ChatService._load_pinned_memory_lines` 要求 `content_tolerance` 與 `routing_content_tolerance` **皆為** `"community"` 才放行 `nsfw` 摘錄。
+
 **不可違反：**
 - `content_mode` 不可由內容掃描回填（見 `invariants.md` §A）。
 - `safe_summary` 在背景產生，回合不得阻塞。
@@ -704,6 +727,7 @@ PG integration suite。
 - **自架生圖與 `start_session` `P0` 修正**：`container.py::_build_scene_image_port` 在 `ActiveImageProvider.has_registered_profiles()` 為真時接通 `ActiveProviderSceneImageAdapter`；作品級 `content_mode="nsfw"` 讀取 `configured_target`，`image_profile_id=None` 時預生圖靜默跳過、手動重繪回 `SceneImageUnavailable`（絕不 fallback）。`BranchingDramaService.start_session` 已補掛 `P0_INTERACTIVE_CHAT`。
 - **單槽自適應調度與包裝鏈透傳（v2.1）**：`resolve_studio_execution_plan` 依 `is_single_slot or (nsfw and local_friendly)` 判斷（`normal` 作品切到本地單槽亦適用）——短篇小說自動建立改直出（0 輪潤稿）、手動潤飾限 1 輪 `spot_only`；分歧劇場降為 `_OUTLINE_CONCURRENCY=1`、`initial_outline_depth=1`（`initial_node_target` 同步）、`outline_prefetch_depth=1`、開局與推進跳過同步 `_review_and_polish`。`MeteredChatModel` 與 `ScriptNormalizingChatModel` 補齊 `is_single_slot`、`resource_slot_policy`、`with_*_overrides` 透傳；`OpenAICompatibleChatModel` 在 `max_concurrency=1` 且未停用串流時以 `stream_collect_for_generate` 經 SSE 收集 `generate()` 以避開 Cloudflare 100s `524`。
 - **SFW／NSFW 獨立文風與雲端／本地分層（`I-50`／`F-42`，查證於 2026-12-26，by Antigravity）**：`studio_writing_style_store.py` 拆分 `studio_style:default:{uid}`（SFW，新增 `jinjiang_portrait`／`literary_sensual`）與 `studio_style:nsfw_default:{uid}`（NSFW，新增 `po18_intense`／`po18_sweet`／`po18_dark_tension` ＋ `StudioNsfwStyleOptions` 3 開關），API `GET/PUT /api/v1/studio/writing-style?mode=sfw|nsfw`（預設 `sfw`）；`StudioExecutionPlan.model_tier` 自動分流 `cloud`／`local` 渲染深度；聊天 SFW `stage` 預設附 `chat/stage_aesthetic_hint.txt`（`messaging` 位元組不變），聊天 NSFW `stage` 依 `nsfw_local_friendly` 分流 `nsfw_intimacy_stage.txt`／`nsfw_intimacy_stage_local.txt`，故事起幕 `llm_scene_opener.py` 補 2 行輕量美型提示。
+- **雲端／多槽防截斷自動續寫（`I-54`／`F-43`，查證於 `85adbf5`，2026-12-27，by Antigravity）**：`studio_sampling.py` 提供 `auto_continue_on_truncation`（遇 `length`/`max_tokens` 或未閉合 code fence 補發最多 1 次續寫，經 `stitch_continuation` 接合），僅在 `fusion_story_writer.py` 與 `branching_drama_director.py` 散文呼叫開啟，且於 `is_single_slot=True` 或 `nsfw_target.local_friendly=True` 時自動停用。
 
 **不可違反：**
 - `BranchingDrama` 必須維持 `build_persona_only` 隔離聊天記憶（`voice_summary()` 亦僅含人設欄位）。

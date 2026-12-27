@@ -949,3 +949,56 @@ warm／neutral 增量；其餘模式行為不變。
 | frontend / i18n / tests | `frontend/src/utils/api/studioWritingStyle.ts`、`frontend/src/components/studio/StudioWritingStylePicker.vue`、`frontend/src/pages/FusionStoryPage.vue`、`frontend/src/pages/BranchingDramaPage.vue`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts`、`tests/unit/test_chocolate_style_split_i50.py` |
 
 **相關 reference：** `CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md`
+
+---
+
+### F-43 — 跨供應商採樣參數護欄、SSE 過載重試與創作專區雲端防截斷續寫（I-54）
+
+**類型：** infrastructure / llm / studio
+**狀態：** KEEP
+
+參考 `mios-room` 的模型參數防護與防截斷經驗，零 DB migration 補強 LLM adapter 與創作專區長篇寫手（`TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md`，Track A）：（1）`AnthropicChatModel` 加入單一採樣器護欄（`temperature` 夾限 `[0.0, 1.0]`，兩者同設時省略 `top_p`；thinking 省略兩者），並以實例共享 `_sampling_unsupported_models` 在收到 HTTP `400` 時自動退回一次移除採樣參數並記憶；（2）`OpenAICompatibleChatModel` 完整保留 `_LearnedQuirks` 與 `_max_tokens_param`，新增 `OpenAICompatibleStreamError`、`_parse_sse_error`（忽略 `"error": null` 健康 chunk、解析非空錯誤與可重試分類）、`generate_with_finish()` 與首字前（`chars == 0`）過載單次重試（HTTP `{429, 502, 503, 529}` 或 retryable SSE error，退避 `min(retry_after or 1.5, 3.0)s`）；（3）`GatedChatModel`、`ScriptNormalizingChatModel`、`MeteredChatModel` 透傳 `generate_with_finish()`；（4）`studio_sampling.py` 新增 `has_unclosed_code_fence`、`stitch_continuation` 與選用 `auto_continue_on_truncation`（最多 1 次續寫，單槽本地或 `nsfw_target.local_friendly=True` 自動關閉，一般聊天永不啟用），僅掛於 `fusion_story_writer.py` 與 `branching_drama_director.py` 散文生成路徑。
+
+| 層 | 檔案 |
+|---|---|
+| infrastructure / llm | `src/kokoro_link/infrastructure/llm/anthropic.py`、`src/kokoro_link/infrastructure/llm/openai_compatible.py`、`src/kokoro_link/infrastructure/llm/gated_model.py`、`src/kokoro_link/infrastructure/llm/script_normalizer.py`、`src/kokoro_link/infrastructure/usage/llm_metering.py` |
+| infrastructure / prompt | `src/kokoro_link/infrastructure/prompt/studio_sampling.py` |
+| application | `src/kokoro_link/application/services/fusion_story_writer.py`、`src/kokoro_link/application/services/branching_drama_director.py` |
+| tests | `tests/unit/test_llm_param_compat_and_stream_i54.py` |
+
+**相關 reference：** `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md`
+
+---
+
+### F-44 — 角色級「作者註」與輕量回覆偏好開關（I-52）
+
+**類型：** feature / prompt / api / frontend
+**狀態：** KEEP
+
+在不動 DB schema（零 migration）且保持 `stable_prefix` 與 24/24 `prompt_golden/` 位元組不變前提下，提供玩家角色級的輕量對話微調（`TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md`，Track B）：（1）`app_runtime_settings` KV 鍵 `char_reply_style:{character_id}` 存放最多 300 字 `author_note`、7 個開關（`no_godmoding`、`more_dialogue`（`stage_only`）、`shorter_replies`、`more_proactive`、`listen_first`、`male_focus_otome`、`anti_cliche_bias`）與 `applies_to_nsfw`（預設 `False`；若勾選且 `nsfw_local_friendly=True` 自動精簡為最多 2 項 / 120 字）；（2）新增 volatile 區段 `author_note_and_preferences` 置於 `latest_user_message` 與 `character_voice_anchor` 之間（空設定不輸出任何字元）；（3）API `GET/PUT /api/v1/characters/{character_id}/reply-style` 驗證角色擁有權；（4）前端 `CharacterReplyStylePanel.vue` 同時掛於角色設定摺疊區與聊天室「⋯」選單快捷彈窗，並補齊三語系 i18n。
+
+| 層 | 檔案 |
+|---|---|
+| infrastructure / prompt | `src/kokoro_link/infrastructure/prompt/character_reply_style.py`、`src/kokoro_link/infrastructure/prompt/sections/order.py`、`src/kokoro_link/infrastructure/prompt/sections/context.py`、`src/kokoro_link/infrastructure/prompt/sections/dialogue.py`、`src/kokoro_link/infrastructure/prompt/default.py` |
+| application / api | `src/kokoro_link/application/services/character_reply_style_store.py`、`src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/api/routes/character_reply_style.py`、`src/kokoro_link/api/app.py` |
+| frontend / i18n / tests | `frontend/src/utils/api/characterReplyStyle.ts`、`frontend/src/components/CharacterReplyStylePanel.vue`、`frontend/src/components/CharacterSettingsSection.vue`、`frontend/src/components/ChatPanel.vue`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts`、`tests/unit/test_character_reply_style_i52.py` |
+
+**相關 reference：** `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md`
+
+---
+
+### F-45 — 混合詞法記憶檢索、Embedder 逾時快取、硬事實證據守衛與 NSFW 隔離收藏釘選（I-51）
+
+**類型：** feature / memory / prompt / api / frontend
+**狀態：** KEEP
+
+Phase 1 零 DB migration 升級記憶召回與事實可靠性（`TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md`，Track C）：（1）`chat_service.py::_embed_query` 包裹 `2.5s` 逾時護欄（事件 `memory.query_embed_timeout`）與 64 筆 / 120s TTL `OrderedDict` LRU 快取；（2）新增純函式 `lexical_ranker.py`（中文 2-gram、停用詞、`[a-z0-9_]{2,}`、同義詞群、IDF＋長度阻尼），`ranker.py::rank_hybrid` 新增可選 `query_text`＋`lexical_weight=0.12` RRF 加成（保留 `F-31` 24h 高顯著度保底槽）與 `rank_lexical_fallback`（`0.45 * lex + 0.35 * salience + 0.20 * recency`），`_select_memories` 僅撈有界近 `120` 筆候選池（零全表掃描）；（3）`post_turn` 提示與 `llm_processor.py` 新增 `fact_type`（`event` / `statement` / `state` / `hard_fact`）與 `evidence_quote` 逐字證據校驗，未通過驗證的 `hard_fact` 將 `salience` 壓至 `<= 0.45` 並記錄 `memory.evidence_unverified`（不誤殺普通情節記憶）；（4）新增 `pinned_memory_store.py` 與 `GET/POST/DELETE /api/v1/characters/{character_id}/pinned-excerpts`（KV `pinned_excerpts:{character_id}`，每角上限 3 則 / 200 字，寫入時鎖定不可變 `content_mode`）；`ChatService._load_pinned_memory_lines` 採雙重閘門（須同時符合 `content_tolerance == "community"` 與 `routing_content_tolerance == "community"`），嚴防自訂／社群主模型在 NORMAL 回合帶入 NSFW 收藏摘錄；前端提供 `PinnedExcerptsPanel.vue`（掛於記憶瀏覽面板）與聊天氣泡 ★ 快捷收藏彈窗。
+
+| 層 | 檔案 |
+|---|---|
+| infrastructure / memory | `src/kokoro_link/infrastructure/memory/lexical_ranker.py`、`src/kokoro_link/infrastructure/memory/ranker.py` |
+| infrastructure / post_turn / prompt | `src/kokoro_link/data/prompts/post_turn/processor.txt`、`src/kokoro_link/infrastructure/post_turn/llm_processor.py`、`src/kokoro_link/infrastructure/prompt/sections/context.py`、`src/kokoro_link/infrastructure/prompt/sections/state.py`、`src/kokoro_link/infrastructure/prompt/default.py` |
+| application / api | `src/kokoro_link/application/services/pinned_memory_store.py`、`src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/api/routes/pinned_excerpts.py`、`src/kokoro_link/api/app.py` |
+| frontend / i18n / tests | `frontend/src/utils/api/pinnedExcerpts.ts`、`frontend/src/components/PinnedExcerptsPanel.vue`、`frontend/src/components/MemoryBrowserPanel.vue`、`frontend/src/components/ChatBubble.vue`、`frontend/src/components/ChatPanel.vue`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts`、`tests/unit/test_memory_hybrid_and_evidence_i51.py` |
+
+**相關 reference：** `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md`

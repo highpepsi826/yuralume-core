@@ -3,7 +3,7 @@
 This file collects brainstormed ideas and development notes for this local
 fork. It is shared by Claude Code, Codex, and Antigravity.
 
-- **Next ID: I-51** (never reuse any active, archived, or retired ID).
+- **Next ID: I-58** (never reuse any active, archived, or retired ID).
 - Completed, merged, and parked items (plus older Change Log entries) are
   archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md` (read-only history).
 
@@ -51,8 +51,8 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-02 | TTS integration | Voice | idea | 3 | - | 2026-10-21 |
 | I-03 | Voice messages in Telegram and web chat | Voice / Telegram / Web | idea | 4 | - | 2026-10-21 |
 | I-12 | More detailed player profile fields to improve character interaction | Player profile | idea | 5 | - | 2026-10-21 |
-| I-08 | Increase otome feel (乙女感) | Character / Prompt | idea | 6 | - | 2026-10-21 |
-| I-13 | Strengthen character worldbuilding | Character / World | idea | 7 | - | 2026-10-21 |
+| I-08 | Increase otome feel (乙女感) | Character / Prompt | idea | 6 | - | 2026-12-26 |
+| I-13 | Strengthen character worldbuilding | Character / World | idea | 7 | - | 2026-12-26 |
 | I-05 | Character can proactively talk during co-presence (同場); player must receive a notification | Co-presence / Notifications | in-progress | 8 | `COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md` | 2026-12-20 |
 | I-06 | Co-presence chat usable on mobile | Co-presence / Mobile | idea | 8 | - | 2026-10-21 |
 | I-10 | Connect local models besides Strata (e.g. SD/ComfyUI, local LLM); assist setup for language/voice/video and analyse where local models fit | Providers / Local | idea | 9 | - | 2026-10-24 |
@@ -65,10 +65,10 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-20 | Maximise existing messaging apps (Telegram/WhatsApp) with mode flags/prefixes before building an APP | Platform / Telegram | idea | - | - | 2026-10-25 |
 | I-21 | Schedule slot changes override an ongoing interaction: shared co-presence activity forgotten, or active conversation abruptly ended ("busy, talk later") | Co-presence / Chat / Schedule | in-progress | - | `ONGOING_INTERACTION_HOLD_REFERENCE.md`, `ONGOING_INTERACTION_WRITEBACK_REFERENCE.md`, `COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md` | 2026-12-20 |
 | I-23 | Interaction still feels thinner/degrades even with daily Telegram chat | Relationship / Emotion | idea | - | - | 2026-11-01 |
-| I-24 | Hidden status bar (status values shown or hidden from the player) | Game UI | idea | - | - | 2026-11-01 |
+| I-24 | Hidden status bar (status values shown or hidden from the player) | Game UI | idea | - | - | 2026-12-26 |
 | I-25 | Menstrual cycle tracking for characters | Character / Health | idea | - | - | 2026-11-01 |
 | I-27 | Opt-in "玩家共同生活": the character lives a daily life with the player even when the player is absent (at least 1 activity/day) | Co-presence / Schedule / Proactive | idea | - | - | 2026-11-07 |
-| I-28 | Full roleplay mode: long-form prose with scene description, expression/action beats and inner monologue, interactive | Chat / Prompt / Story | idea | - | - | 2026-11-07 |
+| I-28 | Full roleplay mode: long-form prose with scene description, expression/action beats and inner monologue, interactive | Chat / Prompt / Story | idea | - | - | 2026-12-26 |
 | I-29 | Character travels abroad (leisure or business): temporary timezone and an out-of-town self-awareness | Schedule / Travel | idea | - | - | 2026-11-07 |
 | I-32 | Other NPCs present in a co-presence chat never speak, even when the player addresses them directly; improve without affecting memory | Co-presence / NPC / Prompt | idea | - | - | 2026-11-22 |
 | I-33 | Freeze vs. wall-clock time: on unfreeze player chooses to back-fill the gap as memories (unfreeze only after success) or treat it as going silent | Chat / Memory / Time | idea | - | - | 2026-11-22 |
@@ -81,6 +81,13 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-48 | Creator Studio (Fusion Story & Branching Drama) NSFW mode support & single-slot local model rescheduling (hybrid + standalone local-only) | Studio / NSFW / LLM / Scheduling | in-progress | - | `STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md` | 2026-12-26 |
 | I-49 | Unified provider-scoped resource slot gate (P0–P4 cross-process scheduling) and connector/coordinator/worker schedule consolidation for local models | Infrastructure / Scheduling / LLM / Media | in-progress | 1 | `UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md` | 2026-12-25 |
 | I-50 | ChocoChip 1.5 (`mio的生巧克力v1.0`) writing aesthetics fusion across 2×2 matrix (Cloud/Local × SFW/NSFW): separate SFW/NSFW Studio writing styles (2 new SFW presets, 3 PO18 NSFW presets + 3 toggles), auto Cloud/Local tiering, default lightweight SFW stage aesthetics, and Cloud/Local NSFW stage split | Studio / Chat / Prompt / NSFW / Frontend | in-progress | - | `CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md` | 2026-12-26 |
+| I-51 | Memory retrieval & factual reliability upgrade: Chinese bigram lexical + vector RRF hybrid recall with timeout fallback, verbatim-evidence guard on extracted facts, source-hash invalidation on edit/undo, and manual favorite excerpt pinning | Memory / Search / Quality | in-progress | - | `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md` | 2026-12-27 |
+| I-52 | Per-character Author's Note (depth-injected) & lightweight player reply-preference toggles (e.g., no godmoding, more dialogue/less narration, shorter replies, higher proactivity, listen-first) without editing full prompts | Chat / Prompt / UX | in-progress | - | `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md` | 2026-12-27 |
+| I-53 | Last-turn reply regeneration variants (Swipe) with non-destructive preview commit and synced post-turn/memory invalidation | Chat / UX | idea | - | - | 2026-12-26 |
+| I-54 | Cross-provider model parameter compatibility matrix (Claude single-sampler, OpenAI reasoning `max_completion_tokens`, DeepSeek thinking rules, SSE `include_usage` graceful fallback) & auto-continuation on truncated long replies | Providers / LLM / Studio | in-progress | - | `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md` | 2026-12-27 |
+| I-55 | In-chat interactive community note card (Xiaohongshu/forum-style shared post with intent router, threaded NPC comments players can reply to, and discussion transcript feedback into main chat) | Chat / Social / Immersion | idea | - | - | 2026-12-26 |
+| I-56 | Per-line story/reply illustration ("Paintbox") with AI visual prompt extraction, queued batch generation (via `I-49` gate), per-line image version gallery, and optional NovelAI provider | Studio / Media / UX | idea | - | - | 2026-12-26 |
+| I-57 | Dedicated novel-style AIRP gameplay mode (under Creator Studio or a new standalone section): reuse the same Yuralume character across distinct playstyles (companion vs. novel-style AIRP vs. future otome mode `I-14`), with selectable memory isolation/sharing rules; reference `xfish987/mios-room` | Studio / RP / Character / Memory | idea | - | - | 2026-12-26 |
 
 ## Priority Rationale
 
@@ -171,6 +178,7 @@ Group notes:
 - 背景：原作者是男生，很多設計偏男性向。已得到允許，在不商用的前提下可隨意修改。
 - 用戶想法：在 prompt、語言風格、陪伴功能等各方面改成女性向特調。
 - 待分析：盤點現有 prompt / 預設角色 / 功能中的男性向假設；與 I-13、I-14 相關。
+- 2026-12-26 參考 `mios-room` 補充（by Antigravity）：可借鏡「男角色強化（`mio-focus-male`）」的女性視角近景感官筆法（以俯身時鬆開的領口、壓低停住的尾音等具體動作取代空洞形容詞，結合晉江關係推進、日乙近景與 DLsite 聲音距離），並可與 `I-52` 輕量回覆偏好開關、`I-55` 聊中分享社群貼文互動結合。
 
 ### I-10 接駁本地模型
 
@@ -203,6 +211,7 @@ Group notes:
 - 痛點：現在沒有特別世界觀設定（原因是避免插入太多 token），對想玩特殊世界觀的玩家不友好。
 - 用戶想法：至少提供一些常見的特殊世界觀選項（例：西幻、ABO、哨向等），或允許玩家自行補完。
 - 待設計：平衡 token 插入與取捨（例：精簡核心設定常駐，細節按需注入）。
+- 2026-12-26 參考 `mios-room` 補充（by Antigravity）：可借鏡雙層 Worldbook（角色內嵌 `character_book` ＋全域 `GlobalWorldBook`）按需注入設計——依近期對話 `scan_depth` 進行關鍵字／次關鍵字（`AND`/`NOT`）／正則觸發、支援遞歸掃描與 `token_budget` 預算裁剪、支援多位置與 `at_depth` 深度注入，並於匯入 SillyTavern CCv3 角色卡時保留 `character_book`，直接解決常駐塞太多 token 的痛點；後續亦可評估輕量條件條目（依關係階段或狀態開關觸發，無須引入 JS 沙盒）。
 
 ### I-14 乙遊介面
 
@@ -296,6 +305,7 @@ Group notes:
 - 待分析：隱藏的是哪些數值（好感／信任／情緒／行程）；是玩家可切換，還是預設隱藏；
   隱藏後是否仍影響回覆（應該仍然影響，只是不顯示）；與 I-14 乙遊介面的關係。
 - 相關：I-14。
+- 2026-12-26 參考 `mios-room` 補充（by Antigravity）：可參考其內建角色卡的可折疊 `<status>` 情境狀態列設計（預設收起，點開顯示時間／地點／事件／好感），並由玩家或角色層開關控制顯示與否。
 
 ### I-25 記生理期
 
@@ -338,6 +348,11 @@ Group notes:
   - 與 I-14 乙遊介面的關係；是否與 I-08 乙女感共用 prompt 規則。
   - token 成本與 I-09 的窗口限制（8 則、3 則原文）是否足夠支撐長篇。
 - 相關：I-11、I-14、I-08、I-09。
+- 2026-12-26 參考 `mios-room` 補充（by Antigravity）：可借鏡其閱讀模式（`book`）與「小說演繹模式（Novel Mode）」的關鍵體驗：
+  - 一則一頁／沉浸排版（點擊正文收合上下欄、對白引號獨立著色、`<time>` 場景時間條）；
+  - 結構化「高密度場記卡」（時空與在場／本輪事件鏈／衣著道具狀態快照／定格與伏筆）維持長線空間與衣著連續性；
+  - `<w2g>` 附情緒 emoji 的 3 個行動建議按鈕（點選僅填入輸入框，與現有起幕 chips 互補）；
+  - 選配「小說演繹模式」（將玩家輸入視為本輪劇情原綱，依事件順序文學化擴寫而不擅自續寫後續）、「魚骨式自適應篇幅（`mio-adaptive-length-v1`）」及「創作偏誤校準（`mio-writing-bias-v1`）」寫作指令。
 
 ### I-29 角色旅行／出差的行程與時區
 
@@ -472,11 +487,71 @@ Group notes:
 - 已鎖定決策（`D1`–`D3`）：創作專區與聊天兩邊一起做；SFW 聊天 `stage` 預設輕量融入女性向美型與感官細節（`messaging` 位元組不變）；創作專區 NSFW 採選項 1（獨立 3 個 PO18 預設＋3 個獨立勾選開關）。零 DB migration，雲端／本地自動分層。
 - 設計文件（`Status: Implementing`，owner 已核准）：[CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md](CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md)。 (by Antigravity)
 
+### I-51 記憶檢索與事實可靠性升級（詞法＋向量 RRF、逐字證據校驗與摘錄收藏）
+
+- 來源：參考 `mios-room`（`LongMemory.kt`、`LongMemoryRunner.kt`）。
+- 痛點：Yuralume 目前 `memory/ranker.py` 純靠向量餘弦＋salience/recency/access，在 Embedder 逾時／未索引或精確專有名詞／暗號／數字檢索時容易漏召回；`post_turn` 抽取事實缺少原文逐字校驗；玩家亦無法直接「長按摘錄某段對話收藏並釘選為置頂記憶」。
+- 方向：(1) 加入中文 2-gram TF-IDF 詞法檢索＋向量餘弦 RRF 混合排序與領域同義詞擴充，Embedder 異常或逾時自動降級詞法；(2) 對抽取的高價值事實（承諾／關鍵屬性／偏好）加「逐字證據子字串校驗」防 LLM 幻覺造記憶，並區分 `event`（已發生）／`statement`（自述）／`promise`（約定）／`state`（當時狀態）；(3) 編輯／撤回／重生成訊息時以來源雜湊自動失效關聯衍生記憶；(4) 支援玩家手動選段「收藏摘錄（`pinned` 置頂權重）」。
+- 相關：`docs/atlas/change-map.md` #9、`F-33`、`I-53`。 (by Antigravity)
+- 設計文件（`Status: Draft`，待 owner 確認 §11 `Q1`–`Q5`）：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)。 (by Antigravity)
+
+### I-52 角色級「作者註（Author's Note）」深度注入與玩家輕量回覆偏好開關
+
+- 來源：參考 `mios-room`（`WorkshopDraft.kt::ReplyPreference`、`PromptEngine.kt` `depth_prompt`）。
+- 痛點：Yuralume 的 Prompt Studio 面向進階模板覆寫，玩家在日常聊天／同場中若臨時想調手感（如「這幾輪多說話少旁白」「回覆短一點」「不搶話」「加強主動性」「先聽我說」「男角色近景強化」），缺乏一鍵開關或角色級輕量作者註。
+- 方向：在角色設定／聊天快速面板新增可即時勾選的回覆偏好晶片＋簡短自訂「作者註（Author's Note）」，於 volatile 尾端（近歷史深度）注入以避開破壞 `stable_prefix` KV-cache；可與 `I-08` 乙女感選項整合。
+- 相關：`I-08`、`I-28`、`F-24`。 (by Antigravity)
+- 設計文件（`Status: Draft`，待 owner 確認 §11 `Q1`–`Q5`）：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)。 (by Antigravity)
+
+### I-53 末輪回覆多版本重生成與左右切換（Swipe / Variants）
+
+- 來源：參考 `mios-room`（`Models.kt::withGeneratedVariant`/`steppedVariant`、`ReviewActions.kt`）。
+- 痛點：Yuralume 目前僅有「撤回最近一輪」毀滅性刪除，無法對同一個玩家輸入「多骰幾版並左右切換比較」。
+- 方向：保留末輪助理回覆的多個候選版本（含耗時／token 統計），重生成時以非破壞式預覽串流，中途取消不覆蓋原回覆；需與 Yuralume 既有 `TurnUndoService` 與 `post_turn` 協同（切換版本時回滾舊版衍生副作用並以選定版本重跑 `post_turn` 或延遲提交）。
+- 相關：`I-28`、`I-51`。 (by Antigravity)
+
+### I-54 跨模型家族參數相容護欄與長回覆防截斷自動續寫
+
+- 來源：參考 `mios-room`（`GenerationControls.kt`、`AiClient.kt` `twintail` 雙馬尾續寫）。
+- 痛點：不同雲端／中轉／本地模型對採樣與長度參數規則各異（如 Claude 4.x 禁同時傳 `temperature` 與 `top_p`、Opus 4.7/4.8 固定採樣、OpenAI 推理模型須用 `max_completion_tokens` 且拒採樣、DeepSeek 思考模式對 `temperature`/`top_p` 的限制、部分中轉不支援 `stream_options.include_usage` 或送出 `"error": null`）；另創作專區長篇或正統 RP 遇 `finish_reason="length"` 或未閉合區塊時易攔腰截斷。
+- 方向：(1) 在 LLM Adapter 層建立模型家族參數相容矩陣與 `include_usage` 400/422 自動降級、首字前暫時過載單次重試；(2) 新增可選防截斷自動續寫（偵測 `finish_reason=length` 或未閉合 Markdown/標籤，在上下文預算內自動補發最多 1 次無縫續寫並合併為同一回覆，特別造福創作專區與長篇 RP）。
+- 相關：`I-07`、`I-46`、`I-48`、`I-28`。 (by Antigravity)
+- 設計文件（`Status: Draft`，待 owner 確認 §11 `Q1`–`Q5`）：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)。 (by Antigravity)
+
+### I-55 聊中互動社群貼文卡片（共看貼文與樓中樓討論）
+
+- 來源：參考 `mios-room`（`CommunityIntent.kt`、`CommunityNote.kt`）。
+- 痛點：Yuralume 已有 `LumeGram`（角色自己發的動態牆）與 RSS 新聞，但聊天中尚未有「角色順手轉發一篇模擬社群／小紅書趣帖，兩人一起吃瓜看評論區」的互動玩法。
+- 方向：新增輕量意圖分流（`CHAT` / `CHAT_AND_POST` / `POST`，避免一般閒聊亂觸發）與結構化分享貼文卡片（虛構作者、標題、正文、地點、標籤、多層評論）；玩家可直接點進卡片樓層回覆網友，由 AI 以該網友口吻接話，並將貼文與討論紀錄轉為摘要回流主聊天脈絡。需評估與現有 `LumeGram` 及外部通道（Telegram 純文字降級）的呈現銜接。
+- 相關：`I-08`、`I-04`。 (by Antigravity)
+
+### I-56 創作專區／長回覆「按行選段配圖」與同位歷史圖庫挑選
+
+- 來源：參考 `mios-room`（`Paintbox.kt`、`PaintboxScreen.kt`、`DrawingQueue.kt`）。
+- 痛點：目前創作專區僅整幕單圖、聊天僅 `/pic` 單張即時圖，無法針對長故事或精采 RP 回覆中的「特定幾段／幾行」事後補畫插圖並在同一位置保留多版候選圖切換。
+- 方向：允許玩家在短篇小說、分歧劇場或長回覆中勾選 1 至多行原文，選用「AI 提煉畫面描述」（依 Provider 自動輸出自然語言或英文視覺標籤），透過既有 `I-49` `ResourceSlotGate` 排入背景佇列逐張生圖，錨定於指定段落下方並提供同位置歷史圖庫一鍵替換（原文變更時以雜湊防錯掛）；同時可評估於生圖 Provider 增援 NovelAI（含 `v4_prompt` 與 ZIP 解包）。
+- 相關：`I-11`、`I-16`、`I-48`、`I-49`。 (by Antigravity)
+
+### I-57 獨立「小說式 AIRP 玩法」模式（同角色多玩法切換，參考 `mios-room`）
+
+- 用戶想法（初步概念，待後續細磨）：雖然小說式 AIRP 與 Yuralume 核心的「真人陪伴式」定位不同，但既然 Yuralume 的記憶與角色系統已相對獨立，可以讓**同一個角色支援多種不同玩法**（例如日常真人陪伴、小說式 AIRP、以及未來的 `I-14` 乙遊模式）。
+- 入口定位待定：放在「創作專區」內成為互動長篇玩法，或另開獨立新分區（與日常陪伴聊天清楚分開，不互相干擾）。
+- 核心設計待細磨問題：
+  - 記憶邊界：與主陪伴模式的記憶要「完全獨立（獨立存檔／平行世界）」、「唯讀承接既有記憶與關係但預設不回寫主世界」，還是「可選結算寫回」？
+  - 與 `I-28`（正統 RP 模式）的分工：`I-28` 偏聊天串內的長篇 RP 語體／模式，本項偏「同角色可開啟獨立小說式 AIRP 玩法場次」的產品框架。
+  - 行程與主動訊息隔離：進入小說式 AIRP 場次時不應受現實牆鐘行程、忙碌延後或日常主動訊息打斷。
+- 參考專案：朋友自製開源 Android AIRP App [`xfish987/mios-room`](https://github.com/xfish987/mios-room)（參考其同角色 `book` 閱讀模式 vs `chat` 聊天模式雙會話分流、獨立記憶存檔切換／合併、一則一頁沉浸排版、對白著色、場記卡／情境狀態列、`<w2g>` 行動選項、世界書按需觸發與小說演繹模式）。
+- 相關：`I-28`、`I-14`、`I-11`、`I-13`、`I-51`、`I-52`、`I-53`、`I-56`。 (by Antigravity)
+
 ## Change Log
 
 Earlier Change Log entries (2026-10-21 through 2026-12-13 `I-40 → done`) are
 archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 
+- 2026-12-27 Implemented & verified Tier 1 AIRP enhancements (zero DB migration, owner approved `Q1`–`Q5` = all `A`): `I-54`/`F-43` (`85adbf5`, 144/144 pytest), `I-52`/`F-44` (`deef864`, 4/4 + 22/22 + 109/109 pytest + frontend build), and `I-51`/`F-45` (`8515475`, 9/9 + 19/19 + 6/6 + 109/109 pytest + frontend build, w/ dual-gate NSFW excerpt exclusion); moved `I-51`, `I-52`, `I-54` to `in-progress` pending Coolify 4-role deployment & owner playtest. (by Antigravity)
+- 2026-12-26 Drafted unified zero-migration Phase 1 design reference [TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md) covering Track A (`I-54`), Track B (`I-52`), and Track C (`I-51`) with decision questions `Q1`–`Q5`; moved `I-51`, `I-52`, `I-54` to `designed` awaiting owner approval. (by Antigravity)
+- 2026-12-26 Added `I-57` (`idea`) for a dedicated novel-style AIRP gameplay mode (under Creator Studio or a standalone section) allowing the same character to be played across multiple modes alongside companion chat and future `I-14` otome mode, noting `xfish987/mios-room` as reference; bumped `Next ID: I-58`. (by Antigravity)
+- 2026-12-26 Analyzed external AIRP app `xfish987/mios-room` and integrated transferable ideas into backlog: updated `I-08`, `I-13`, `I-24`, `I-28` notes, added `I-51` (hybrid RRF memory + verbatim evidence guard + excerpt pinning), `I-52` (per-character Author's Note + lightweight reply-preference toggles), `I-53` (last-turn reply variants / swipe), `I-54` (cross-provider parameter compatibility matrix + anti-truncation auto-continuation), `I-55` (in-chat interactive community note card & threaded replies), and `I-56` (per-line story/reply illustration paintbox + gallery + optional NovelAI); bumped `Next ID: I-57`. (by Antigravity)
 - 2026-12-26 Added `I-50` (`designed`) and drafted [CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md](CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md) (2×2 Cloud/Local × SFW/NSFW fusion of ChocoChip 1.5 craft across Studio and Chat: separate SFW/NSFW Studio writing styles w/ 2 new SFW presets & 3 PO18 NSFW presets + 3 toggles, auto Cloud/Local tiering, default lightweight SFW `stage` aesthetic hint keeping `messaging` byte-identical, Cloud/Local NSFW `stage` template split; zero DB migration); bumped `Next ID: I-51`; awaiting owner approval before implementation. (by Antigravity)
 
 - 2026-12-26 Implemented & verified `I-48` (`F-41`, `STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md`, zero DB migration): per-work `studio_nsfw_store` (TTL-safe `configured_target`), 3 externalized NSFW Studio addons, all 8 executors routed with `max_tokens >= 2048` floor + NSFW sampling precedence + hybrid memory filtering & local planner fallback, self-host `_build_scene_image_port` wired to `ActiveProviderSceneImageAdapter` with strict `image_profile_id=None` skip/refuse (zero fallback), `BranchingDramaService.start_session` `P0` scope fix, single-slot serial scheduling (Fusion direct-output + 1-round `spot_only` manual polish; Branching `concurrency=1` + `initial_outline_depth=1` + `prefetch=1` + skip critic/polish), `StudioNsfwOptions.vue` + 3-locale i18n, 611/611 pytest & `frontend npm run build` green; moved `I-48` to `in-progress` pending deploy & owner playtest. (by Antigravity)
