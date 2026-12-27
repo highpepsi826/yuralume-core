@@ -1363,6 +1363,7 @@ class ServiceContainer:
     feed_event_bus: FeedEventBus | None = None
     feed_netizen_service: object | None = None
     community_note_service: object | None = None
+    paintbox_service: object | None = None
     provider_circuit_breaker: object | None = None
     # Phase 4 realtime outbox (§7.1). All three are set ONLY under
     # YURALUME_REALTIME_BACKEND=postgres with a database, and only on the api
@@ -5814,6 +5815,16 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         clock=clock,
     )
     setattr(chat_service, "_community_note_service", community_note_service)
+    from kokoro_link.application.services.paintbox_service import (
+        PaintboxService,
+    )
+    paintbox_service = PaintboxService(
+        runtime_settings_repository=runtime_settings_repository,
+        active_llm=active_llm_provider,
+        active_image=active_image_provider,
+        object_storage=object_storage,
+        clock=clock,
+    )
     # KB8 — one ledger writer shared by the feed's three read signals
     # (the exposure report, a like, a comment). One instance because
     # "the player has now read this" is one fact about one deployment,
@@ -7223,6 +7234,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         feed_composer_service=feed_composer_service,
         feed_netizen_service=feed_netizen_service,
         community_note_service=community_note_service,
+        paintbox_service=paintbox_service,
         feed_video_job_service=feed_video_job_service,
         pending_feed_video_repository=pending_feed_video_repository,
         feed_comment_reply_service=feed_comment_reply_service,

@@ -296,6 +296,9 @@ FEATURE_COMMUNITY_NOTE_INTENT = "community_note_intent"
 FEATURE_COMMUNITY_NOTE_REPLY = "community_note_reply"
 """I-55: replies as a fictional author/commenter inside a shared community note."""
 
+FEATURE_STUDIO_PAINTBOX_PROMPT = "studio_paintbox_prompt"
+"""I-56: extracts editable visual prompts for Creator Studio Paintbox illustrations."""
+
 FEATURE_ACTIVITY_AFTERMATH = "activity_aftermath"
 """Per-schedule-activity emotional residue judge. Runs at memorialisation
 time on each completed activity — reads persona + activity + companions
@@ -676,6 +679,7 @@ GLOBAL_FEATURE_KEYS: tuple[str, ...] = (
     FEATURE_FEED_NETIZEN_REPLY,
     FEATURE_COMMUNITY_NOTE_INTENT,
     FEATURE_COMMUNITY_NOTE_REPLY,
+    FEATURE_STUDIO_PAINTBOX_PROMPT,
     FEATURE_VIDEO_STORYBOARD,
     FEATURE_ACTIVITY_AFTERMATH,
     FEATURE_SCHEDULE_WEATHER_DRIFT,
@@ -795,6 +799,7 @@ FEATURE_LABELS: dict[str, str] = {
     FEATURE_FEED_NETIZEN_REPLY: "動態牆：AI 路人樓中樓回覆",
     FEATURE_COMMUNITY_NOTE_INTENT: "聊天：趣帖分享意圖判斷",
     FEATURE_COMMUNITY_NOTE_REPLY: "聊天：趣帖樓中樓網友回覆",
+    FEATURE_STUDIO_PAINTBOX_PROMPT: "創作專區：段落配圖提示詞提煉",
     FEATURE_VIDEO_STORYBOARD: "短影片：起始圖分鏡撰寫",
     FEATURE_ACTIVITY_AFTERMATH: "行程情緒尾韻",
     FEATURE_SCHEDULE_WEATHER_DRIFT: "行程天氣脫節矯正",
@@ -999,6 +1004,7 @@ FEATURE_GROUP_MEMBERS: dict[str, tuple[str, ...]] = {
         FEATURE_FEED_NETIZEN_REPLY,
         FEATURE_COMMUNITY_NOTE_INTENT,
         FEATURE_COMMUNITY_NOTE_REPLY,
+        FEATURE_STUDIO_PAINTBOX_PROMPT,
     ),
     FEATURE_GROUP_LONGFORM_STORY: (
         FEATURE_FUSION_STORY,

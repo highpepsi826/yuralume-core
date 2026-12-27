@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Character } from '@/types/character'
 import type {
@@ -28,6 +28,15 @@ import InsufficientCreditsNotice from '@/components/InsufficientCreditsNotice.vu
 import FusionStoryExitHub from './FusionStoryExitHub.vue'
 import FusionStoryShareCardModal from './FusionStoryShareCardModal.vue'
 import FusionStoryStatusBadge from './FusionStoryStatusBadge.vue'
+import PaintboxDrawer from '@/components/studio/PaintboxDrawer.vue'
+import PaintboxInlineImage from '@/components/studio/PaintboxInlineImage.vue'
+import {
+  getPaintboxState,
+  splitParagraphsSync,
+  type PaintboxAnchor,
+  type PaintboxExcerptInput,
+  type PaintboxState,
+} from '@/utils/api/paintbox'
 import { useLocale } from '@/composables/useLocale'
 import { useTimezone } from '@/composables/useTimezone'
 import { formatDateTime } from '@/i18n/formatters'
@@ -50,6 +59,57 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { locale } = useLocale()
 const { timeZone } = useTimezone()
+
+const paintboxMode = ref(false)
+const paintboxDrawerOpen = ref(false)
+const paintboxState = ref<PaintboxState | null>(null)
+const paintboxSelected = reactive<Record<string, PaintboxExcerptInput>>({})
+const paintboxSelectedList = computed(() => Object.values(paintboxSelected))
+
+async function loadPaintboxState() {
+  if (!props.story?.id) return
+  try {
+    paintboxState.value = await getPaintboxState('fusion', props.story.id)
+  } catch {
+    paintboxState.value = null
+  }
+}
+
+watch(() => props.story?.id, () => {
+  for (const k of Object.keys(paintboxSelected)) delete paintboxSelected[k]
+  void loadPaintboxState()
+}, { immediate: true })
+
+function beatParagraphs(beat: FusionStoryBeat): string[] {
+  return splitParagraphsSync(beat.content ?? '')
+}
+
+function togglePaintboxParagraph(beat: FusionStoryBeat, pIdx: number, paragraphs: string[]) {
+  const key = `beat:${beat.id}:p:${pIdx}`
+  if (paintboxSelected[key]) {
+    delete paintboxSelected[key]
+    return
+  }
+  paintboxSelected[key] = {
+    anchor_key: key,
+    excerpt: paragraphs[pIdx] ?? '',
+    prev_excerpt: pIdx > 0 ? (paragraphs[pIdx - 1] ?? '') : '',
+    next_excerpt: pIdx + 1 < paragraphs.length ? (paragraphs[pIdx + 1] ?? '') : '',
+  }
+  paintboxDrawerOpen.value = true
+}
+
+function handlePaintboxAnchorUpdated(anchorKey: string, anchor: PaintboxAnchor | null) {
+  if (!paintboxState.value) return
+  const next = { ...paintboxState.value.anchors }
+  if (anchor) next[anchorKey] = anchor
+  else delete next[anchorKey]
+  paintboxState.value = { ...paintboxState.value, anchors: next }
+}
+
+function clearPaintboxSelection() {
+  for (const k of Object.keys(paintboxSelected)) delete paintboxSelected[k]
+}
 
 /**
  * A background run that died for lack of credits is the one failure the
@@ -297,6 +357,18 @@ async function handlePolish() {
       <div class="viewer__title-row">
         <h2 class="viewer__title display-title display-title--gradient">{{ story.title }}</h2>
         <FusionStoryStatusBadge :status="story.status" />
+        <button
+          v-if="story.status === 'ready'"
+          type="button"
+          class="viewer__beat-btn"
+          @click="paintboxMode = !paintboxMode; if (paintboxMode) paintboxDrawerOpen = true"
+        >{{ t('paintbox.toggleMode') }}</button>
+        <button
+          v-if="story.status === 'ready' && (paintboxMode || paintboxSelectedList.length)"
+          type="button"
+          class="viewer__beat-btn"
+          @click="paintboxDrawerOpen = true"
+        >{{ t('paintbox.openDrawer', { n: paintboxSelectedList.length }) }}</button>
       </div>
       <div class="viewer__meta">
         <span>{{ t('fusionStory.viewer.cast', { cast }) }}</span>
@@ -371,7 +443,35 @@ async function handlePolish() {
             <span v-if="isBusy" class="viewer__beat-draft">
               {{ t('fusionStory.viewer.draftBadge') }}
             </span>
-            <pre class="viewer__beat-prose">{{ beat.content }}</pre>
+            <div class="viewer__beat-paragraphs">
+              <div
+                v-for="(para, pIdx) in beatParagraphs(beat)"
+                :key="`beat:${beat.id}:p:${pIdx}`"
+                class="viewer__para-block"
+                :class="{ 'viewer__para-block--selected': !!paintboxSelected[`beat:${beat.id}:p:${pIdx}`] }"
+              >
+                <div class="viewer__para-row">
+                  <input
+                    v-if="paintboxMode"
+                    type="checkbox"
+                    class="viewer__para-check"
+                    :checked="!!paintboxSelected[`beat:${beat.id}:p:${pIdx}`]"
+                    @change="togglePaintboxParagraph(beat, pIdx, beatParagraphs(beat))"
+                  />
+                  <pre class="viewer__beat-prose">{{ para }}</pre>
+                </div>
+                <PaintboxInlineImage
+                  v-if="paintboxState?.anchors[`beat:${beat.id}:p:${pIdx}`]"
+                  scope="fusion"
+                  :target-id="story.id"
+                  :anchor-key="`beat:${beat.id}:p:${pIdx}`"
+                  :anchor="paintboxState.anchors[`beat:${beat.id}:p:${pIdx}`]"
+                  :current-excerpt="para"
+                  @updated="handlePaintboxAnchorUpdated"
+                  @error="(m) => emit('error', m)"
+                />
+              </div>
+            </div>
           </template>
           <div
             v-if="beatActiveIndex === idx"
@@ -509,6 +609,19 @@ async function handlePolish() {
         {{ t('fusionStory.viewer.versionsPanel.hint') }}
       </p>
     </section>
+    <PaintboxDrawer
+      :open="paintboxDrawerOpen"
+      scope="fusion"
+      :target-id="story.id"
+      :selected-items="paintboxSelectedList"
+      :tasks="paintboxState?.tasks ?? []"
+      :max-images-per-work="paintboxState?.max_images_per_work ?? 40"
+      :image-count="paintboxState?.image_count ?? 0"
+      @close="paintboxDrawerOpen = false"
+      @state-refresh="loadPaintboxState"
+      @clear-selection="clearPaintboxSelection"
+      @error="(m) => emit('error', m)"
+    />
   </article>
 </template>
 
@@ -705,6 +818,29 @@ async function handlePolish() {
   gap: 12px;
   flex-wrap: wrap;
 }
+.viewer__beat-paragraphs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.viewer__para-block--selected {
+  outline: 1px solid rgba(109, 93, 252, 0.65);
+  border-radius: 6px;
+  padding: 4px;
+}
+
+.viewer__para-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.viewer__para-check {
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
 .viewer__beat-prose {
   white-space: pre-wrap;
   margin: 8px 0 0;

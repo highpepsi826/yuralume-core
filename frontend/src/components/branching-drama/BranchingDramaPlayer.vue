@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Character } from '@/types/character'
 import type {
@@ -25,6 +25,15 @@ import { refreshCloudCreditsAfterAction } from '@/composables/useCloudCredits'
 import ActionPriceHint from '@/components/ActionPriceHint.vue'
 import CloudCreditsBadge from '@/components/CloudCreditsBadge.vue'
 import DramaExitHub from '@/components/branching-drama/DramaExitHub.vue'
+import PaintboxDrawer from '@/components/studio/PaintboxDrawer.vue'
+import PaintboxInlineImage from '@/components/studio/PaintboxInlineImage.vue'
+import {
+  getPaintboxState,
+  splitParagraphsSync,
+  type PaintboxAnchor,
+  type PaintboxExcerptInput,
+  type PaintboxState,
+} from '@/utils/api/paintbox'
 import InsufficientCreditsNotice from '@/components/InsufficientCreditsNotice.vue'
 import { UiButton } from '@/components/ui'
 import {
@@ -102,6 +111,57 @@ const emit = defineEmits<{
 const session = ref<DramaSession | null>(null)
 const currentNode = ref<DramaNode | null>(null)
 const narrationText = ref('')
+const paintboxMode = ref(false)
+const paintboxDrawerOpen = ref(false)
+const paintboxState = ref<PaintboxState | null>(null)
+const paintboxSelected = reactive<Record<string, PaintboxExcerptInput>>({})
+const paintboxSelectedList = computed(() => Object.values(paintboxSelected))
+const paintboxError = ref('')
+
+async function loadPaintboxState() {
+  if (!props.drama?.id) return
+  try {
+    paintboxState.value = await getPaintboxState('drama', props.drama.id)
+  } catch {
+    paintboxState.value = null
+  }
+}
+
+watch(() => props.drama?.id, () => {
+  for (const k of Object.keys(paintboxSelected)) delete paintboxSelected[k]
+  void loadPaintboxState()
+}, { immediate: true })
+
+function turnParagraphs(turn: DramaSessionTurn): string[] {
+  return splitParagraphsSync(turn.narration ?? '')
+}
+
+function togglePaintboxParagraph(turn: DramaSessionTurn, pIdx: number, paragraphs: string[]) {
+  const key = `node:${turn.node_id}:p:${pIdx}`
+  if (paintboxSelected[key]) {
+    delete paintboxSelected[key]
+    return
+  }
+  paintboxSelected[key] = {
+    anchor_key: key,
+    excerpt: paragraphs[pIdx] ?? '',
+    prev_excerpt: pIdx > 0 ? (paragraphs[pIdx - 1] ?? '') : '',
+    next_excerpt: pIdx + 1 < paragraphs.length ? (paragraphs[pIdx + 1] ?? '') : '',
+  }
+  paintboxDrawerOpen.value = true
+}
+
+function handlePaintboxAnchorUpdated(anchorKey: string, anchor: PaintboxAnchor | null) {
+  if (!paintboxState.value) return
+  const next = { ...paintboxState.value.anchors }
+  if (anchor) next[anchorKey] = anchor
+  else delete next[anchorKey]
+  paintboxState.value = { ...paintboxState.value, anchors: next }
+}
+
+function clearPaintboxSelection() {
+  for (const k of Object.keys(paintboxSelected)) delete paintboxSelected[k]
+}
 const playerInput = ref('')
 const loading = ref(false)
 const reachedEnd = ref(false)
@@ -575,6 +635,13 @@ begin()
           tooltip-key="credits.price.dramaSceneRegenTooltip"
           variant="chip"
         />
+        <UiButton
+          variant="ghost"
+          size="sm"
+          @click="paintboxMode = !paintboxMode; if (paintboxMode) paintboxDrawerOpen = true"
+        >
+          {{ t('paintbox.toggleMode') }}
+        </UiButton>
       </div>
     </header>
 
@@ -640,7 +707,34 @@ begin()
               {{ dramaToneLabel(turn.chosen_tone, t) }}
             </span>
           </div>
-          <div class="vn-player__bubble-text">{{ turn.narration }}</div>
+          <div class="vn-player__paragraphs">
+            <div
+              v-for="(para, pIdx) in turnParagraphs(turn)"
+              :key="`node:${turn.node_id}:p:${pIdx}`"
+              :class="{ 'vn-player__para--selected': !!paintboxSelected[`node:${turn.node_id}:p:${pIdx}`] }"
+            >
+              <div class="vn-player__para-row">
+                <input
+                  v-if="paintboxMode"
+                  type="checkbox"
+                  class="vn-player__para-check"
+                  :checked="!!paintboxSelected[`node:${turn.node_id}:p:${pIdx}`]"
+                  @change="togglePaintboxParagraph(turn, pIdx, turnParagraphs(turn))"
+                />
+                <div class="vn-player__bubble-text">{{ para }}</div>
+              </div>
+              <PaintboxInlineImage
+                v-if="paintboxState?.anchors[`node:${turn.node_id}:p:${pIdx}`]"
+                scope="drama"
+                :target-id="drama.id"
+                :anchor-key="`node:${turn.node_id}:p:${pIdx}`"
+                :anchor="paintboxState.anchors[`node:${turn.node_id}:p:${pIdx}`]"
+                :current-excerpt="para"
+                @updated="handlePaintboxAnchorUpdated"
+                @error="(m) => { paintboxError = m }"
+              />
+            </div>
+          </div>
         </div>
         <!-- exchanges within this beat -->
         <template v-for="(ex, j) in turn.exchanges" :key="`${i}-ex-${j}`">
@@ -740,10 +834,59 @@ begin()
     <div v-if="!session && loading" class="vn-player__init-loading">
       {{ t('branchingDrama.player.starting') }}
     </div>
+    <PaintboxDrawer
+      :open="paintboxDrawerOpen"
+      scope="drama"
+      :target-id="drama.id"
+      :selected-items="paintboxSelectedList"
+      :tasks="paintboxState?.tasks ?? []"
+      :max-images-per-work="paintboxState?.max_images_per_work ?? 40"
+      :image-count="paintboxState?.image_count ?? 0"
+      @close="paintboxDrawerOpen = false"
+      @state-refresh="loadPaintboxState"
+      @clear-selection="clearPaintboxSelection"
+      @error="(m) => { paintboxError = m }"
+    />
+    <p v-if="paintboxError" class="vn-player__pb-err">{{ paintboxError }}</p>
   </div>
 </template>
 
 <style scoped>
+.vn-player__paragraphs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vn-player__para--selected {
+  outline: 1px solid rgba(109, 93, 252, 0.65);
+  border-radius: 6px;
+  padding: 4px;
+}
+
+.vn-player__para-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.vn-player__para-check {
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+
+.vn-player__pb-err {
+  position: fixed;
+  bottom: 12px;
+  right: 12px;
+  background: rgba(220, 38, 38, 0.9);
+  color: #fff;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  z-index: 65;
+}
+
 .vn-player {
   position: relative;
   display: flex;

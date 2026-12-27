@@ -141,6 +141,9 @@ from kokoro_link.api.routes.failover_policy import (
 from kokoro_link.api.routes.community_notes import (
     router as community_notes_router,
 )
+from kokoro_link.api.routes.paintbox import (
+    router as paintbox_router,
+)
 from kokoro_link.api.routes.proactive import router as proactive_router
 from kokoro_link.api.routes.push import router as push_router
 from kokoro_link.api.routes.public_objects import router as public_objects_router
@@ -888,6 +891,7 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
     app.include_router(nsfw_mode_router, prefix="/api/v1", dependencies=_auth_dep)
     app.include_router(failover_policy_router, prefix="/api/v1", dependencies=_auth_dep)
     app.include_router(community_notes_router, prefix="/api/v1", dependencies=_auth_dep)
+    app.include_router(paintbox_router, prefix="/api/v1", dependencies=_auth_dep)
     app.include_router(admin_providers_router, prefix="/api/v1", dependencies=_auth_dep)
     app.include_router(admin_characters_router, prefix="/api/v1", dependencies=_auth_dep)
     app.include_router(

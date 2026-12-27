@@ -75,6 +75,7 @@ _TEMPLATE_TITLES = {
     "story/expander_seed": "故事種子擴寫", "story/scene_chips": "故事場景選項",
     "story/scene_closer": "故事場景收尾", "story/scene_opener": "故事場景開場",
     "story/season_decider": "故事季節判定", "story_seed/translator": "故事種子翻譯",
+    "studio/paintbox_prompt": "創作專區段落配圖提示詞提煉",
     "tts/translator": "語音文字翻譯",
 }
 
@@ -86,7 +87,7 @@ _CATEGORY_TITLES = {
     "operator_persona": "玩家輪廓", "persona": "玩家資訊", "post_turn": "對話後處理",
     "proactive": "主動訊息", "prompt": "提示素材", "register": "語域",
     "schedule": "行程", "self_repetition": "重複表達", "shared": "共用規則",
-    "state": "角色狀態", "story": "故事", "story_seed": "故事種子", "tts": "語音",
+    "state": "角色狀態", "story": "故事", "story_seed": "故事種子", "studio": "創作專區", "tts": "語音",
 }
 
 _CATEGORY_IMPACTS = {
@@ -105,6 +106,7 @@ _CATEGORY_IMPACTS = {
     "shared": "影響角色知識、能力與安全邊界。",
     "register": "影響互動語域、稱呼及表達方式判斷。",
     "story": "影響故事規劃、節拍、場景與完成紀錄。",
+    "studio": "影響創作專區段落配圖提示詞提煉與插圖風格描述。",
     "dialogue": "影響歷史對話摘要及檢查點整併。",
     "tts": "影響語音合成前的文字翻譯。",
     "branching": "影響分支劇情的規劃、審查與潤飾。",
