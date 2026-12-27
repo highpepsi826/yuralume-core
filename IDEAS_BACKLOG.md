@@ -47,13 +47,11 @@ Rationale" below. This is a working suggestion, not an approval.
 
 | ID | Idea | Area | Status | Priority | Ref | Updated |
 |---|---|---|---|---|---|---|
-| I-07 | Primary/secondary API rotation: fail over to another API on error, optional per feature | Providers | in-progress | 2 | `PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md` | 2026-12-27 |
 | I-02 | TTS integration | Voice | idea | 3 | - | 2026-10-21 |
 | I-03 | Voice messages in Telegram and web chat | Voice / Telegram / Web | idea | 4 | - | 2026-10-21 |
 | I-12 | More detailed player profile fields to improve character interaction | Player profile | idea | 5 | - | 2026-10-21 |
 | I-08 | Increase otome feel (乙女感) | Character / Prompt | idea | 6 | - | 2026-12-26 |
 | I-13 | Strengthen character worldbuilding | Character / World | idea | 7 | - | 2026-12-26 |
-| I-05 | Character can proactively talk during co-presence (同場); player must receive a notification | Co-presence / Notifications | in-progress | 8 | `COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md` | 2026-12-20 |
 | I-06 | Co-presence chat usable on mobile | Co-presence / Mobile | idea | 8 | - | 2026-10-21 |
 | I-10 | Connect local models besides Strata (e.g. SD/ComfyUI, local LLM); assist setup for language/voice/video and analyse where local models fit | Providers / Local | idea | 9 | - | 2026-10-24 |
 | I-14 | Otome-game style interface game mode | Game UI | idea | 10 | - | 2026-10-21 |
@@ -61,9 +59,7 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-04 | Play games / read books / browse web pages together with a character in real time (gaming/reading companion) | Companion | idea | 12 | - | 2026-10-21 |
 | I-11 | Real-time generated picture-book stories | Media / Story | idea | 13 | - | 2026-10-21 |
 | I-16 | Improve image-generation prompt rules (wrong body features, extra objects) | Media / Prompt | idea | - | - | 2026-10-23 |
-| I-19 | Scheduled promise messages still fire during an active co-presence chat, breaking immersion | Co-presence / Scheduling | in-progress | - | `PROMISE_DURING_CONVERSATION_REFERENCE.md` | 2026-11-22 |
 | I-20 | Maximise existing messaging apps (Telegram/WhatsApp) with mode flags/prefixes before building an APP | Platform / Telegram | idea | - | - | 2026-10-25 |
-| I-21 | Schedule slot changes override an ongoing interaction: shared co-presence activity forgotten, or active conversation abruptly ended ("busy, talk later") | Co-presence / Chat / Schedule | in-progress | - | `ONGOING_INTERACTION_HOLD_REFERENCE.md`, `ONGOING_INTERACTION_WRITEBACK_REFERENCE.md`, `COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md` | 2026-12-20 |
 | I-23 | Interaction still feels thinner/degrades even with daily Telegram chat | Relationship / Emotion | idea | - | - | 2026-11-01 |
 | I-24 | Hidden status bar (status values shown or hidden from the player) | Game UI | idea | - | - | 2026-12-26 |
 | I-25 | Menstrual cycle tracking for characters | Character / Health | idea | - | - | 2026-11-01 |
@@ -74,30 +70,21 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-33 | Freeze vs. wall-clock time: on unfreeze player chooses to back-fill the gap as memories (unfreeze only after success) or treat it as going silent | Chat / Memory / Time | idea | - | - | 2026-11-22 |
 | I-38 | Tune local ComfyUI Workflow (`F-20`) image generation quality (cluttered/noisy outputs; inspect CFG/temperature and prompt adaptation; deferred while GPT image covers SFW) | Media / Local | idea | 14 | `COMFYUI_WORKFLOW_PROVIDER_IMPLEMENTATION_REFERENCE.md` | 2026-12-12 |
 | I-41 | Optional player personal schedule (need not be filled out); characters can autonomously decide whether to coordinate/adjust around player's entries | Schedule / Player / Prompt | idea | 7 | - | 2026-12-12 |
-| I-43 | Image generation resilience & retry/fallback for LumeGram (and image providers): transient 5xx/504 timeouts drop feed post images to text-only with no retry | Media / Feed / Providers | idea | - | - | 2026-12-13 |
-| I-45 | Speech diversity, anti-template rhythm rotation, sampling/retry bump, and natural Chinese prose (AI-prose detox) across chat & proactive | Chat / Proactive / Prompt / LLM | in-progress | 2 | `SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md` | 2026-12-19 |
+| I-45 | Speech diversity, anti-template rhythm rotation, sampling/retry bump, and natural Chinese prose (AI-prose detox) across chat & proactive (Phase H draft: anti-mirroring player opener / clause skeleton / emoji) | Chat / Proactive / Prompt / LLM | in-progress | 2 | `SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md` | 2026-12-27 |
 | I-46 | Studio (short stories, branching drama, story-arc scenes) AI-prose detox, character voice preservation in Critic/Polisher, fiction cadence evidence, and optional style anchor | Studio / Prompt / LLM | in-progress | - | `STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md` | 2026-12-19 |
-| I-51 | Memory retrieval & factual reliability upgrade: Chinese bigram lexical + vector RRF hybrid recall with timeout fallback, verbatim-evidence guard on extracted facts, source-hash invalidation on edit/undo, and manual favorite excerpt pinning | Memory / Search / Quality | in-progress | - | `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md` | 2026-12-27 |
-| I-52 | Per-character Author's Note (depth-injected) & lightweight player reply-preference toggles (e.g., no godmoding, more dialogue/less narration, shorter replies, higher proactivity, listen-first) without editing full prompts | Chat / Prompt / UX | in-progress | - | `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md` | 2026-12-27 |
-| I-53 | Last-turn reply regeneration variants (Swipe) with non-destructive preview commit and synced post-turn/memory invalidation | Chat / UX | idea | - | - | 2026-12-26 |
-| I-54 | Cross-provider model parameter compatibility matrix (Claude single-sampler, OpenAI reasoning `max_completion_tokens`, DeepSeek thinking rules, SSE `include_usage` graceful fallback) & auto-continuation on truncated long replies | Providers / LLM / Studio | in-progress | - | `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md` | 2026-12-27 |
-| I-55 | In-chat interactive community note card (Xiaohongshu/forum-style shared post with intent router, threaded NPC comments players can reply to, and discussion transcript feedback into main chat) | Chat / Social / Immersion | in-progress | - | `IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md` | 2026-12-27 |
 | I-56 | Per-line story/reply illustration ("Paintbox") with AI visual prompt extraction, queued batch generation (via `I-49` gate), per-line image version gallery, and optional NovelAI provider | Studio / Media / UX | in-progress | - | `STUDIO_PAINTBOX_ILLUSTRATION_I56_REFERENCE.md` | 2026-12-27 |
 | I-57 | Dedicated novel-style AIRP gameplay mode (under Creator Studio or a new standalone section): reuse the same Yuralume character across distinct playstyles (companion vs. novel-style AIRP vs. future otome mode `I-14`), with selectable memory isolation/sharing rules; reference `xfish987/mios-room` | Studio / RP / Character / Memory | idea | - | - | 2026-12-26 |
-| I-58 | LumeGram AI netizen/passerby comments under the character's own `FeedPost` entries with optional character replies and interactive player-to-netizen threads (strictly isolated from `feed_comments` & `memory_items`) | LumeGram / Social / Immersion | in-progress | - | `LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md` | 2026-12-27 |
 
 ## Priority Rationale
 
 - **1 I-09 memory**: `done (core)` — archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
-- **2 I-07 API rotation**: provider outages affect every feature; needed as a
-  foundation before I-10 (local model with cloud fallback).
+- **2 I-07 API rotation**: `done` (folded `I-43`) — archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 - **3-4 I-02 → I-03 TTS then voice messages**: each builds on the previous.
 - **5 I-12 player profile**: feeds I-09's name/gender bugs and image
   consistency.
 - **6-7 I-08 / I-13**: prompt-content work; most valuable once I-09 stops
   losing context.
-- **8 I-05 / I-06 co-presence + mobile**: blocked on the web-vs-app decision;
-  needs research first.
+- **8 I-06 co-presence + mobile**: `I-05` is `done` (archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`); `I-06` remains blocked on the web-vs-app decision and needs research first.
 - **9 I-10 local models**: depends on I-07 and on the machine being online.
 - **10 I-14 otome UI**: depends on I-05/I-06's platform decision.
 - **11 I-01 real-time voice**: depends on I-02.
@@ -146,30 +133,12 @@ Group notes:
   - 後台子程式「陪」玩外部遊戲（限制遊戲類型，AI 要能讀懂畫面並快速回覆）。
 - 待分析：三個方向分開評估；外部遊戲需要螢幕擷取 + 視覺模型，延遲與成本是關鍵。
 
-### I-05 同場時角色主動對話
-
-- 痛點：同場聊天在網頁版，關掉頁面就收不到任何消息，角色也不能主動聯絡，失去臨場
-  生活感。
-- 用戶想過做成 APP，但限制多（用戶用 Apple 手機）。仍在找不同方案。
-- 待分析：PWA + Web Push（iOS 16.4+ 加到主畫面後支援）、經 Telegram 通知、原生 APP 的成本比較。
-
 ### I-06 手機同場聊天
 
 - 與 I-05 相關。問題：
   - 角色主動對話時，手機能否收到消息？還是只能收到通知後回 APP/網頁回應？
   - 時間停滯感如何解決（玩家不在時，角色的時間/生活是否繼續推進）？
 - 仍在找不同方案。
-
-### I-07 主副 API 輪換
-
-- 痛點：現在的 API 經常不穩、斷線。既然已設定多個 API，應可輪換。
-- 待設計的問題：
-  - 如何判定真的不會再回應（timeout/重試次數），避免重覆回覆？
-  - **需設定合理的單次請求／首字 timeout 上限**（2026-12-19 owner 補充，by Antigravity）：避免像 `hezubus.cc` 單次 `ConnectTimeout` 掛起數百秒（實測曾達 762.8s）才觸發輪換。
-  - 主 API 掛了，下一個用哪個（優先順序/fallback 鏈）？
-  - 不同 API 的功能（例：vision、tool call、上下文長度）是否對得上？
-- 功能需可選擇性開啟。需仔細分析設計。
-- 設計文件（`Status: Draft`，待 owner 確認 `Q1`–`Q4`）：[PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md](PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md)。 (by Antigravity)
 
 ### I-08 增加乙女感（女性向特調）
 
@@ -223,17 +192,6 @@ Group notes:
 - 原因：目前生成的圖有時會畫錯角色身體特徵，或出現多餘的東西。
 - 待分析：現有出圖 prompt 的組成方式、角色外觀資料來源、negative prompt 的使用情況。
 
-### I-19 同場聊天時排程訊息照發，打斷臨場感
-
-- 問題：與角色同場聊天時，如果有排程中的等待回覆，系統仍會照發。
-- 例子：角色說晚上 10 時找我，我在 21:55 已主動找角色開始聊天；到了 22:00，系統仍
-  照傳「我來找你了，你想聊什麼？」之類的句子，打破臨場感。
-- 待分析：排程/約定訊息發送前是否檢查當前是否正在對話中，或約定是否已被提前履行；
-  相關：COMMITMENT_RECONCILIATION_IMPLEMENTATION_REFERENCE.md（約定同步）、I-05。
-- 2026-11-22 調查（by Claude）：放行時不檢查是否正在對話；聊天回合也看不到到期的
-  約定。結構事實見 `docs/atlas/change-map.md` #6，設計見
-  `PROMISE_DURING_CONVERSATION_REFERENCE.md`（等待 owner 批准）。
-
 ### I-20 開發 APP 前先「用盡」現有大眾通訊 app
 
 - 2026-11-22 吸收 I-15（場次分界）：設計 mode flag 時一併決定場次標記，以及 I-15 現象 2（proactive 訊息只取 3 條、反重複框架）。
@@ -251,41 +209,6 @@ Group notes:
   - 與 I-05/I-06/I-14 的關係：若 flag 方案可行，可延後自建 APP 的決定；flag 亦是最
     輕量的場次標記（I-15）。
   - 待決定：新增（本項）還是併入 I-06 的「web-vs-app 決定」。
-
-### I-21 行程切換凌駕正在進行的互動
-
-- 共同根源：行程一切換，就蓋過了正在進行的互動。（原 I-22 已併入，I-22 不再使用）
-- 現象 A（同場）：我在他的吃飯行程中跟他一起吃飯，但一旦他的行程跳到下一個，
-  他就直接進行新活動，忘了正在跟我吃飯。
-- 現象 B（同場或 Telegram）：一旦進入他忙碌的行程，明明上一句他還在問我問題挑起
-  話題，下一句就回「我正在 xxx，等下再跟你聊這個話題」。
-- 待分析：
-  - 同場進行中的共同活動是否有被記錄成狀態；行程切換時 prompt 是否只看「當前行程」。
-  - 忙碌行程的「延遲回覆/忙碌」規則是否沒有考慮對話正在熱烈進行。
-  - 是否讓進行中的互動延長/暫緩行程，或加入過渡（先收尾話題、說明要去忙）。
-- 相關：I-19、I-05、I-18（時間感）。
-- 2026-11-22 補充（owner 重述，by Claude）：
-  - 要保留的優點：玩家隨時出現或消失，角色都能接住，不追問「你去哪了」。
-  - 現象 C（約會）：約會中玩家有事離開，角色照自己的行程走；玩家想回來繼續時，
-    行程裡沒有玩家，角色當他「不在」。
-  - 方向（owner 已同意）：不加玩家手動模式，改由「最近一次來回對話的時間」推導
-    一個會自動過期的「互動中」狀態。互動中時行程不硬切；玩家沉默超過保持時間
-    就失效，角色回到自己的行程。保持時間同場與 Telegram 共用一個值（預設 15 分鐘）。
-  - 調查結果：
-    - `_maybe_defer_reply`（`chat_service.py:3845`）沒有收到 `presence_frame`，
-      同場回合也會進忙碌延後。只要 `busy_score` ≥ 0.7 就問判斷器。
-    - 忙碌判斷器 prompt（`data/prompts/busy/decider.txt`）只收到較舊的對話摘要，
-      不知道「上一則還在聊」，也不知道介面是同場。
-    - 行程 prompt 段（`sections/schedule.py::_render_schedule_block`）把當前行程
-      宣告為「唯一真實來源，衝突一律以本段為準」，行程一切換，上一個共同活動只剩
-      一行「剛結束」（且只在當前為空檔時才顯示）。
-    - owner 觀察到「系統偶爾會改下一個行程來配合進行中的活動」：那是 post-turn
-      處理器的 `schedule_adjustments`（`post_turn/processor.txt:111` →
-      `ScheduleService.apply_adjustments`）。偶爾才發生，是因為它只在對話明確
-      表達行程變動時才動，預設不動。第二期應強化這條既有路徑，不必新建。
-  - 分期：第一期只改判斷與 prompt，不寫行程、無 migration；第二期才讓共同活動
-    寫回行程（與 I-27、I-19 一起考慮）。設計見
-    `ONGOING_INTERACTION_HOLD_REFERENCE.md`。
 
 ### I-23 每天聊但互動仍然變少／降級
 
@@ -428,18 +351,6 @@ Group notes:
 - 設計要點：需新增玩家行程資料模型與 migration、前端玩家行程編輯 UI，並將玩家行程安全注入角色的每日排程規劃（`ScheduleService` / `llm_planner`）與聊天 prompt 區段，同時守住每 `(character, date)` 僅一份角色行程的不變式。
 - 相關：I-21、I-35、I-27。
 
-### I-43 生圖穩定性與 LumeGram 掉圖優化（5xx／504 重試與備援）
-
-- 現象（2026-12-13 實測）：LumeGram 行程貼文（`b0baa8319dc64e6694b508634f1a0cd2`，`kind=work`、`source_kind=schedule`）呼叫 `image.aijws.com`（`gpt-image-2.6-free`）約 50.8 秒後遇 Cloudflare `504 Gateway time-out`，因無重試機制而依 fail-soft 直接降級為純文字貼文（`image_url=None`，僅保留 `image_prompt`）。
-- 技術基線（已查證於 `fd18a9f`，見 `docs/atlas/change-map.md` §8）：
-  - `OpenAIImageProvider.generate`（`infrastructure/image/openai_provider.py`）對非 200（含 5xx／504）不重試，直接拋出 `ImageGenerationError`。
-  - `FeedComposerService._maybe_generate_image`（`application/services/feed_composer_service.py`）遇失敗立即降級為純文字發佈。
-- 待日後評估的優化方向（尚未定案）：
-  - 針對暫時性 5xx／504／連線逾時加入有限次退避重試（例如最多 1–2 次，避免重複計費與拉長單次 worker tick）。
-  - 結合 `I-07`（主副 API 輪換）設定次選生圖供應商 fallback。
-  - 評估 LumeGram 貼文「已保留 `image_prompt` 但 `image_url=None`」是否提供延後補圖或手動補生圖能力。
-- 相關：`I-07`、`PENDING_FIXES.md`（`PF-18` 同類 LLM 無重試問題）、`docs/atlas/change-map.md` §8。
-
 ### I-45 角色說話多樣性與自然語感修正（去模板＋去 AI 腔）
 
 - 痛點（2026-12-19 7 天 353 則去重發言審查＋owner 補充）：主動訊息鎖死「稱呼＋剛…＋……＋二選一」填空公式；Telegram 聊天 75.9% 鎖死兩段報備體；同場 69% 為多段動作交錯三明治；且 `phrase_habit` 自我強化重複語助詞／稱呼、反物理英譯動詞、緊張保護罐頭詞、對偶數值公式句、與八類 AI 腔病症影響自然語感。
@@ -457,45 +368,6 @@ Group notes:
 - 方向：整合 2025–2026 實務（結構化約束、解耦規劃／散文、多代理聲線指紋、Few-Shot 文風錨點），規劃 Phase 1（拆分 `prose_naturalness.py` 共用底層＋創作敘事層接軌）→ Phase 2（修復 Critic／Polisher 聲線盲區）→ Phase 3（輕量節奏觀測器 `fiction_evidence.py`＋幕間接縫優化）→ Phase 4（可選：Style Preset／Few-Shot 文風樣本／獨立創作採樣）。Phase 1–3 零 migration。
 - 設計文件（`Status: Draft`）：[STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md](STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md)（待與 owner 討論拍板 §10 `Q1`–`Q5`）。
 - 相關：`docs/atlas/change-map.md` #13、`I-45`（`SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md`）。 (by Antigravity)
-
-### I-51 記憶檢索與事實可靠性升級（詞法＋向量 RRF、逐字證據校驗與摘錄收藏）
-
-- 來源：參考 `mios-room`（`LongMemory.kt`、`LongMemoryRunner.kt`）。
-- 痛點：Yuralume 目前 `memory/ranker.py` 純靠向量餘弦＋salience/recency/access，在 Embedder 逾時／未索引或精確專有名詞／暗號／數字檢索時容易漏召回；`post_turn` 抽取事實缺少原文逐字校驗；玩家亦無法直接「長按摘錄某段對話收藏並釘選為置頂記憶」。
-- 方向：(1) 加入中文 2-gram TF-IDF 詞法檢索＋向量餘弦 RRF 混合排序與領域同義詞擴充，Embedder 異常或逾時自動降級詞法；(2) 對抽取的高價值事實（承諾／關鍵屬性／偏好）加「逐字證據子字串校驗」防 LLM 幻覺造記憶，並區分 `event`（已發生）／`statement`（自述）／`promise`（約定）／`state`（當時狀態）；(3) 編輯／撤回／重生成訊息時以來源雜湊自動失效關聯衍生記憶；(4) 支援玩家手動選段「收藏摘錄（`pinned` 置頂權重）」。
-- 相關：`docs/atlas/change-map.md` #9、`F-33`、`I-53`。 (by Antigravity)
-- 設計文件（`Status: Deployed & Verified`）：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)（`8515475` / `1b754ee`）。 (by Antigravity)
-
-### I-52 角色級「作者註（Author's Note）」深度注入與玩家輕量回覆偏好開關
-
-- 來源：參考 `mios-room`（`WorkshopDraft.kt::ReplyPreference`、`PromptEngine.kt` `depth_prompt`）。
-- 痛點：Yuralume 的 Prompt Studio 面向進階模板覆寫，玩家在日常聊天／同場中若臨時想調手感（如「這幾輪多說話少旁白」「回覆短一點」「不搶話」「加強主動性」「先聽我說」「男角色近景強化」），缺乏一鍵開關或角色級輕量作者註。
-- 方向：在角色設定／聊天快速面板新增可即時勾選的回覆偏好晶片＋簡短自訂「作者註（Author's Note）」，於 volatile 尾端（近歷史深度）注入以避開破壞 `stable_prefix` KV-cache；可與 `I-08` 乙女感選項整合。
-- 相關：`I-08`、`I-28`、`F-24`。 (by Antigravity)
-- 設計文件（`Status: Deployed & Verified`）：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)（`deef864` / `1b754ee`）。 (by Antigravity)
-
-### I-53 末輪回覆多版本重生成與左右切換（Swipe / Variants）
-
-- 來源：參考 `mios-room`（`Models.kt::withGeneratedVariant`/`steppedVariant`、`ReviewActions.kt`）。
-- 痛點：Yuralume 目前僅有「撤回最近一輪」毀滅性刪除，無法對同一個玩家輸入「多骰幾版並左右切換比較」。
-- 方向：保留末輪助理回覆的多個候選版本（含耗時／token 統計），重生成時以非破壞式預覽串流，中途取消不覆蓋原回覆；需與 Yuralume 既有 `TurnUndoService` 與 `post_turn` 協同（切換版本時回滾舊版衍生副作用並以選定版本重跑 `post_turn` 或延遲提交）。
-- 相關：`I-28`、`I-51`。 (by Antigravity)
-
-### I-54 跨模型家族參數相容護欄與長回覆防截斷自動續寫
-
-- 來源：參考 `mios-room`（`GenerationControls.kt`、`AiClient.kt` `twintail` 雙馬尾續寫）。
-- 痛點：不同雲端／中轉／本地模型對採樣與長度參數規則各異（如 Claude 4.x 禁同時傳 `temperature` 與 `top_p`、Opus 4.7/4.8 固定採樣、OpenAI 推理模型須用 `max_completion_tokens` 且拒採樣、DeepSeek 思考模式對 `temperature`/`top_p` 的限制、部分中轉不支援 `stream_options.include_usage` 或送出 `"error": null`）；另創作專區長篇或正統 RP 遇 `finish_reason="length"` 或未閉合區塊時易攔腰截斷。
-- 方向：(1) 在 LLM Adapter 層建立模型家族參數相容矩陣與 `include_usage` 400/422 自動降級、首字前暫時過載單次重試；(2) 新增可選防截斷自動續寫（偵測 `finish_reason=length` 或未閉合 Markdown/標籤，在上下文預算內自動補發最多 1 次無縫續寫並合併為同一回覆，特別造福創作專區與長篇 RP）。
-- 相關：`I-07`、`I-46`、`I-48`、`I-28`。 (by Antigravity)
-- 設計文件（`Status: Deployed & Verified`）：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)（`85adbf5` / `1b754ee`）。 (by Antigravity)
-
-### I-55 聊中互動社群貼文卡片（共看貼文與樓中樓討論）
-
-- 來源：參考 `mios-room`（`CommunityIntent.kt`、`CommunityNote.kt`）。
-- 痛點：Yuralume 已有 `LumeGram`（角色自己發的動態牆）與 RSS 新聞，但聊天中尚未有「角色順手轉發一篇模擬社群／小紅書趣帖，兩人一起吃瓜看評論區」的互動玩法。
-- 方向：新增輕量意圖分流（`CHAT` / `CHAT_AND_POST` / `POST`，避免一般閒聊亂觸發）與結構化分享貼文卡片（虛構作者、標題、正文、地點、標籤、多層評論）；玩家可直接點進卡片樓層回覆網友，由 AI 以該網友口吻接話，並將貼文與討論紀錄轉為摘要回流主聊天脈絡。需評估與現有 `LumeGram` 及外部通道（Telegram 純文字降級）的呈現銜接。
-- 相關：`I-08`、`I-04`。 (by Antigravity)
-- 設計文件（`Status: Draft`，待 owner 確認 `Q1`–`Q4`）：[IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md](IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md)。 (by Antigravity)
 
 ### I-56 創作專區／長回覆「按行選段配圖」與同位歷史圖庫挑選
 
@@ -516,19 +388,14 @@ Group notes:
 - 參考專案：朋友自製開源 Android AIRP App [`xfish987/mios-room`](https://github.com/xfish987/mios-room)（參考其同角色 `book` 閱讀模式 vs `chat` 聊天模式雙會話分流、獨立記憶存檔切換／合併、一則一頁沉浸排版、對白著色、場記卡／情境狀態列、`<w2g>` 行動選項、世界書按需觸發與小說演繹模式）。
 - 相關：`I-28`、`I-14`、`I-11`、`I-13`、`I-51`、`I-52`、`I-53`、`I-56`。 (by Antigravity)
 
-### I-58 LumeGram AI 路人網民留言與樓中樓互動
-
-- 來源：owner 確認與 `I-55`（聊天室轉發第三方趣帖）並存、兩者都要（2026-12-27）。
-- 目標：當角色自己在 LumeGram（`FeedPost`）發動態時，底下有 2–4 則口吻各異的 AI 路人／熟人圍觀留言（可選 0–1 則角色自己簡短回覆路人），玩家也可直接回覆某位路人展開樓中樓對話；異世界角依 `world_awareness_enabled` 自動轉為城鎮熟人／酒館常客。
-- 關鍵隔離：不寫入 `feed_comments`（避免誤觸發 `FeedCommentReplyService` 回覆迴圈與污染 `memory_items`），Phase 1 使用獨立零 migration KV（`feed_netizens:{character_id}`，滾動保留 40 篇），背景自動生成限非計量自架環境 `P4` 且嚴禁帶入任何私密記憶／聊天紀錄。
-- 設計文件（`Status: Draft`，待 owner 確認 `Q1`–`Q4`）：[LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md](LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md)。
-- 相關：`I-55`、`I-08`、`I-49`。 (by Antigravity)
-
 ## Change Log
 
 Earlier Change Log entries (2026-10-21 through 2026-12-13 `I-40 → done`) are
 archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 
+- 2026-12-27 Owner accepted & closed `I-05`, `I-19`, and `I-21` (`done` — archived to `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`). Drafted `I-45` Phase H (anti-mirroring player opener / clause skeleton / emoji echoing, zero DB migration) in [SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md](SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md) awaiting owner confirmation on `H1`–`H4`. (by Antigravity)
+- 2026-12-27 Parked & archived `I-53` (`parked` → `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`; design reference moved to `docs/archive/REPLY_SWIPE_REGENERATION_I53_REFERENCE.md`) after owner judged risk outweighs benefit (third-party UX friction + `TurnUndoService` gaps on future-day `DailySchedule`, `deferred_intents`, and `uploads/` images). Verified `TurnUndoService` 20-step scope recorded in `docs/atlas/flows/chat-turn.md`. (by Antigravity)
+- 2026-12-27 Owner accepted & closed `I-07`, `I-43` (folded into `I-07`), `I-51`, `I-52`, `I-54`, `I-55`, and `I-58` (`done` — archived to `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`; `I-56` remains `in-progress` pending owner playtest). Drafted zero-migration design reference [REPLY_SWIPE_REGENERATION_I53_REFERENCE.md](REPLY_SWIPE_REGENERATION_I53_REFERENCE.md) for `I-53` (`designed`) covering WebUI multi-variant Swipe and third-party `/retry` (`/redo`) reload; awaiting owner confirmation on `Q1`–`Q4`. (by Antigravity)
 - 2026-12-27 Added `I-58` (`designed`) and drafted [LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md](LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md) for AI netizen/passerby comments under the character's own LumeGram `FeedPost` entries (zero DB migration, strictly isolated from `feed_comments` and `memory_items`), complementing `I-55`; bumped `Next ID: I-59`. (by Antigravity)
 - 2026-12-27 Owner accepted & closed `I-47`, `I-48`, `I-49`, and `I-50` (`done` — archived to `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`; root reference files retained as `Deployed & Verified`). Drafted zero-migration Phase 1 design references for `I-07` ([PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md](PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md)), `I-55` ([IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md](IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md)), and `I-56` ([STUDIO_PAINTBOX_ILLUSTRATION_I56_REFERENCE.md](STUDIO_PAINTBOX_ILLUSTRATION_I56_REFERENCE.md)), moving all three to `designed` awaiting owner approval on `Q1`–`Q4`. (by Antigravity)
 - 2026-12-27 Implemented & verified Tier 1 AIRP enhancements (zero DB migration, owner approved `Q1`–`Q5` = all `A`): `I-54`/`F-43` (`85adbf5`, 144/144 pytest), `I-52`/`F-44` (`deef864`, 4/4 + 22/22 + 109/109 pytest + frontend build), and `I-51`/`F-45` (`8515475`, 9/9 + 19/19 + 6/6 + 109/109 pytest + frontend build, w/ dual-gate NSFW excerpt exclusion); moved `I-51`, `I-52`, `I-54` to `in-progress` pending Coolify 4-role deployment & owner playtest. (by Antigravity)

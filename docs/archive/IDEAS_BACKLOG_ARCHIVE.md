@@ -5,17 +5,22 @@
 items.
 
 - For active ideas and `Next ID`, read `IDEAS_BACKLOG.md`.
-- Never reuse any ID listed here (`I-09`, `I-15`, `I-17`, `I-18`, `I-22`, `I-26`,
-  `I-30`, `I-31`, `I-34`, `I-35`, `I-36`, `I-37`, `I-39`, `I-40`, `I-42`, `I-44`,
-  `I-47`, `I-48`, `I-49`, `I-50`).
+- Never reuse any ID listed here (`I-05`, `I-07`, `I-09`, `I-15`, `I-17`,
+  `I-18`, `I-19`, `I-21`, `I-22`, `I-26`, `I-30`, `I-31`, `I-34`, `I-35`,
+  `I-36`, `I-37`, `I-39`, `I-40`, `I-42`, `I-43`, `I-44`, `I-47`, `I-48`,
+  `I-49`, `I-50`, `I-51`, `I-52`, `I-53`, `I-54`, `I-55`, `I-58`).
 
 ## Archived Items
 
 | ID | Idea | Area | Status | Priority | Ref | Updated |
 |---|---|---|---|---|---|---|
+| I-05 | Character can proactively talk during co-presence (同場); player must receive a notification | Co-presence / Notifications | done | 8 | `COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md` | 2026-12-27 |
+| I-07 | Primary/secondary API rotation: fail over to another API on error, optional per feature | Providers | done | 2 | `PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md` | 2026-12-27 |
 | I-09 | Improve character context memory in Telegram chats | Telegram / Memory | done (core) | 1 | `GENDER_AND_ADDRESS_SEPARATION_IMPLEMENTATION_REFERENCE.md`, `PLAYER_IDENTITY_AND_SETTINGS_PLACEMENT_REFERENCE.md` | 2026-10-24 |
 | I-15 | Session/scene boundaries inside one continuous chat thread (場次) | Memory / Telegram | merged → I-20 | - | - | 2026-11-22 |
 | I-18 | Investigate why chat lacks date/time awareness (weekday, upcoming holidays) | Chat / Prompt | done (folded into I-35 Phase 1) | - | `LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md` | 2026-12-13 |
+| I-19 | Scheduled promise messages still fire during an active co-presence chat, breaking immersion | Co-presence / Scheduling | done | - | `PROMISE_DURING_CONVERSATION_REFERENCE.md` | 2026-12-27 |
+| I-21 | Schedule slot changes override an ongoing interaction: shared co-presence activity forgotten, or active conversation abruptly ended ("busy, talk later") | Co-presence / Chat / Schedule | done | - | `ONGOING_INTERACTION_HOLD_REFERENCE.md`, `ONGOING_INTERACTION_WRITEBACK_REFERENCE.md`, `COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md` | 2026-12-27 |
 | I-26 | Hypothetical topics drift into being treated as fact within two turns | Chat / Prompt / Memory | done (folded into I-35 Phase 1) | - | `LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md` | 2026-12-13 |
 | I-30 | NSFW mode has no content-direction prompt: output stays restrained because the system prompt never learns the mode is on | NSFW / Prompt | done | - | `NSFW_INTIMACY_DIRECTION_REFERENCE.md` | 2026-11-21 |
 | I-31 | NSFW mode reroutes every feature to the target, including structural tasks that do not need the transcript; give those a carve-out back to normal routing | NSFW / Routing | done | - | `NSFW_ROUTING_CARVE_OUT_REFERENCE.md` | 2026-11-22 |
@@ -26,17 +31,95 @@ items.
 | I-39 | Sync/display Telegram & WhatsApp messages in Web chat UI (unified cross-channel view so jumping between Telegram and Web does not lose visible history) | Web / Messaging / Chat | done | 2 | `WEB_UNIFIED_CHANNEL_HISTORY_REFERENCE.md` | 2026-12-13 |
 | I-40 | Dedicated Telegram/WhatsApp channel for co-presence (同場), separate from regular messaging bot, for stability and native push notifications instead of relying on Web chat | Co-presence / Messaging | done | 3 | `DEDICATED_COPRESENCE_CHANNEL_REFERENCE.md` | 2026-12-13 |
 | I-42 | Fix repetitive sentence structure & cadence ("重覆語感"): characters vary topics/words yet repeat the same syntactic templates and rhythm | Chat / Prompt / Quality | done (via I-35 Phase 2A) | 1 | `LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md` | 2026-12-13 |
+| I-43 | Image generation resilience & retry/fallback for LumeGram (and image providers): transient 5xx/504 timeouts drop feed post images to text-only with no retry | Media / Feed / Providers | done (folded into I-07) | - | `PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md` | 2026-12-27 |
 | I-44 | Separate immutable relationship origin (e.g. started as online friends) from evolving current relationship state (auto-updated by dream/milestones with manual override) | Relationship / Character | done | 1 | `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md` | 2026-12-19 |
 | I-47 | NSFW mode optimization: female-oriented proactive pacing without OOC, stage/messaging split, template customization, interference suppression, dedicated sampling, PF-08 summary retry, optional Telegram toggle | NSFW / Prompt / LLM / Messaging | done | - | `NSFW_MODE_OPTIMIZATION_REFERENCE.md` | 2026-12-27 |
 | I-48 | Creator Studio (Fusion Story & Branching Drama) NSFW mode support & single-slot local model rescheduling (hybrid + standalone local-only) | Studio / NSFW / LLM / Scheduling | done | - | `STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md` | 2026-12-27 |
 | I-49 | Unified provider-scoped resource slot gate (P0–P4 cross-process scheduling) and connector/coordinator/worker schedule consolidation for local models | Infrastructure / Scheduling / LLM / Media | done | 1 | `UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md` | 2026-12-27 |
 | I-50 | ChocoChip 1.5 (`mio的生巧克力v1.0`) writing aesthetics fusion across 2×2 matrix (Cloud/Local × SFW/NSFW): separate SFW/NSFW Studio writing styles (2 new SFW presets, 3 PO18 NSFW presets + 3 toggles), auto Cloud/Local tiering, default lightweight SFW stage aesthetics, and Cloud/Local NSFW stage split | Studio / Chat / Prompt / NSFW / Frontend | done | - | `CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md` | 2026-12-27 |
+| I-51 | Memory retrieval & factual reliability upgrade: Chinese bigram lexical + vector RRF hybrid recall with timeout fallback, verbatim-evidence guard on extracted facts, source-hash invalidation on edit/undo, and manual favorite excerpt pinning | Memory / Search / Quality | done | - | `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md` | 2026-12-27 |
+| I-52 | Per-character Author's Note (depth-injected) & lightweight player reply-preference toggles (e.g., no godmoding, more dialogue/less narration, shorter replies, higher proactivity, listen-first) without editing full prompts | Chat / Prompt / UX | done | - | `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md` | 2026-12-27 |
+| I-53 | Last-turn reply regeneration variants (Swipe) with non-destructive preview commit and synced post-turn/memory invalidation (WebUI Swipe + third-party `/retry`) | Chat / UX | parked | - | `docs/archive/REPLY_SWIPE_REGENERATION_I53_REFERENCE.md` | 2026-12-27 |
+| I-54 | Cross-provider model parameter compatibility matrix (Claude single-sampler, OpenAI reasoning `max_completion_tokens`, DeepSeek thinking rules, SSE `include_usage` graceful fallback) & auto-continuation on truncated long replies | Providers / LLM / Studio | done | - | `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md` | 2026-12-27 |
+| I-55 | In-chat interactive community note card (Xiaohongshu/forum-style shared post with intent router, threaded NPC comments players can reply to, and discussion transcript feedback into main chat) | Chat / Social / Immersion | done | - | `IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md` | 2026-12-27 |
+| I-58 | LumeGram AI netizen/passerby comments under the character's own `FeedPost` entries with optional character replies and interactive player-to-netizen threads (strictly isolated from `feed_comments` & `memory_items`) | LumeGram / Social / Immersion | done | - | `LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md` | 2026-12-27 |
 
 Retired IDs (never included as standalone table rows after merge, never reuse):
 - `I-17` — merged into `I-10` on 2026-10-24.
 - `I-22` — merged into `I-21` on 2026-10-27.
 
 ## Archived Idea Notes
+
+### I-05 同場時角色主動對話
+
+- Status: `done`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 結論：已於 `9533e74`（`F-37`，zero DB migration）部署驗證：同場閒置 15m–2h 主動訊息優先路由至外部同場通道（無則回退 WebUI），並於 `ChannelBindingsPanel.vue` 提供 `🔔/🔕` 開關。
+- 參考：[COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md](../../COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md)。
+
+### I-19 同場聊天時排程訊息照發，打斷臨場感
+
+- Status: `done`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 結論：已於 2026-11-22 部署驗證：對話中到期約定改為自然融入回覆，不再於熱聊中重複發送推播打斷臨場感。
+- 參考：[PROMISE_DURING_CONVERSATION_REFERENCE.md](../../PROMISE_DURING_CONVERSATION_REFERENCE.md)。
+
+### I-21 行程切換凌駕正在進行的互動
+
+- Status: `done`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 結論：第一期（`2aa978a`）、第二期（`a37af30` / `53ab447`）及同場寫回補強（`9533e74`）皆已部署驗證：互動中不硬切行程、同場共同活動寫回行程（並保留 `operator_wish` 護欄）。
+- 參考：[ONGOING_INTERACTION_HOLD_REFERENCE.md](../../ONGOING_INTERACTION_HOLD_REFERENCE.md)、[ONGOING_INTERACTION_WRITEBACK_REFERENCE.md](../../ONGOING_INTERACTION_WRITEBACK_REFERENCE.md)、[COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md](../../COPRESENCE_SCHEDULE_AND_PROACTIVE_REFERENCE.md)。
+
+### I-07 主副 API 輪換
+
+- Status: `done`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 結論：已完成 `F-46`（`51efc07`，zero DB migration）及後續管理介面即時模型抓取（`c385468`）與重啟不清空 `model_id` 修復（`3191f7d`）：支援首字 timeout 上限（雲端 25s／本地 90s）、熔斷器（`N=2/60s`）、主副 LLM failover、`nsfw_chain` fail-closed 與 SFW 生圖備援（併入並結案 `I-43`）。
+- 參考：[PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md](../../PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md)。
+
+### I-43 生圖穩定性與 LumeGram 掉圖優化（5xx／504 重試與備援）
+
+- Status: `done (folded into I-07)`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 結論：已併入 `I-07`（`F-46`，`51efc07`）的 SFW 生圖備援機制，暫時性 5xx／504／逾時不再直接無備援降級為純文字。
+- 參考：[PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md](../../PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md)。
+
+### I-51 記憶檢索與事實可靠性升級（詞法＋向量 RRF、逐字證據校驗與摘錄收藏）
+
+- Status: `done`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 來源：參考 `mios-room`（`LongMemory.kt`、`LongMemoryRunner.kt`）。
+- 結論：已完成 `F-45`（`8515475` / `1b754ee`，zero DB migration）：中文 2-gram TF-IDF 詞法＋向量餘弦 RRF 混合檢索與逾時降級、高價值事實逐字證據校驗、編輯／撤回來源雜湊失效、與玩家手動收藏摘錄釘選（含 NSFW 雙重排除護欄）。
+- 參考：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](../../TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)。
+
+### I-52 角色級「作者註（Author's Note）」深度注入與玩家輕量回覆偏好開關
+
+- Status: `done`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 來源：參考 `mios-room`（`WorkshopDraft.kt::ReplyPreference`、`PromptEngine.kt` `depth_prompt`）。
+- 結論：已完成 `F-44`（`deef864` / `1b754ee`，zero DB migration）及 `PresenceFrame.surface` 熱修復（`1b71056`）：角色級輕量回覆偏好開關與作者註尾端注入（不破壞 `stable_prefix` KV-cache）。
+- 參考：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](../../TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)。
+
+### I-53 末輪回覆多版本重生成與左右切換（Swipe / Variants）
+
+- Status: `parked`（2026-12-27 owner 評估風險高於收益決定擱置，by Antigravity）。
+- 來源：參考 `mios-room`（`Models.kt::withGeneratedVariant`/`steppedVariant`、`ReviewActions.kt`）。
+- 擱置原因：主力互動在 Telegram／WhatsApp，多條重骰氣泡與延遲提交／靜置定案規則增加使用負擔，且 `TurnUndoService`（20 步）不涵蓋明天以後的跨日 `DailySchedule`、`deferred_intents` 與已產生的 `uploads/` 圖片／外部已發訊息。
+- 存檔內容：[REPLY_SWIPE_REGENERATION_I53_REFERENCE.md](REPLY_SWIPE_REGENERATION_I53_REFERENCE.md) 已完整保留修正後的非破壞式 `/retry`＋`/pick N` 設計、靜置／主動發訊／LumeGram 自動 Flush 閉環方案，以及重開前必補的 4 項漏洞盤點清單。
+
+### I-54 跨模型家族參數相容護欄與長回覆防截斷自動續寫
+
+- Status: `done`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 來源：參考 `mios-room`（`GenerationControls.kt`、`AiClient.kt` `twintail`）。
+- 結論：已完成 `F-43`（`85adbf5` / `1b754ee`，zero DB migration）：模型家族參數相容矩陣、`include_usage` 自動降級、首字前過載單次重試，與長回覆防截斷自動續寫。
+- 參考：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](../../TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)。
+
+### I-55 聊中互動社群貼文卡片（共看貼文與樓中樓討論）
+
+- Status: `done`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 來源：參考 `mios-room`（`CommunityIntent.kt`、`CommunityNote.kt`）。
+- 結論：已完成 `F-48`（`41eda61`，zero DB migration）及 Telegram 派送熱修復（`3191f7d`）：LLM 意圖分流＋`⋯` 手動觸發、KV 滾動 30 篇、`<share_note>` 剝離、樓中樓回覆、500 字虛構回饋與 Telegram 純文字降級。
+- 參考：[IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md](../../IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md)。
+
+### I-58 LumeGram AI 路人網民留言與樓中樓互動
+
+- Status: `done`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 結論：已完成 `F-47`（`1a2bb90`，zero DB migration）：KV `feed_netizens:{character_id}` 滾動 40 篇，與 `feed_comments`／`memory_items` 嚴格隔離，支援路人圍觀留言與樓中樓互動。
+- 參考：[LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md](../../LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md)。
 
 ### I-47 NSFW mode 全面優化（女性向主動引領 × 不 OOC × 模板化與管線對齊）
 
