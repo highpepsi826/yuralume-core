@@ -64,6 +64,17 @@ from kokoro_link.domain.value_objects.content_flow import (
     CONTENT_TOLERANCE_COMMUNITY,
     normalize_content_tolerance,
 )
+from kokoro_link.application.services.failover_policy_store import (
+    FailoverTargetSpec,
+    read_llm_failover_policy,
+)
+from kokoro_link.infrastructure.llm.circuit_breaker import (
+    ProviderCircuitBreaker,
+)
+from kokoro_link.infrastructure.llm.failover_model import (
+    FailoverCandidate,
+    FailoverChatModel,
+)
 from kokoro_link.infrastructure.llm.script_normalizer import (
     bind_script_normalization,
 )
@@ -95,12 +106,26 @@ class PreferenceBackedActiveLLMProvider(ActiveLLMProviderPort):
         default_provider_id: str,
         nsfw_mode_service: NsfwModeService | None = None,
         output_language_resolver: OperatorOutputLanguageResolver | None = None,
+        runtime_settings_repository=None,
+        circuit_breaker: ProviderCircuitBreaker | None = None,
     ) -> None:
         self._registry = registry
         self._preferences = preferences
         self._default_provider_id = default_provider_id
         self._nsfw_mode_service = nsfw_mode_service
         self._output_language_resolver = output_language_resolver
+        self._runtime_settings_repository = runtime_settings_repository
+        self._circuit_breaker = circuit_breaker
+
+    def set_failover_policy_source(
+        self,
+        *,
+        runtime_settings_repository,
+        circuit_breaker: ProviderCircuitBreaker | None = None,
+    ) -> None:
+        self._runtime_settings_repository = runtime_settings_repository
+        if circuit_breaker is not None:
+            self._circuit_breaker = circuit_breaker
 
     async def resolve(
         self,
@@ -148,10 +173,114 @@ class PreferenceBackedActiveLLMProvider(ActiveLLMProviderPort):
             character=character,
             content_tolerance=content_tolerance,
         )
+        model = await self._maybe_wrap_failover(
+            model,
+            primary_provider_id=provider_id,
+            routing_source=source,
+            feature_key=feature_key,
+            character=character,
+            content_tolerance=content_tolerance,
+        )
         return await self._maybe_bind_script_normalization(
             model,
             character=character,
             operator_id=operator_id,
+        )
+
+    async def _maybe_wrap_failover(
+        self,
+        primary_model: ChatModelPort,
+        *,
+        primary_provider_id: str,
+        routing_source: str | None,
+        feature_key: str | None,
+        character: Character | None,
+        content_tolerance: str | None,
+    ) -> ChatModelPort:
+        """Optionally wrap primary with pre-first-token failover chain (I-07).
+
+        Zero overhead when policy is absent/disabled or has no eligible fallback.
+        **HARD NSFW invariant:** community/NSFW routes ONLY read ``nsfw_chain``
+        and never fall back to ``global_chain`` or ``feature_chains``.
+        """
+        repo = self._runtime_settings_repository
+        if repo is None:
+            return primary_model
+        policy = await read_llm_failover_policy(repo)
+        if not policy.enabled or policy.max_fallbacks <= 0:
+            return primary_model
+
+        is_nsfw_route = (
+            routing_source in (ROUTING_SOURCE_NSFW_MODE, ROUTING_SOURCE_NSFW_CONTENT)
+            or _requires_community_tolerance(content_tolerance)
+        )
+        raw_specs: list[FailoverTargetSpec] = []
+        if is_nsfw_route:
+            raw_specs.extend(policy.nsfw_chain)
+        else:
+            if feature_key and feature_key in policy.feature_chains:
+                raw_specs.extend(policy.feature_chains[feature_key])
+            raw_specs.extend(policy.global_chain)
+
+        if not raw_specs:
+            return primary_model
+
+        primary_model_id: str | None = None
+        if not is_nsfw_route and feature_key and character is not None:
+            ov = character.feature_model_for(feature_key)
+            if ov is not None and ov.model_id:
+                primary_model_id = ov.model_id
+
+        candidates: list[FailoverCandidate] = [
+            FailoverCandidate(
+                provider_id=primary_provider_id,
+                model=primary_model,
+                model_id=primary_model_id,
+                is_primary=True,
+            ),
+        ]
+        seen: set[tuple[str, str | None]] = {(primary_provider_id, primary_model_id)}
+        for spec in raw_specs:
+            if not spec.enabled:
+                continue
+            if not self._provider_is_registered(spec.provider_id):
+                continue
+            key = (spec.provider_id, spec.model_id)
+            if key in seen:
+                continue
+            if spec.provider_id == primary_provider_id and spec.model_id is None:
+                continue
+            try:
+                fb_model = self._registry.resolve(spec.provider_id)
+            except Exception:
+                continue
+            seen.add(key)
+            candidates.append(FailoverCandidate(
+                provider_id=spec.provider_id,
+                model=fb_model,
+                model_id=spec.model_id,
+                is_primary=False,
+            ))
+            if len(candidates) >= 1 + policy.max_fallbacks:
+                break
+
+        if len(candidates) <= 1:
+            return primary_model
+
+        breaker = self._circuit_breaker
+        if breaker is None:
+            breaker = ProviderCircuitBreaker()
+            self._circuit_breaker = breaker
+
+        return FailoverChatModel(
+            candidates=candidates,
+            circuit_breaker=breaker,
+            feature_key=feature_key,
+            first_token_timeout_seconds=policy.first_token_timeout_seconds,
+            local_first_token_timeout_seconds=policy.local_first_token_timeout_seconds,
+            breaker_failure_threshold=policy.breaker_failure_threshold,
+            breaker_cooldown_seconds=policy.breaker_cooldown_seconds,
+            max_fallbacks=policy.max_fallbacks,
         )
 
     async def _maybe_bind_script_normalization(

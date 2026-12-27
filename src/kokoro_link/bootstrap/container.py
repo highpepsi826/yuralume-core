@@ -1361,6 +1361,7 @@ class ServiceContainer:
     feed_comment_reply_service: FeedCommentReplyService | None = None
     feed_reaction_memorializer: FeedReactionMemorializer | None = None
     feed_event_bus: FeedEventBus | None = None
+    provider_circuit_breaker: object | None = None
     # Phase 4 realtime outbox (§7.1). All three are set ONLY under
     # YURALUME_REALTIME_BACKEND=postgres with a database, and only on the api
     # reader role: ``realtime_outbox`` + ``realtime_rehydrator`` back the SSE
@@ -3462,6 +3463,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
             nsfw_mode_service=nsfw_mode_service,
             output_language_resolver=output_language_resolver,
         )
+    _failover_llm_target = active_llm_provider if isinstance(active_llm_provider, PreferenceBackedActiveLLMProvider) else None
     active_llm_provider = MeteredActiveLLMProvider(
         inner=active_llm_provider,
         recorder=lambda: _usage_recorder_ref["recorder"],
@@ -4071,6 +4073,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
             preferences=preferences_repository,
             nsfw_mode_service=nsfw_mode_service,
         )
+    _failover_image_target = active_image_provider if isinstance(active_image_provider, PreferenceBackedActiveImageProvider) else None
     video_profile_registry = _build_video_profile_registry(
         settings=app_settings,
     )
@@ -4747,6 +4750,20 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         )
     else:
         runtime_settings_repository = InMemoryRuntimeSettingsRepository()
+    from kokoro_link.infrastructure.llm.circuit_breaker import (
+        ProviderCircuitBreaker,
+    )
+    provider_circuit_breaker = ProviderCircuitBreaker()
+    if _failover_llm_target is not None:
+        _failover_llm_target.set_failover_policy_source(
+            runtime_settings_repository=runtime_settings_repository,
+            circuit_breaker=provider_circuit_breaker,
+        )
+    if _failover_image_target is not None:
+        _failover_image_target.set_failover_policy_source(
+            runtime_settings_repository=runtime_settings_repository,
+            circuit_breaker=provider_circuit_breaker,
+        )
     # G0: built here because this is the first point where the KV repository and
     # the holder are both in scope. Shared verbatim by the admin write path
     # (local convergence) and the cross-process refresher (remote convergence).
@@ -7045,6 +7062,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
     )
 
     return ServiceContainer(
+        provider_circuit_breaker=provider_circuit_breaker,
         character_service=character_service,
         chat_service=chat_service,
         goal_service=goal_service,

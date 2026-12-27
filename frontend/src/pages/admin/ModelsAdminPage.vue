@@ -5,6 +5,7 @@ import { notification } from 'ant-design-vue'
 import { listProviders } from '@/utils/api/system'
 import FeatureModelsPicker from '@/components/FeatureModelsPicker.vue'
 import NsfwModeTargetSetting from '@/components/NsfwModeTargetSetting.vue'
+import FailoverPolicySetting from '@/components/FailoverPolicySetting.vue'
 import AdminScopeSelector from '@/components/admin/AdminScopeSelector.vue'
 import { UiCard, UiBadge } from '@/components/ui'
 
@@ -55,6 +56,19 @@ onMounted(async () => {
       </template>
 
       <NsfwModeTargetSetting
+        :providers="providers"
+        :providers-loaded="providersLoaded"
+      />
+    </UiCard>
+
+    <UiCard size="lg">
+      <template #header>
+        <h2 class="models-admin__card-title">
+          {{ t('failoverPolicy.title') }}
+        </h2>
+      </template>
+
+      <FailoverPolicySetting
         :providers="providers"
         :providers-loaded="providersLoaded"
       />

@@ -47,8 +47,18 @@ from kokoro_link.application.services.scoped_preferences import (
     get_preference_with_user_fallback,
 )
 from kokoro_link.domain.entities.character import Character
+from kokoro_link.application.services.failover_policy_store import (
+    read_image_failover_policy,
+)
+from kokoro_link.infrastructure.image.failover_provider import (
+    FailoverImageProvider,
+    ImageFailoverCandidate,
+)
 from kokoro_link.infrastructure.image.profile_registry import (
     ImageProfileRegistry,
+)
+from kokoro_link.infrastructure.llm.circuit_breaker import (
+    ProviderCircuitBreaker,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,10 +73,24 @@ class PreferenceBackedActiveImageProvider(ActiveImageProviderPort):
         registry: ImageProfileRegistry,
         preferences: PreferencesRepositoryPort,
         nsfw_mode_service: NsfwModeService | None = None,
+        runtime_settings_repository=None,
+        circuit_breaker: ProviderCircuitBreaker | None = None,
     ) -> None:
         self._registry = registry
         self._preferences = preferences
         self._nsfw_mode_service = nsfw_mode_service
+        self._runtime_settings_repository = runtime_settings_repository
+        self._circuit_breaker = circuit_breaker
+
+    def set_failover_policy_source(
+        self,
+        *,
+        runtime_settings_repository,
+        circuit_breaker: ProviderCircuitBreaker | None = None,
+    ) -> None:
+        self._runtime_settings_repository = runtime_settings_repository
+        if circuit_breaker is not None:
+            self._circuit_breaker = circuit_breaker
 
     def has_registered_profiles(self) -> bool:
         return bool(self._registry.profile_ids)
@@ -90,7 +114,13 @@ class PreferenceBackedActiveImageProvider(ActiveImageProviderPort):
             return None
         provider = self._registry.resolve(profile_id)
         if provider is not None:
-            return provider
+            return await self._maybe_wrap_sfw_failover(
+                provider,
+                primary_profile_id=profile_id,
+                feature_key=feature_key,
+                character=character,
+                content_mode=content_mode,
+            )
         # Stale preference (profile renamed/removed) — fall back to the
         # registry's first profile so generation keeps working until the
         # operator fixes the picker.
@@ -104,6 +134,68 @@ class PreferenceBackedActiveImageProvider(ActiveImageProviderPort):
         if fallback_id is None:
             return None
         return self._registry.resolve(fallback_id)
+
+    async def _maybe_wrap_sfw_failover(
+        self,
+        primary: ImageProviderPort,
+        *,
+        primary_profile_id: str,
+        feature_key: str | None,
+        character: Character | None,
+        content_mode: str | None,
+    ) -> ImageProviderPort:
+        """Wrap SFW image profiles with optional retry + backup chain (I-07/I-43).
+
+        Strictly skipped on NSFW mode/content so an NSFW prompt NEVER leaks
+        to a normal image profile.
+        """
+        repo = self._runtime_settings_repository
+        if repo is None:
+            return primary
+        normalized_mode = (
+            content_mode.strip().lower()
+            if isinstance(content_mode, str) and content_mode.strip()
+            else None
+        )
+        if normalized_mode == CONTENT_MODE_NSFW:
+            return primary
+        if normalized_mode != CONTENT_MODE_NORMAL:
+            active_nsfw = await self._read_nsfw_target(character=character)
+            if active_nsfw is not None:
+                return primary
+        policy = await read_image_failover_policy(repo)
+        if not policy.enabled:
+            return primary
+        raw_chain: list[str] = []
+        if feature_key and feature_key in policy.feature_chains:
+            raw_chain.extend(policy.feature_chains[feature_key])
+        raw_chain.extend(policy.global_chain)
+        candidates: list[ImageFailoverCandidate] = [
+            ImageFailoverCandidate(profile_id=primary_profile_id, provider=primary),
+        ]
+        seen: set[str] = {primary_profile_id}
+        for pid in raw_chain:
+            if pid in seen:
+                continue
+            if self._registry.get_profile(pid) is None:
+                continue
+            fb = self._registry.resolve(pid)
+            if fb is None:
+                continue
+            seen.add(pid)
+            candidates.append(ImageFailoverCandidate(profile_id=pid, provider=fb))
+        if len(candidates) <= 1 and not policy.retry_same_once:
+            return primary
+        breaker = self._circuit_breaker
+        if breaker is None:
+            breaker = ProviderCircuitBreaker()
+            self._circuit_breaker = breaker
+        return FailoverImageProvider(
+            candidates=candidates,
+            circuit_breaker=breaker,
+            feature_key=feature_key,
+            retry_same_once=policy.retry_same_once,
+        )
 
     async def resolve_profile_id(
         self,
