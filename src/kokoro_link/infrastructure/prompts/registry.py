@@ -48,6 +48,7 @@ _TEMPLATE_TITLES = {
     "dialogue/checkpoint_merge": "對話檢查點合併", "dialogue/nsfw_safe_summary": "限制級訊息安全摘要",
     "dialogue/summarizer": "對話摘要",
     "feed/comment_reply": "LumeGram 留言回覆規則", "feed/composer": "LumeGram 貼文生成規則",
+    "feed/netizen_comments": "LumeGram AI 路人圍觀留言", "feed/netizen_reply": "LumeGram AI 路人回覆",
     "feed/video_first_frame": "短影片首幀規劃", "feed/video_storyboard": "短影片分鏡規則",
     "fusion/adapt_operator_observer": "融合劇情操作者觀察改編", "fusion/adapt_operator_unchanged": "融合劇情操作者原樣改編",
     "fusion/adapt_operator_write_in": "融合劇情操作者寫入改編", "fusion/adapt_to_arc": "融合劇情轉故事線",

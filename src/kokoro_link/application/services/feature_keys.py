@@ -284,6 +284,12 @@ Phase B: scheduler-tick driven, fires only when the character is not
 high-busy and within the per-day cap. Independent budget from
 ``feed_compose`` so a heavy reply day can't block fresh posts."""
 
+FEATURE_FEED_NETIZEN_COMMENTS = "feed_netizen_comments"
+"""I-58: generates 2-4 AI passerby/netizen comments under a public LumeGram post."""
+
+FEATURE_FEED_NETIZEN_REPLY = "feed_netizen_reply"
+"""I-58: replies in-character as a specific AI netizen on a LumeGram thread."""
+
 FEATURE_ACTIVITY_AFTERMATH = "activity_aftermath"
 """Per-schedule-activity emotional residue judge. Runs at memorialisation
 time on each completed activity — reads persona + activity + companions
@@ -660,6 +666,8 @@ GLOBAL_FEATURE_KEYS: tuple[str, ...] = (
     FEATURE_ARC_CONTINUATION_DRAFT,
     FEATURE_FEED_COMPOSE,
     FEATURE_FEED_COMMENT_REPLY,
+    FEATURE_FEED_NETIZEN_COMMENTS,
+    FEATURE_FEED_NETIZEN_REPLY,
     FEATURE_VIDEO_STORYBOARD,
     FEATURE_ACTIVITY_AFTERMATH,
     FEATURE_SCHEDULE_WEATHER_DRIFT,
@@ -775,6 +783,8 @@ FEATURE_LABELS: dict[str, str] = {
     FEATURE_ARC_CONTINUATION_DRAFT: "ArcSeries next-season draft",
     FEATURE_FEED_COMPOSE: "動態貼文撰寫",
     FEATURE_FEED_COMMENT_REPLY: "動態留言回覆",
+    FEATURE_FEED_NETIZEN_COMMENTS: "動態牆：AI 路人圍觀留言",
+    FEATURE_FEED_NETIZEN_REPLY: "動態牆：AI 路人樓中樓回覆",
     FEATURE_VIDEO_STORYBOARD: "短影片：起始圖分鏡撰寫",
     FEATURE_ACTIVITY_AFTERMATH: "行程情緒尾韻",
     FEATURE_SCHEDULE_WEATHER_DRIFT: "行程天氣脫節矯正",
@@ -975,6 +985,8 @@ FEATURE_GROUP_MEMBERS: dict[str, tuple[str, ...]] = {
         FEATURE_PROMPT_MATERIAL_DIGEST,
         FEATURE_REGISTER_PROFILE,
         FEATURE_SILLYTAVERN_NORMALIZE,
+        FEATURE_FEED_NETIZEN_COMMENTS,
+        FEATURE_FEED_NETIZEN_REPLY,
     ),
     FEATURE_GROUP_LONGFORM_STORY: (
         FEATURE_FUSION_STORY,

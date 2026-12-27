@@ -29,6 +29,7 @@ import { useAuth } from '@/composables/useAuth'
 import { useLocale } from '@/composables/useLocale'
 import { useTimezone } from '@/composables/useTimezone'
 import { formatDate, formatRelativeTime } from '@/i18n/formatters'
+import FeedNetizenComments from './FeedNetizenComments.vue'
 
 // 浮窗底下的圖說長度上限——貼文本文可以很長，塞整篇進浮窗底部只會蓋住圖片。
 // 40（alt 用的長度）是給無障礙工具聽的摘要，圖說是給看得到畫面的人讀的，
@@ -501,6 +502,7 @@ function formatRelative(iso: string): string {
           </li>
         </ul>
       </section>
+      <FeedNetizenComments :post-id="post.id" :character-name="characterName" />
     </div>
 
     <!-- 「開原圖／另存」浮窗自己保留（右上角工具列），這裡只負責開關與集合。 -->

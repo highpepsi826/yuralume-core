@@ -1361,6 +1361,7 @@ class ServiceContainer:
     feed_comment_reply_service: FeedCommentReplyService | None = None
     feed_reaction_memorializer: FeedReactionMemorializer | None = None
     feed_event_bus: FeedEventBus | None = None
+    feed_netizen_service: object | None = None
     provider_circuit_breaker: object | None = None
     # Phase 4 realtime outbox (§7.1). All three are set ONLY under
     # YURALUME_REALTIME_BACKEND=postgres with a database, and only on the api
@@ -5792,6 +5793,17 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         feed_video_job_service,
         deferred_pipeline_possible=video_jobs_possible,
     )
+    from kokoro_link.application.services.feed_netizen_service import (
+        FeedNetizenService,
+    )
+    feed_netizen_service = FeedNetizenService(
+        active_llm=active_llm_provider,
+        runtime_settings_repository=runtime_settings_repository,
+        clock=clock,
+        cloud_billing_active=bool(app_settings.cloud.active),
+        allow_character_reply=True,
+    )
+    feed_composer_service.set_feed_netizen_service(feed_netizen_service)
     # KB8 — one ledger writer shared by the feed's three read signals
     # (the exposure report, a like, a comment). One instance because
     # "the player has now read this" is one fact about one deployment,
@@ -7199,6 +7211,7 @@ def build_container(settings: AppSettings | None = None) -> ServiceContainer:
         feed_comment_service=feed_comment_service,
         memory_disclosure_service=memory_disclosure_service,
         feed_composer_service=feed_composer_service,
+        feed_netizen_service=feed_netizen_service,
         feed_video_job_service=feed_video_job_service,
         pending_feed_video_repository=pending_feed_video_repository,
         feed_comment_reply_service=feed_comment_reply_service,

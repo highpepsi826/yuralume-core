@@ -413,6 +413,7 @@ class FeedComposerService:
             account_runtime_profile_resolver
             or PermissiveAccountRuntimeProfileResolver()
         )
+        self._feed_netizen_service = None
         self._account_runtime_usage_repository = account_runtime_usage_repository
         self._character_repository = character_repository
         # AP4: the only credit spend in this service, and the only one in the
@@ -431,6 +432,10 @@ class FeedComposerService:
         # exist, so the tick must not spend a query looking for one — see
         # ``_has_video_in_flight``.
         self._deferred_video_possible = False
+
+    def set_feed_netizen_service(self, service) -> None:
+        """Attach optional fail-soft AI netizen comment generator (I-58)."""
+        self._feed_netizen_service = service
 
     def set_usage_recorder(self, recorder: UsageEventRecorderPort | None) -> None:
         self._usage_recorder = recorder
@@ -2401,6 +2406,24 @@ class FeedComposerService:
                 "feed event bus publish failed character=%s post=%s",
                 post.character_id, post.id,
             )
+        netizen_svc = getattr(self, "_feed_netizen_service", None)
+        if netizen_svc is not None:
+            try:
+                char_repo = getattr(self, "_characters", None) or getattr(self, "_character_repo", None)
+                character = await char_repo.get(post.character_id) if char_repo is not None else None
+                if character is not None:
+                    await netizen_svc.generate_for_post(
+                        post=post,
+                        character=character,
+                        is_background=True,
+                    )
+            except Exception:
+                _LOGGER.debug(
+                    "feed netizen auto-generation failed character=%s post=%s",
+                    post.character_id,
+                    post.id,
+                    exc_info=True,
+                )
 
     # ------------------------------------------------------------------
     # Self-memorialisation

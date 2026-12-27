@@ -58,6 +58,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from kokoro_link.api.dependencies import (
+    ensure_character_id_owned_by_user,
     ensure_owned_character_id,
     get_container,
     get_current_user,
@@ -687,6 +688,230 @@ async def delete_feed_comment(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Cannot delete another user's comment",
         )
+
+
+# ------------------------------------------------------------------
+# I-58: AI netizen / passerby comments (isolated KV, zero migration)
+# ------------------------------------------------------------------
+
+
+class FeedNetizenSettingsPayload(BaseModel):
+    enabled: bool = False
+
+
+class NetizenReplyResponse(BaseModel):
+    id: str
+    author: str
+    is_player: bool
+    to: str
+    text: str
+    created_at: str
+
+
+class NetizenCommentResponse(BaseModel):
+    id: str
+    author: str
+    handle_hint: str
+    text: str
+    likes: int
+    character_reply: str
+    replies: list[NetizenReplyResponse] = Field(default_factory=list)
+
+
+class PostNetizenThreadResponse(BaseModel):
+    post_id: str
+    generated_at: str = ""
+    world_mode: str = "modern"
+    enabled: bool = False
+    comments: list[NetizenCommentResponse] = Field(default_factory=list)
+
+
+class CreateNetizenReplyPayload(BaseModel):
+    text: str = Field(..., min_length=1, max_length=500)
+
+
+def _thread_to_response(post_id: str, thread, *, enabled: bool) -> PostNetizenThreadResponse:
+    if thread is None:
+        return PostNetizenThreadResponse(post_id=post_id, enabled=enabled)
+    return PostNetizenThreadResponse(
+        post_id=thread.post_id,
+        generated_at=thread.generated_at,
+        world_mode=thread.world_mode,
+        enabled=enabled,
+        comments=[
+            NetizenCommentResponse(
+                id=c.id,
+                author=c.author,
+                handle_hint=c.handle_hint,
+                text=c.text,
+                likes=c.likes,
+                character_reply=c.character_reply,
+                replies=[
+                    NetizenReplyResponse(
+                        id=r.id,
+                        author=r.author,
+                        is_player=r.is_player,
+                        to=r.to,
+                        text=r.text,
+                        created_at=r.created_at,
+                    )
+                    for r in c.replies
+                ],
+            )
+            for c in thread.comments
+        ],
+    )
+
+
+def _require_netizen_service(container: ServiceContainer):
+    svc = getattr(container, "feed_netizen_service", None)
+    if svc is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Feed netizen service not configured",
+        )
+    return svc
+
+
+@router.get(
+    "/characters/{character_id}/feed/netizen-settings",
+    response_model=FeedNetizenSettingsPayload,
+)
+async def get_feed_netizen_settings(
+    character_id: str,
+    container: ServiceContainer = Depends(get_container),
+    current_user_id: str = Depends(get_current_user_id),
+) -> FeedNetizenSettingsPayload:
+    from kokoro_link.application.services.feed_netizen_store import (
+        read_feed_netizen_settings,
+    )
+    await ensure_character_id_owned_by_user(character_id, current_user_id, container)
+    repo = getattr(container, "runtime_settings_repository", None)
+    settings = await read_feed_netizen_settings(repo, character_id)
+    return FeedNetizenSettingsPayload(enabled=settings.enabled)
+
+
+@router.put(
+    "/characters/{character_id}/feed/netizen-settings",
+    response_model=FeedNetizenSettingsPayload,
+)
+async def put_feed_netizen_settings(
+    character_id: str,
+    payload: FeedNetizenSettingsPayload,
+    container: ServiceContainer = Depends(get_container),
+    current_user_id: str = Depends(get_current_user_id),
+) -> FeedNetizenSettingsPayload:
+    from kokoro_link.application.services.feed_netizen_store import (
+        FeedNetizenSettings,
+        write_feed_netizen_settings,
+    )
+    await ensure_character_id_owned_by_user(character_id, current_user_id, container)
+    repo = getattr(container, "runtime_settings_repository", None)
+    if repo is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="runtime settings store not wired",
+        )
+    saved = await write_feed_netizen_settings(
+        repo, character_id, FeedNetizenSettings(enabled=payload.enabled),
+    )
+    return FeedNetizenSettingsPayload(enabled=saved.enabled)
+
+
+@router.get(
+    "/feed/posts/{post_id}/netizen-comments",
+    response_model=PostNetizenThreadResponse,
+)
+async def get_post_netizen_comments(
+    post_id: str,
+    container: ServiceContainer = Depends(get_container),
+    current_user_id: str = Depends(get_current_user_id),
+) -> PostNetizenThreadResponse:
+    from kokoro_link.application.services.feed_netizen_store import (
+        read_feed_netizen_settings,
+        read_post_netizen_thread,
+    )
+    post = await _ensure_post_owner_or_404(container, post_id, current_user_id)
+    repo = getattr(container, "runtime_settings_repository", None)
+    settings = await read_feed_netizen_settings(repo, post.character_id)
+    thread = await read_post_netizen_thread(repo, post.character_id, post.id)
+    return _thread_to_response(post.id, thread, enabled=settings.enabled)
+
+
+@router.post(
+    "/feed/posts/{post_id}/netizen-comments/generate",
+    response_model=PostNetizenThreadResponse,
+)
+async def generate_post_netizen_comments(
+    post_id: str,
+    force: bool = Query(False),
+    container: ServiceContainer = Depends(get_container),
+    current_user_id: str = Depends(get_current_user_id),
+) -> PostNetizenThreadResponse:
+    from kokoro_link.application.services.feed_netizen_store import (
+        read_feed_netizen_settings,
+    )
+    post = await _ensure_post_owner_or_404(container, post_id, current_user_id)
+    svc = _require_netizen_service(container)
+    character = await container.character_service.get_character_entity(
+        post.character_id, user_id=current_user_id,
+    )
+    if character is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Character not found")
+    thread = await svc.generate_for_post(
+        post=post,
+        character=character,
+        force=force,
+        is_background=False,
+    )
+    repo = getattr(container, "runtime_settings_repository", None)
+    settings = await read_feed_netizen_settings(repo, post.character_id)
+    return _thread_to_response(post.id, thread, enabled=settings.enabled)
+
+
+@router.post(
+    "/feed/posts/{post_id}/netizen-comments/{comment_id}/replies",
+    response_model=PostNetizenThreadResponse,
+)
+async def reply_to_post_netizen_comment(
+    post_id: str,
+    comment_id: str,
+    payload: CreateNetizenReplyPayload,
+    container: ServiceContainer = Depends(get_container),
+    current_user_id: str = Depends(get_current_user_id),
+) -> PostNetizenThreadResponse:
+    from kokoro_link.application.services.feed_netizen_store import (
+        read_feed_netizen_settings,
+    )
+    post = await _ensure_post_owner_or_404(container, post_id, current_user_id)
+    svc = _require_netizen_service(container)
+    character = await container.character_service.get_character_entity(
+        post.character_id, user_id=current_user_id,
+    )
+    if character is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Character not found")
+    player_name = "玩家"
+    op_svc = getattr(container, "operator_profile_service", None)
+    if op_svc is not None:
+        try:
+            op = await op_svc.get_for_user(current_user_id)
+            if op is not None and getattr(op, "display_name", None):
+                player_name = str(op.display_name)
+        except Exception:
+            pass
+    try:
+        thread = await svc.reply_to_netizen(
+            post=post,
+            character=character,
+            comment_id=comment_id,
+            player_name=player_name,
+            text=payload.text,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    repo = getattr(container, "runtime_settings_repository", None)
+    settings = await read_feed_netizen_settings(repo, post.character_id)
+    return _thread_to_response(post.id, thread, enabled=settings.enabled)
 
 
 __all__ = ["router"]

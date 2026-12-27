@@ -12,6 +12,7 @@ import ConflictResponseSetting from './ConflictResponseSetting.vue'
 import IdentityCardSaveFromCharacter from './IdentityCardSaveFromCharacter.vue'
 import InitialRelationshipSettingsEditor from './InitialRelationshipSettingsEditor.vue'
 import CharacterReplyStylePanel from './CharacterReplyStylePanel.vue'
+import FeedNetizenSetting from './FeedNetizenSetting.vue'
 import PlayerPersonaNoteSetting from './PlayerPersonaNoteSetting.vue'
 import ProactiveMessageSetting from './ProactiveMessageSetting.vue'
 import SimpleVoicePicker from './SimpleVoicePicker.vue'
@@ -96,6 +97,17 @@ defineExpose({
   >
     <CharacterReplyStylePanel
       :key="`${character.id}:reply-style`"
+      :character-id="character.id"
+    />
+  </CollapsibleSection>
+
+  <CollapsibleSection
+    :title="t('feedNetizens.sectionTitle')"
+    :hint="t('feedNetizens.sectionHint')"
+    :default-open="false"
+  >
+    <FeedNetizenSetting
+      :key="`${character.id}:feed-netizens`"
       :character-id="character.id"
     />
   </CollapsibleSection>
