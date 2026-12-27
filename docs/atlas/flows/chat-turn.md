@@ -51,6 +51,8 @@ sources:
   - src/kokoro_link/infrastructure/persistence/sa_conversation_repository.py
   - src/kokoro_link/infrastructure/persistence/models.py
   - src/kokoro_link/application/services/turn_undo_service.py
+  - src/kokoro_link/application/services/turn_undo/registry.py
+  - src/kokoro_link/application/services/turn_undo/steps/schedule.py
   - src/kokoro_link/domain/services/mirrored_message_dedup.py
   - frontend/src/utils/scheduleParticipants.ts
   - frontend/src/components/SchedulePanel.vue
@@ -195,6 +197,8 @@ symbols:
   - src/kokoro_link/infrastructure/memory/clustering.py::cluster_by_similarity
   - src/kokoro_link/contracts/due_jobs.py::MEMORY_CONSOLIDATION_KIND
   - src/kokoro_link/application/services/turn_undo_service.py::undo_last_turn
+  - src/kokoro_link/application/services/turn_undo/registry.py::UNDO_STEPS
+  - src/kokoro_link/application/services/turn_undo/steps/schedule.py::ScheduleRestoreStep
   - src/kokoro_link/domain/services/mirrored_message_dedup.py::dedupe_mirrored_messages
   - src/kokoro_link/domain/services/mirrored_message_dedup.py::dedupe_unified_display_messages
   - frontend/src/utils/scheduleParticipants.ts::isSharedWithOperator
@@ -254,6 +258,7 @@ symbols:
   - src/kokoro_link/application/services/self_repetition_store.py::read_shared_self_repetition_hint
   - src/kokoro_link/contracts/llm.py::SamplingOverrides
   - src/kokoro_link/infrastructure/diversity/reply_evidence.py::detect_overused_phrase_habits
+  - src/kokoro_link/infrastructure/diversity/reply_evidence.py::_user_mirroring_evidence_lines
   - src/kokoro_link/infrastructure/prompt/state_tone.py::affection_tone
   - src/kokoro_link/infrastructure/prompt/state_tone.py::energy_tone
   - src/kokoro_link/application/services/operator_persona_service.py::OperatorPersonaService
@@ -876,6 +881,7 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
 - **同場外部通道入站／出站與雙向原生斜體（I-40，實作於 2026-12-13）**：`MessagingDispatcher.handle_inbound` 依 `account.is_stage` 分流——`stage` 帳號建立 `PresenceFrame.external_stage(platform=...)`（`ChatSurface.WEB_STAGE`、`PLAYER_DECLARED`），使 `_presence_frame_uses_texting_style` 回傳 `False`（完整同場 `*動作*` 語境並於 `chat_service.py` 略過 `busy-defer`），並建立 `Conversation(source=f"{account.platform.value}_stage")` 納入 `I-39` 統一時間軸。入站前先由 `telegram/parser.py::_apply_italic_entities`（以 UTF-16 code-unit offset 換算）或 `outbound_message_segments.py::normalize_whatsapp_stage_italics` 將平台原生斜體轉回正規 `*action*`；資料庫回覆維持 `*action*`；出站由 `prepare_stage_outbound_messages` 取代 `segment_outbound_message`，不呼叫 `strip_action_narration()` 也不按空行拆段（僅在超過平台上限如 Telegram 4,096 字元時依段落切塊），轉為 Telegram `parse_mode="HTML"`（獨立整行動作採原生 `<blockquote><i>action</i></blockquote>`、同行行內動作採 `<i>（action）</i>`，並於 `TelegramAdapter` 遇 400 解析失敗自動去標籤純文字重試，且 `outbound_deliveries.py` 支援 `parse_mode` 序列化重試）或 WhatsApp `_action_`；另 `TelegramAdapter.get_updates` 設 `max(30s, timeout_seconds + 15s)` timeout 並配合 `TelegramPollingService` 連續第 2 次傳輸失敗才寫入 `polling_last_error`。一般 `messaging` 帳號維持 `segment_outbound_message` 剝離與多氣泡拆段不變。
 - **同場帳號主動訊息隔離**：`proactive_delivery/eligible_binding.py::list_eligible_proactive_bindings` 略過 `account.is_stage` 帳號，防止同場通道劫持手機語氣的主動推播或排程約定提醒。
 - **撤回單一對話限制與跨通道扇出鏡像去重（查證於 c23c8a7，2026-12-12）**：`TurnUndoService.undo_last_turn(conversation_id)` 只會讀取並回滾該單一 `conversation_id` 的最新一筆 journal，不感知其他通道上更新的回合；另 `mirrored_message_dedup.py::dedupe_mirrored_messages` 會在 10 分鐘（`DEFAULT_MIRROR_WINDOW`）內合併相同 `(role, kind, normalized_text, attachment_urls)` 的跨通道扇出鏡像，且固定保留**最早**那一筆以確保 checkpoint 游標一致。
+- **`TurnUndoService` 20 步回滾範圍與已知缺口（查證於 3191f7d，2026-12-27）**：`registry.py::UNDO_STEPS` 依序執行 20 步 fail-soft 回滾——首步 `TombstoneStep` 立墓碑阻斷 in-flight `post_turn`，整份還原 `goals`／當日 `prev_daily_schedule`（`ScheduleRestoreStep`）／`CharacterState`／active arc，並依 anchor（`turn_record_id`）優先＋時間窗清除 `scheduled_promise`／`pending_follow_ups`、`memory_items`、`open_loops`、`character_encounter_intents` 與 `material_digest_cache`；但**不會**回滾明天以後的跨日 `DailySchedule` 行程格（快照僅含當日，而 `reconcile_commitment_adjustments` 可跨日異動）、`deferred_intents`，以及外部副作用（已寫入 `uploads/` 的圖片檔、已發送至第三方通道的訊息、與刻意保留的 `turn_records`／計費紀錄）。
 
 ## 開放話題追蹤（Open-Loop Persistence，I-35 Phase 2B / A2）（查證於 2026-12-13）
 
@@ -892,6 +898,7 @@ PF-14 §13.2 之後，主動訊息那條也把原始近期對話餵給剖析器�
   - **手動 UI 切換（Part 3）**：`POST`/`PATCH /api/v1/characters/{character_id}/schedule/activities` 支援 `shared_with_operator`（`ScheduleAdjustment.clear_operator_involvement` 顯式清除 operator ref 並保留其他角色／NPC 參與者），玩家側邊欄 `PlayerScheduleCard.vue` 與後台 `SchedulePanel.vue` 新增／編輯表單皆提供「和我一起」勾選框（`manual=True`，不觸發自動橋接／跨日同步且維持 `memorialized` 保護）。
 - **`prompt_material_digest` 時區與未來節拍（`PF-24`，Phase 1 已修於 2026-12-19，by Antigravity）**：`chat_service.py::_digest_emotion_lines` 與 `_digest_feed_lines` 現已依 `_operator_timezone(operator)` 轉為本地時區後再 `.isoformat(timespec="minutes")`；`_digest_story_arc_lines` 已移除未來 `upcoming_arc_beats`，僅保留 `arc.title` 與 `arc.premise`。
 - **`self_repetition` 審稿員重構、TTL／次數衰減與主動訊息解耦（`I-45` Phase F 已實作，2026-12-20，by Antigravity）**：針對 `1e5690a` 查證之單側視野與無衰減問題，現已改為 `chat_service.py::_do_repetition_check` 傳入成對 `recent_messages` 與角色 `speaking_style` 給 `LLMSelfRepetitionExtractor.extract`；`data/prompts/self_repetition/extractor.txt` 已移除寵物／話題限制並明禁字數上限與強制單句；`self_repetition_store.py` 改存 JSON（`45 分鐘 TTL` ＋ `remaining_uses=2`，舊版純文字自動忽略）；聊天側 `_render_self_repetition_hint_block` 標示「回應本輪訊息／圖片／打趣永遠優先」；**即時聊天維持不抽卡**。主動訊息側已完全解耦聊天室 `self_rep_hint`（見 `proactive-message.md`）。
+- **聊天反鏡像／反鸚鵡學舌（`I-45` Phase H，選項 A，2026-12-27，by Antigravity）**：為防止角色照抄玩家開場笑聲／語助詞、換主詞複讀對稱句構與複製同款 emoji（同時避免過度約束造成「不做不錯」縮短回覆），採三層正向優先＋保守門檻：(1) `character_identity.py::render_character_voice_anchor_lines(..., include_anti_mirroring=True)` 僅於聊天路徑（`sections/dialogue.py::_render_character_voice_anchor_block`）追加尾端提醒，主動訊息維持 `False`；`chat/instructions_footer_style.txt` 與 `prose_naturalness.py::PROSE_NATURALNESS_LINES` 第 5 條同步擴充且明寫「維持原本篇幅與熱度」（不動創作層）；(2) `reply_evidence.py::_user_mirroring_evidence_lines` 掃描近 4 組相鄰 `(USER, ASSISTANT)` 對話對（跳過 `<= 6` 字極短句，去 `*動作*` 前綴），僅於 `>= 2` 組命中開場／換主詞句構重疊或同款 emoji 時輸出中性提醒；(3) `data/prompts/self_repetition/extractor.txt` 新增第 4 類鏡像覆誦檢查，保留既有反縮句護欄。
 - **互動熱度表截斷與里程碑迴圈（`PF-25`，Phase 1 已修於 2026-12-19，by Antigravity）**：`interaction_strength_calculator.py::InteractionStrengthCalculator` 現已改查 `MessageRow`（join `ConversationRow`，`role='user'`），不再受 `sa_turn_journal_repository.py::SaTurnJournalRepository.prune_for_conversation(keep=5)` 截斷影響；`relationship_milestone_service.py::RelationshipMilestoneService._latest_band` 現掃描最近 50 筆 `RELATIONSHIP_MILESTONE` 直到找到最新含 `band:` tag 之列。
 - **視角規則、品質守門與記憶排序（`PF-27`，Phase 3 已修於 2026-12-19，by Antigravity）**：`dialogue.py::_render_response_format_instruction` stage 分支已明確要求 `*...*` 動作／感官描寫使用第一人稱「我」（`messaging` 分支不變）；`novelty_gate/gate.txt` 已加入直接問句與親密情感延續豁免，且 `chat_service.py::_reply_quality_risk_score` 將非衝突語域下的 `emotional_intensity` 權重調為 `0.70`；`infrastructure/memory/ranker.py::rank_hybrid` 支援 `reserved_recent_slots=2`（24h、`salience >= 0.70`），配合 `_MEMORY_PROMPT_TOP_K=10` 保留原 8 格語意贏家＋2 格近 24h 高顯著度保底。
 - **人設錨點、狀態語氣、`phrase_habit` 過濾與 `operator_persona` 渲染期剝離（`I-45` Phase G 已實作，2026-12-20，by Antigravity）**：`sections/order.py::SECTION_ORDER` 於 `latest_user_message` 與 `instructions_footer` 之間新增 volatile 區塊 `character_voice_anchor`（`dialogue.py::_character_voice_anchor` 委派共用 `character_identity.py::render_character_voice_anchor_lines`，僅讀 `personality` 與 `speaking_style`，不觸及 `CharacterDisposition` 且不動 stable prefix）；`state_tone.py::affection_tone(>=80)` 與 `energy_tone(>=70)` 已去模板化改回角色中立描述；`llm_phrase_habit_extractor.py::is_filtered_phrase_habit` 已擴充為 5 類防自我污染過濾並收斂 `_build_prompt`（寧缺勿濫、移除動作小癖好），且 `chat_service.py::_load_phrase_habit_lines` 預讀上限調為 `25`；`PROSE_NATURALNESS_LINES` 新增第 5 條（僅聊天／主動，含文青「卻像／彷彿」反差比喻與「感嘆＋比喻＋你會不會…」三段式約束，不動創作層）；`OperatorPersonaService` 透過 `_clean_persona_value_for_prompt` 於渲染期剝離尾端免責附註（不改寫資料庫、空值回退原值），同步收斂 `persona/extractor.txt`、`consolidator.txt` 與 `schedule/planner.txt` rule 10。

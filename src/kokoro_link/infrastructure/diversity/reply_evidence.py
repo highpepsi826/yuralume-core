@@ -21,6 +21,28 @@ _BINARY_CHOICE_RE = re.compile(r"還是[^。！\n]{1,25}[？?]")
 _TRACKED_PARTICLES = ("啦", "喔", "哦", "呢", "嘛")
 _COOLDOWN_OVERUSE_RATIO = 0.35
 _COOLDOWN_MIN_SAMPLES = 3
+_MIRROR_MAX_PAIRS = 4
+_MIRROR_MIN_USER_CHARS = 7
+_MIRROR_LAUGHTER_RE = re.compile(
+    r"^(哈{2,}|呵{2,}|嘻{2,}|嘿{2,}|噗+|笑死|欸+|哎呀|唉+|哇+|天啊|不是吧)",
+)
+_MIRROR_EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+_MIRROR_SWAPPED_STEMS: tuple[tuple[str, str], ...] = (
+    ("你這樣", "我這樣"),
+    ("妳這樣", "我這樣"),
+    ("你怎麼", "我怎麼"),
+    ("妳怎麼", "我怎麼"),
+    ("你都", "我都"),
+    ("妳都", "我都"),
+    ("你每次", "我每次"),
+    ("妳每次", "我每次"),
+    ("你根本", "我根本"),
+    ("妳根本", "我根本"),
+    ("你竟然", "我竟然"),
+    ("妳竟然", "我竟然"),
+    ("你居然", "我居然"),
+    ("妳居然", "我居然"),
+)
 
 
 async def build_reply_diversity_evidence(
@@ -34,11 +56,14 @@ async def build_reply_diversity_evidence(
 ) -> ReplyDiversityEvidence:
     raw_assistant_lines = _recent_raw_assistant_lines(recent_messages)
     assistant_lines = [" ".join(line.split()) for line in raw_assistant_lines]
-    cadence_lines = _cadence_evidence_lines(
-        raw_assistant_lines,
-        operator_address=operator_address,
-        is_stage=is_stage,
-        is_texting=is_texting,
+    cadence_lines = (
+        *_cadence_evidence_lines(
+            raw_assistant_lines,
+            operator_address=operator_address,
+            is_stage=is_stage,
+            is_texting=is_texting,
+        ),
+        *_user_mirroring_evidence_lines(recent_messages),
     )
     metadata: dict[str, object] = {}
     max_similarity: float | None = None
@@ -200,6 +225,109 @@ def _cadence_evidence_lines(
                 "本輪可依角色性格多給一點具體反應或留出延續空間。",
             )
 
+    return tuple(notes)
+
+
+def _spoken_compact(text: str) -> str:
+    return "".join(ch for ch in text if ch.isalnum())
+
+
+def _mirror_bigrams(text: str) -> set[str]:
+    compact = _spoken_compact(text)
+    if len(compact) < 2:
+        return set()
+    return {compact[i : i + 2] for i in range(len(compact) - 1)}
+
+
+def _swap_pronouns(text: str) -> str:
+    return text.translate(str.maketrans({"你": "我", "妳": "我", "我": "你"}))
+
+
+def _extract_mirror_opener(text: str) -> str | None:
+    stripped = _strip_leading_actions(text).lstrip()
+    match = _MIRROR_LAUGHTER_RE.match(stripped)
+    if match:
+        token = match.group(1)
+        if token[0] in ("哈", "呵", "嘻", "嘿", "噗", "欸", "唉", "哇"):
+            return f"laugh:{token[0]}"
+        return f"interj:{token}"
+    compact = _spoken_compact(stripped)
+    if len(compact) >= 3:
+        return f"prefix:{compact[:3]}"
+    return None
+
+
+def _extract_emojis(text: str) -> set[str]:
+    cleaned = text.replace("\ufe0f", "")
+    return set(_MIRROR_EMOJI_RE.findall(cleaned))
+
+
+def _user_mirroring_evidence_lines(
+    recent_messages: Sequence[Message],
+) -> tuple[str, ...]:
+    """Detect repeated parroting of the user's opener, clause skeleton, or emojis.
+
+    Conservative anti-contraction policy (I-45 Phase H, Option A):
+    - Inspects up to the latest 4 adjacent ``(USER, ASSISTANT)`` pairs.
+    - Skips short user turns (``<= 6`` compact alnum/CJK chars).
+    - Emits neutral, positive-first guidance ONLY when at least 2 pairs hit.
+    """
+    pairs: list[tuple[str, str]] = []
+    idx = len(recent_messages) - 1
+    while idx >= 1 and len(pairs) < _MIRROR_MAX_PAIRS:
+        curr = recent_messages[idx]
+        prev = recent_messages[idx - 1]
+        if curr.role is MessageRole.ASSISTANT and prev.role is MessageRole.USER:
+            u_text = (prev.content or "").strip()
+            a_text = (curr.content or "").strip()
+            if u_text and a_text and len(_spoken_compact(u_text)) >= _MIRROR_MIN_USER_CHARS:
+                pairs.append((u_text, a_text))
+            idx -= 2
+            continue
+        idx -= 1
+    if len(pairs) < 2:
+        return ()
+
+    opener_hits = 0
+    skeleton_hits = 0
+    emoji_hits = 0
+    for u_text, a_text in pairs:
+        a_spoken = _strip_leading_actions(a_text).lstrip()
+        u_opener = _extract_mirror_opener(u_text)
+        a_opener = _extract_mirror_opener(a_spoken)
+        if u_opener is not None and u_opener == a_opener:
+            opener_hits += 1
+
+        u_emojis = _extract_emojis(u_text)
+        a_emojis = _extract_emojis(a_spoken)
+        if u_emojis and (u_emojis & a_emojis):
+            emoji_hits += 1
+
+        u_bigrams = _mirror_bigrams(u_text)
+        if len(u_bigrams) >= 5:
+            a_swapped_bigrams = _mirror_bigrams(_swap_pronouns(a_spoken))
+            overlap = len(u_bigrams & a_swapped_bigrams) / len(u_bigrams)
+            u_head = _spoken_compact(u_text)[:18]
+            a_head = _spoken_compact(a_spoken)[:18]
+            stem_hit = any(
+                u_stem in u_head and a_stem in a_head
+                for u_stem, a_stem in _MIRROR_SWAPPED_STEMS
+            )
+            if overlap >= 0.45 or (stem_hit and overlap >= 0.25):
+                skeleton_hits += 1
+
+    notes: list[str] = []
+    if opener_hits >= 2 or skeleton_hits >= 2:
+        notes.append(
+            "近期連續多輪回覆與對方當輪的開場詞或句式骨架高度相近；"
+            "本輪維持原本熱度與篇幅，直接用角色自己的反應、吐槽或延伸切入，"
+            "不要像回音一樣照搬對方的開頭或換主詞複述原句。",
+        )
+    if emoji_hits >= 2:
+        notes.append(
+            "近期連續多輪複製了對方剛用過的同款 emoji；"
+            "本輪維持原本對話熱度，依角色自身習慣決定是否使用或改用角色自己的表達方式。",
+        )
     return tuple(notes)
 
 

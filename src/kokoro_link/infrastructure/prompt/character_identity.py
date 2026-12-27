@@ -16,11 +16,18 @@ _MAX_VOICE_PERSONALITY_CHARS = 80
 _MAX_VOICE_STYLE_CHARS = 140
 
 
-def render_character_voice_anchor_lines(character: Character) -> list[str]:
+def render_character_voice_anchor_lines(
+    character: Character,
+    *,
+    include_anti_mirroring: bool = False,
+) -> list[str]:
     """Return a compact 2-line voice anchor for chat & proactive generation tails.
 
     Reads only ``personality`` and ``speaking_style`` — never reads
     ``CharacterDisposition`` (LLM-first boundary, see ``sections/identity.py``).
+    When ``include_anti_mirroring=True`` (chat surface only), appends one
+    positive-first anti-mirroring line so the model keeps length and warmth
+    without parroting the player's opener, clause skeleton, or emojis.
     """
 
     personality_items = [
@@ -40,10 +47,15 @@ def render_character_voice_anchor_lines(character: Character) -> list[str]:
         parts.append(f"說話風格「{style}」")
     if not parts:
         return []
-    return [
+    lines = [
         "回應前對齊角色本色（不要滑向泛用暖男／甜美客服腔，也不必硬演標籤）：",
         f"- {'；'.join(parts)}",
     ]
+    if include_anti_mirroring:
+        lines.append(
+            "- 接住對方的玩笑、情緒或話題時，直接用你這個角色會有的反應、吐槽、反虧或延伸來回，維持原本的篇幅與熱度；別像回音一樣複製對方本輪開頭的笑聲／語助詞、換個主詞照講原句骨架，或跟著複製剛用過的 emoji。"
+        )
+    return lines
 
 
 def render_character_identity_lines(character: Character) -> list[str]:

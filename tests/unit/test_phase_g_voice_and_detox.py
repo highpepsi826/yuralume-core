@@ -126,10 +126,11 @@ def test_g2_character_voice_anchor_renders_two_lines_or_empty() -> None:
         speaking_style="短句直說，少用感嘆號與可愛語助詞。",
     )
     lines = _render_character_voice_anchor_block(char)
-    assert len(lines) == 2
+    assert len(lines) == 3
     assert "角色本色" in lines[0]
     assert "冷靜、寡言、嘴硬心軟" in lines[1]
     assert "短句直說" in lines[1]
+    assert "維持原本的篇幅與熱度" in lines[2]
 
     empty_char = Character.create(
         name="Blank",

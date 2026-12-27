@@ -1,6 +1,6 @@
 # 角色說話多樣性與自然語感修正設計（I-45）
 
-- **Status:** Phase A–E Deployed（`1736f24`）；Phase F Deployed（`be32ccb`）；**Phase G Draft — Pending Owner Confirmation（2026-12-20，by Antigravity）**
+- **Status:** Phase A–E Deployed（`1736f24`）；Phase F Deployed（`be32ccb`）；Phase G Deployed（`f199db8`）；**Phase G 補丁 Deployed & Verified（`f631bba`，2026-12-20）**；**Phase H Approved（選項 A：`H1`–`H4` 正向優先＋保守門檻，實作中，2026-12-27，by Antigravity）**
 - **Backlog ID:** `I-45`
 - **Owner Authorization（2026-12-19）：**
   1. 範圍全做（Phase A + B + C + D + E 全部納入本次設計）。
@@ -504,9 +504,60 @@
 - [x] **G4：** 更新 `data/prompts/persona/extractor.txt`、`consolidator.txt`、`data/prompts/schedule/planner.txt` rule 10；於 `operator_persona_service.py` 新增並套用 `_clean_persona_value_for_prompt`
 - [x] **測試與黃金檔：** 新增 Phase G 單元測試覆蓋 G1（5 類過濾與合法口癖保留）、G2（聲線錨點位置／空值略過／`state_tone` 中性文案）、G3（僅聊天／主動生效且不改創作常數）、G4（免責尾註剝離與空值回退）；視需要更新 `prompt_golden/` 與 `prompt_sections/` 測試
 - [x] **文件同步與檢查：** 更新 `docs/atlas/flows/chat-turn.md`、`FORK_DELTA.md`、`FEATURE_MANUAL.md`；執行 `atlas_check.py` 與 `fork_delta_check.py` 確認零錯誤
-- [ ] **發布：** 範圍化 `local:` commit、push `local/customizations`、等待 GHCR 不可變 digest、部署 Coolify 四個 app 角色並完成 6/6 healthy／`/health`／版本／媒體／單一 Telegram lock 驗證
-- [ ] **（可選，另行確認）** Jc 線上 `behavioral_patterns`（`phrase_habit`，429 列）本地備份＋命中預覽清單核准後清理
+- [x] **發布：** 範圍化 `local:` commit、push `local/customizations`、等待 GHCR 不可變 digest、部署 Coolify 四個 app 角色並完成 6/6 healthy／`/health`／版本／媒體／單一 Telegram lock 驗證
+- [x] **（已完成）** Jc 線上 `behavioral_patterns`（`phrase_habit`，429 列）已本地備份並交易式刪除 `110` 列（`429 -> 319`）
+
+### 12.5 部署與驗證紀錄（2026-12-20，by Antigravity）
+
+- **Source commit：** `f199db827c5554cc05d0ae8d6b5708e6205f2ce2`（`local/customizations`，41 files，`+666 / -86`）
+- **GHCR 不可變 digest：** `sha256:825cb24a95ed47adff05d6d9300830cab7dacb601cd0c68ffc804cafebe8f920`（`built_at: 2026-12-20T06:21:55Z`）
+- **Compose 備份：** `C:\Entertainment\yuralume\backups\coolify-compose-pre-f199db8.yml`（`8,285` bytes）
+- **線上驗證：** 6/6 `(healthy)`（`postgresql` `2358fcba361e` 與 `storage` `e92cd8b28e48` 未更動）；`/health` 3× 200 `{"status":"ok","site_settings_overlay":"db"}`；`/api/v1/system/version` `f199db827c5554cc05d0ae8d6b5708e6205f2ce2`；`/` 200（`2,512` bytes）；`/api/v1/characters` 401；公開資源 `/favicon.png` 200（`37,883` bytes）；`alembic_version=r3l4ev0l10066`；4/4 `runtime_process_heartbeats` `healthy` 於 `f199db8`（9–12s，`connector=running`）；雙 Telegram `enabled=true`/`mode=polling`/`no_err=true`、單一 lock owner `telegram-polling-451f1d6e-05ee-460f-9296-f8a453abe91f`（`until_s=85`）；近 3 分鐘四個 app 容器日誌零 `ERROR`/`Traceback`/`AttributeError`/`CRITICAL`。
+- **Jc `phrase_habit` 交易式清理完成：** `429 -> 319`（`DELETE 110` 單一交易 `COMMIT`，保留本地備份 `C:\Entertainment\yuralume\backups\jc-phrase-habits-backup-2026-12-20.json`）。
+- **Phase G 補丁部署（`f631bba`，2026-12-20，by Antigravity）：** 抽共用 `character_identity.py::render_character_voice_anchor_lines` 接入主動訊息 `llm_decider.py::_build_prompt` 尾端（`decider_instructions` 之前），並於 `PROSE_NATURALNESS_LINES` 第 5 條補上文青「卻像／彷彿」反差比喻與「感嘆＋比喻＋你會不會…」三段式約束（不動創作層）；GHCR `sha256:38ea2637a046a914b444cf24882ad08dead567fc7b4c8999af1459f7495cb112`（`built_at: 2026-12-20T06:31:59Z`），compose 備份 `C:\Entertainment\yuralume\backups\coolify-compose-pre-f631bba.yml`（`8,285` bytes）；6/6 `(healthy)`、`/health` 3× 200、version `f631bbaee86db5c1c62b51cb5740cb685f7255b3`、`/` 200、`/api/v1/characters` 401、`/favicon.png` 200（`37,883` bytes）、`alembic=r3l4ev0l10066`、`jc_phrase_habits=319`、4/4 heartbeats `healthy` 於 `f631bba`（`connector=running`）、雙 Telegram `enabled=true`/`no_err=true`、四容器零錯誤。
 
 #### 啟動前待 owner 確認的 2 個問題
 1. 是否確認上述 **Phase G（G1–G4）** 設計，並授權開始實作、測試、push 與部署 Coolify？（本輪零 DB migration、零自動刪改線上資料。）
 2. 是否同步授權對線上 Jc 既有 `behavioral_patterns`（`phrase_habit`，目前 **429** 列）先做本地備份並列出符合 G1 新過濾規則的重複／AI 套路列清單，經您目視確認後再執行清理？
+
+---
+
+## 13. Phase H：反鏡像／反鸚鵡學舌（止住照抄玩家開場、句型骨架與 emoji）（2026-12-27，by Antigravity）
+
+- **Status:** `Approved — implementing Option A (H1–H4, 正向優先＋保守門檻)`（**零 DB migration**、不動創作層 `FICTION_PROSE_LINES`）
+
+### 13.0 防收縮三項護欄（Owner 核准選項 A，2026-12-27）
+1. **正向引導優先（H1/H2）**：明講「用角色自己的反應、吐槽、反虧或延伸接話，維持原本的篇幅與熱度」，避免寫成負面禁令牆導致 LLM 「不做不錯」而縮成省話短句。
+2. **保守門檻（H3）**：單次偶發絕不觸發，須在最近 4 組 `(USER, ASSISTANT)` 對話對中至少 `2` 組命中鏡像才送出中性提醒，並跳過玩家 `<= 6` 字的極短句（如「早安」「好喔」）。
+3. **作用域隔離**：`render_character_voice_anchor_lines(..., include_anti_mirroring=True)` 僅於聊天路徑（`sections/dialogue.py`）開啟，主動訊息維持 `False` 不變。
+
+### 13.1 問題描述（owner 實測回饋）
+- 整體 AI 腔與語感已明顯改善，但近期聊天中角色會明顯**複製玩家的說話模式與 emoji**。
+- 典型形態（非全句照抄，但呈現強烈鏡像複讀感）：
+  - 玩家說：`「哈哈哈，你這樣 xxxxx <emoji>」`
+  - 角色回：`「哈哈哈，我這樣就 xxxx <同一個 emoji>」`
+
+### 13.2 程式碼根因（4 個結構盲區）
+1. **`prose_naturalness.py::PROSE_NATURALNESS_LINES` 第 5 條位置太前且範圍太窄**：位於早期 `stable_prefix`（近因權重低），且目前只寫「不機械照抄對方上一則**結尾的** emoji」，完全沒涵蓋開場笑聲／語助詞、換主詞式對稱句構改寫與句中 emoji。
+2. **`data/prompts/chat/instructions_footer_style.txt` 只防「跟自己重複」**：目前只寫「主動與**自己**上一輪錯開開場方式與收尾形態」，沒有提醒避開複製**對方本輪**的開場詞、句型骨架與 emoji。
+3. **`infrastructure/diversity/reply_evidence.py::build_reply_diversity_evidence` 丢棄了所有 `USER` 訊息**：只抽 `MessageRole.ASSISTANT` 互比，對跨輪 `(USER, ASSISTANT)` 的成對鏡像（照搬開頭、同 emoji、高 bigram 重疊）完全零偵測。
+4. **`data/prompts/self_repetition/extractor.txt` 未檢查鏡像覆誦**：現有 3 類檢查只抓角色自身文體套路與 AI 腔，未將「模仿／複讀對方本輪開場、句型與 emoji」納入審稿項目。
+
+### 13.3 修復方案（H1–H4，維持 LLM-first、零硬式黑名單）
+
+| 編號 | 檔案與變更 | 目的 |
+|---|---|---|
+| **H1** | `src/kokoro_link/infrastructure/prompt/character_identity.py::render_character_voice_anchor_lines`（緊鄰 `latest_user_message` 之後）＋ `src/kokoro_link/data/prompts/chat/instructions_footer_style.txt` | 在最高近因區補上精準反鏡像提醒：以角色自己的口吻與句式接話，不照搬對方本輪的開場笑聲／語助詞（如「哈哈哈」「笑死」「欸」）、不做換主詞式句型照抄（如對方「你這樣…」→ 自己「我這樣就…」）、不機械複製對方剛用的 emoji（是否使用依角色自身習慣）。 |
+| **H2** | `src/kokoro_link/infrastructure/prompt/prose_naturalness.py::PROSE_NATURALNESS_LINES` 第 5 條 | 由僅限「結尾的 emoji」擴充至「開場語助詞／笑聲、換主詞對稱句構改寫與句中／句尾 emoji 鏡像」；嚴格保留 `SHARED_PROSE_CORE_LINES` 與 `FICTION_PROSE_LINES` 不變。 |
+| **H3** | `src/kokoro_link/infrastructure/diversity/reply_evidence.py`（新增 `_user_mirroring_evidence_lines(recent_messages)`） | 掃描最近最多 4 組相鄰 `(USER, ASSISTANT)` 對話對（去除 `*動作*` 前綴後比對），偵測三類鏡像訊號：(a) 照搬玩家開頭笑聲／語助詞或相同 2–4 字開頭；(b) 連續 ≥2 輪複製玩家同一輪用過的 Unicode emoji；(c) 主詞互換對稱句構或高 bigram 鏡像重疊（如「你這樣…」→「我這樣…」）。命中時輸出中性、非封殺式文體證據線（不硬攔、不建詞彙黑名單，容許自然引用／玩梗）。 |
+| **H4** | `src/kokoro_link/data/prompts/self_repetition/extractor.txt` | 新增第 4 類檢查「鏡像覆誦／模仿對方說話模式（照搬對方開場、對稱換主詞骨架或同款 emoji）」，保留原有「順著話題回答不算重複、禁封殺話題、禁全面禁用 emoji」護欄。 |
+
+### 13.4 測試與驗證計畫
+- 單元測試覆蓋：
+  - **H1/H2**：驗證 `character_voice_anchor`、`instructions_footer_style.txt`、`PROSE_NATURALNESS_LINES` 均含反鏡像指引，且 `SHARED_PROSE_CORE_LINES` / `FICTION_PROSE_LINES` 未受影響；
+  - **H3**：驗證 `_user_mirroring_evidence_lines` 對鏡像開場（「哈哈哈」／相同前綴）、連續同 emoji、主詞對稱高 bigram 重疊皆正確產出提示，而對正常順話題回答、偶發單次引用或玩梗不誤報；
+  - **H4**：驗證 `self_repetition/extractor.txt` 含第 4 類與既有護欄；
+  - 視需要同步更新 `tests/unit/prompt_golden/`，並執行 `atlas_check.py` / `fork_delta_check.py` 與目標回歸套件。
+
+### 13.5 待 owner 確認
+- 是否確認上述 **Phase H（H1–H4）** 設計，並授權開始實作、測試、push 與部署 Coolify？（零 DB migration、零線上資料修改。）

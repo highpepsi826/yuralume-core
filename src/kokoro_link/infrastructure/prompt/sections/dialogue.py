@@ -881,7 +881,10 @@ def _latest_user_message(ctx: PromptSectionContext) -> list[str]:
 
 def _render_character_voice_anchor_block(character: Character) -> list[str]:
     """Render a compact volatile voice anchor right before the footer."""
-    return render_character_voice_anchor_lines(character)
+    return render_character_voice_anchor_lines(
+        character,
+        include_anti_mirroring=True,
+    )
 
 
 def _community_note_directive(ctx: PromptSectionContext) -> list[str]:
