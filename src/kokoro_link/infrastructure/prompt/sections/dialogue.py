@@ -884,6 +884,10 @@ def _render_character_voice_anchor_block(character: Character) -> list[str]:
     return render_character_voice_anchor_lines(character)
 
 
+def _community_note_directive(ctx: PromptSectionContext) -> list[str]:
+    return list(ctx.dialogue.community_note_lines)
+
+
 def _author_note_and_preferences(ctx: PromptSectionContext) -> list[str]:
     return list(ctx.dialogue.reply_style_lines)
 
@@ -938,6 +942,7 @@ SECTIONS: tuple[PromptSection, ...] = (
     section("recent_dialogue", _recent_dialogue),
     section("stage_nudge", _stage_nudge),
     section("latest_user_message", _latest_user_message),
+    section("community_note_directive", _community_note_directive),
     section("author_note_and_preferences", _author_note_and_preferences),
     section("character_voice_anchor", _character_voice_anchor),
     section("retry_directive", _retry_directive),

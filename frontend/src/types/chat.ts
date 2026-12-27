@@ -94,6 +94,7 @@ export interface SendChatMessageRequest {
    * Omitted (not `false`) on every ordinary send.
    */
   stage_nudge?: boolean
+  force_community_note?: boolean
 }
 
 export interface ChatReplyResponse {

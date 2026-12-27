@@ -347,6 +347,22 @@ class MessagingDispatcher:
             await self._mark_receipt_outcome(message, state="queued")
             return
 
+        outbound_text = reply.assistant_message.content
+        note_service = getattr(self._chat_service, "_community_note_service", None)
+        if note_service is not None and reply.assistant_message.attachments:
+            from kokoro_link.application.services.community_note_service import (
+                format_note_plain_text,
+            )
+            for att in reply.assistant_message.attachments:
+                if getattr(att, "kind", None) == "community_note" and getattr(att, "url", ""):
+                    note_id = att.url.rstrip("/").rsplit("/", 1)[-1]
+                    try:
+                        note = await note_service.get_note(binding.character_id, note_id)
+                        if note is not None:
+                            outbound_text = f"{outbound_text}\n\n{format_note_plain_text(note)}".strip()
+                    except Exception:
+                        pass
+
         await self._deliver_outbound(
             adapter=adapter,
             account_id=account.id,
@@ -354,7 +370,7 @@ class MessagingDispatcher:
             message=OutboundMessage(
                 platform=message.platform,
                 chat_ref=message.chat_ref,
-                text=reply.assistant_message.content,
+                text=outbound_text,
                 credentials=account.credentials,
                 attachments=await self._build_outbound_attachments(
                     reply.assistant_message.attachments,

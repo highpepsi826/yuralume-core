@@ -218,6 +218,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         due_promises: "tuple[DuePromise, ...]" = (),
         due_open_loops: "tuple[OpenLoop, ...] | list[OpenLoop] | None" = None,
         reply_style_lines: "list[str] | tuple[str, ...] | None" = None,
+        community_note_lines: "list[str] | tuple[str, ...] | None" = None,
         pinned_memory_lines: "list[str] | tuple[str, ...] | None" = None,
     ) -> str:
         """Render the chat prompt as one combined string."""
@@ -285,6 +286,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
             due_promises=due_promises,
             due_open_loops=due_open_loops,
             reply_style_lines=reply_style_lines,
+            community_note_lines=community_note_lines,
             pinned_memory_lines=pinned_memory_lines,
         ).combined
 
@@ -354,6 +356,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         due_promises: "tuple[DuePromise, ...]" = (),
         due_open_loops: "tuple[OpenLoop, ...] | list[OpenLoop] | None" = None,
         reply_style_lines: "list[str] | tuple[str, ...] | None" = None,
+        community_note_lines: "list[str] | tuple[str, ...] | None" = None,
         pinned_memory_lines: "list[str] | tuple[str, ...] | None" = None,
     ) -> PromptParts:
         """Render the chat prompt split into ``(stable_prefix, volatile_turn)``."""
@@ -420,6 +423,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
                 due_promises=due_promises,
                 due_open_loops=due_open_loops,
                 reply_style_lines=reply_style_lines,
+            community_note_lines=community_note_lines,
                 pinned_memory_lines=pinned_memory_lines,
         )
         override_ctx = (
@@ -501,6 +505,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
         due_promises: "tuple[DuePromise, ...]" = (),
         due_open_loops: "tuple[OpenLoop, ...] | list[OpenLoop] | None" = None,
         reply_style_lines: "list[str] | tuple[str, ...] | None" = None,
+        community_note_lines: "list[str] | tuple[str, ...] | None" = None,
         pinned_memory_lines: "list[str] | tuple[str, ...] | None" = None,
     ) -> PromptSectionContext:
         """Freeze this turn into the snapshot every section reads.
@@ -600,6 +605,7 @@ class DefaultPromptContextBuilder(PromptContextBuilderPort):
                 stage_nudge=stage_nudge,
                 due_open_loops=tuple(due_open_loops or ()),
                 reply_style_lines=tuple(reply_style_lines or ()),
+                community_note_lines=tuple(community_note_lines or ()),
             ),
             tools=ToolsContext(
                 available_tools=tuple(available_tools or ()),

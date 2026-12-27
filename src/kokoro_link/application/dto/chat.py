@@ -126,6 +126,7 @@ class SendChatMessageRequest(BaseModel):
     ``min_length`` cannot see the flag next to it.
     """
     stage_nudge: bool = False
+    force_community_note: bool = False
     """SN1 — this turn is 「讓{角色}先開口」, not the player talking.
 
     ``message`` then carries an optional *supplement*: something the

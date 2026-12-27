@@ -290,6 +290,12 @@ FEATURE_FEED_NETIZEN_COMMENTS = "feed_netizen_comments"
 FEATURE_FEED_NETIZEN_REPLY = "feed_netizen_reply"
 """I-58: replies in-character as a specific AI netizen on a LumeGram thread."""
 
+FEATURE_COMMUNITY_NOTE_INTENT = "community_note_intent"
+"""I-55: classifies whether a chat turn wants a shared community note card."""
+
+FEATURE_COMMUNITY_NOTE_REPLY = "community_note_reply"
+"""I-55: replies as a fictional author/commenter inside a shared community note."""
+
 FEATURE_ACTIVITY_AFTERMATH = "activity_aftermath"
 """Per-schedule-activity emotional residue judge. Runs at memorialisation
 time on each completed activity — reads persona + activity + companions
@@ -668,6 +674,8 @@ GLOBAL_FEATURE_KEYS: tuple[str, ...] = (
     FEATURE_FEED_COMMENT_REPLY,
     FEATURE_FEED_NETIZEN_COMMENTS,
     FEATURE_FEED_NETIZEN_REPLY,
+    FEATURE_COMMUNITY_NOTE_INTENT,
+    FEATURE_COMMUNITY_NOTE_REPLY,
     FEATURE_VIDEO_STORYBOARD,
     FEATURE_ACTIVITY_AFTERMATH,
     FEATURE_SCHEDULE_WEATHER_DRIFT,
@@ -785,6 +793,8 @@ FEATURE_LABELS: dict[str, str] = {
     FEATURE_FEED_COMMENT_REPLY: "動態留言回覆",
     FEATURE_FEED_NETIZEN_COMMENTS: "動態牆：AI 路人圍觀留言",
     FEATURE_FEED_NETIZEN_REPLY: "動態牆：AI 路人樓中樓回覆",
+    FEATURE_COMMUNITY_NOTE_INTENT: "聊天：趣帖分享意圖判斷",
+    FEATURE_COMMUNITY_NOTE_REPLY: "聊天：趣帖樓中樓網友回覆",
     FEATURE_VIDEO_STORYBOARD: "短影片：起始圖分鏡撰寫",
     FEATURE_ACTIVITY_AFTERMATH: "行程情緒尾韻",
     FEATURE_SCHEDULE_WEATHER_DRIFT: "行程天氣脫節矯正",
@@ -987,6 +997,8 @@ FEATURE_GROUP_MEMBERS: dict[str, tuple[str, ...]] = {
         FEATURE_SILLYTAVERN_NORMALIZE,
         FEATURE_FEED_NETIZEN_COMMENTS,
         FEATURE_FEED_NETIZEN_REPLY,
+        FEATURE_COMMUNITY_NOTE_INTENT,
+        FEATURE_COMMUNITY_NOTE_REPLY,
     ),
     FEATURE_GROUP_LONGFORM_STORY: (
         FEATURE_FUSION_STORY,

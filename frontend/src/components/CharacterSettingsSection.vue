@@ -13,6 +13,7 @@ import IdentityCardSaveFromCharacter from './IdentityCardSaveFromCharacter.vue'
 import InitialRelationshipSettingsEditor from './InitialRelationshipSettingsEditor.vue'
 import CharacterReplyStylePanel from './CharacterReplyStylePanel.vue'
 import FeedNetizenSetting from './FeedNetizenSetting.vue'
+import CommunityNoteSetting from './CommunityNoteSetting.vue'
 import PlayerPersonaNoteSetting from './PlayerPersonaNoteSetting.vue'
 import ProactiveMessageSetting from './ProactiveMessageSetting.vue'
 import SimpleVoicePicker from './SimpleVoicePicker.vue'
@@ -108,6 +109,17 @@ defineExpose({
   >
     <FeedNetizenSetting
       :key="`${character.id}:feed-netizens`"
+      :character-id="character.id"
+    />
+  </CollapsibleSection>
+
+  <CollapsibleSection
+    :title="t('communityNotes.sectionTitle')"
+    :hint="t('communityNotes.sectionHint')"
+    :default-open="false"
+  >
+    <CommunityNoteSetting
+      :key="`${character.id}:community-notes`"
       :character-id="character.id"
     />
   </CollapsibleSection>

@@ -42,6 +42,8 @@ _TEMPLATE_TITLES = {
     "chat/nsfw_intimacy_stage": "成人模式同場親密取向",
     "chat/nsfw_intimacy_stage_local": "成人模式同場親密取向（本地精簡版）",
     "chat/stage_aesthetic_hint": "同場美型與感官細節指引",
+    "chat/community_note_directive": "聊中趣帖分享卡片指令",
+    "chat/community_note_reply": "聊中趣帖網友回覆",
     "chat/register_guidance_base": "聊天語域基礎指引",
     "chat/register_guidance_neutral": "聊天中性語域指引", "chat/register_guidance_retain": "聊天挽留語域指引",
     "chat/register_guidance_warm": "聊天溫暖語域指引",

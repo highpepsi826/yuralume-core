@@ -884,7 +884,7 @@ def _log_image_rejection_degrade(
 def _build_chat_prompt_parts(builder: object, **kwargs: object) -> PromptParts:
     """Use ``build_parts`` when supported, falling back to single-string stubs."""
     # Omit optional I-52 / I-51 kwargs when empty so narrow test stubs keep working.
-    for opt_key in ("reply_style_lines", "pinned_memory_lines"):
+    for opt_key in ("reply_style_lines", "pinned_memory_lines", "community_note_lines"):
         if opt_key in kwargs and not kwargs[opt_key]:
             kwargs.pop(opt_key, None)
     build_parts = getattr(builder, "build_parts", None)
@@ -2738,6 +2738,7 @@ class ChatService:
             upcoming_day_schedules=upcoming_day_schedules,
             presence_frame=presence_frame,
             stage_nudge=nudge.enabled,
+            force_community_note=bool(getattr(payload, "force_community_note", False)),
             content_mode=content_mode.value,
             content_tolerance=_content_tolerance_for_model(
                 model,
@@ -2762,7 +2763,14 @@ class ChatService:
         else:
             generation = await generation_coro
         assistant_text = generation.text
-        attachments = generation.attachments
+        attachments = list(generation.attachments)
+        assistant_text, attachments = await self._maybe_extract_community_note(
+            character=character,
+            assistant_text=assistant_text,
+            attachments=attachments,
+            content_mode=content_mode,
+            now=now_utc,
+        )
         assistant_message = Message(
             role=MessageRole.ASSISTANT,
             content=assistant_text,
@@ -3466,6 +3474,7 @@ class ChatService:
                 upcoming_day_schedules=upcoming_day_schedules,
                 presence_frame=presence_frame,
                 stage_nudge=nudge.enabled,
+                force_community_note=bool(getattr(payload, "force_community_note", False)),
                 content_mode=content_mode.value,
                 content_tolerance=_content_tolerance_for_model(
                     model,
@@ -3620,6 +3629,14 @@ class ChatService:
             content_tolerance=content_tolerance,
             routing_content_tolerance=routing_content_tolerance,
         )
+        community_note_lines = await self._prepare_community_note_lines(
+            character=character,
+            recent_messages=prompt_messages_for_model,
+            latest_user_message=turn_text,
+            force=bool(getattr(payload, "force_community_note", False)),
+            is_single_slot=stream_local_friendly,
+            content_mode=content_mode.value,
+        )
         async def build_stream_prompt(
             retry_directive: str | None = None,
             retry_axes: tuple[str, ...] = (),
@@ -3681,6 +3698,7 @@ class ChatService:
                 address_change_lines=address_change_lines,
                 reply_style_lines=reply_style_lines,
                 pinned_memory_lines=pinned_memory_lines,
+                community_note_lines=community_note_lines,
                 experiment_overlay=experiment_overlay,
                 presence_frame=presence_frame,
                 content_mode=content_mode,
@@ -5251,6 +5269,7 @@ class ChatService:
         upcoming_day_schedules: list | None = None,
         presence_frame: PresenceFrame | None = None,
         stage_nudge: bool = False,
+        force_community_note: bool = False,
         turn_record_id: str | None = None,
         content_mode: str = CONTENT_MODE_NORMAL,
         content_tolerance: str = CONTENT_TOLERANCE_FRONTIER,
@@ -5448,6 +5467,14 @@ class ChatService:
             content_tolerance=content_tolerance,
             routing_content_tolerance=routing_content_tolerance,
         )
+        community_note_lines = await self._prepare_community_note_lines(
+            character=character,
+            recent_messages=recent_messages,
+            latest_user_message=latest_user_message,
+            force=force_community_note,
+            is_single_slot=_tool_local_friendly,
+            content_mode=getattr(content_mode, "value", str(content_mode or "normal")),
+        )
         tool_messages = tool_context_messages or recent_messages
         template_overrides = await self._load_prompt_template_overrides(character, operator)
         if not tool_descriptors or self._tool_orchestrator is None:
@@ -5507,6 +5534,7 @@ class ChatService:
                     address_change_lines=address_change_lines,
                     reply_style_lines=reply_style_lines,
                     pinned_memory_lines=pinned_memory_lines,
+                    community_note_lines=community_note_lines,
                     experiment_overlay=experiment_overlay,
                     presence_frame=presence_frame,
                     content_mode=content_mode,
@@ -5815,6 +5843,7 @@ class ChatService:
                 address_change_lines=address_change_lines,
                 reply_style_lines=reply_style_lines,
                 pinned_memory_lines=pinned_memory_lines,
+                community_note_lines=community_note_lines,
                 experiment_overlay=experiment_overlay,
                 presence_frame=presence_frame,
                 content_mode=content_mode,
@@ -6173,6 +6202,7 @@ class ChatService:
                 address_change_lines=address_change_lines,
                 reply_style_lines=reply_style_lines,
                 pinned_memory_lines=pinned_memory_lines,
+                community_note_lines=community_note_lines,
                 experiment_overlay=experiment_overlay,
                 presence_frame=presence_frame,
                 content_mode=content_mode,
@@ -7545,6 +7575,85 @@ class ChatService:
             excerpts,
             content_tolerance=effective_tolerance,
         )
+
+    async def _prepare_community_note_lines(
+        self,
+        *,
+        character: "Character",
+        recent_messages: Sequence[Message],
+        latest_user_message: str,
+        force: bool,
+        is_single_slot: bool,
+        content_mode: str,
+    ) -> list[str]:
+        """Load fictional discussion feedback + optional share_note directive (I-55)."""
+        svc = getattr(self, "_community_note_service", None)
+        if svc is None:
+            return []
+        try:
+            lines = list(await svc.load_feedback_lines(character.id))
+            should_share = force
+            if not should_share:
+                intent = await svc.classify_intent(
+                    recent_messages=recent_messages,
+                    latest_user_message=latest_user_message,
+                    character=character,
+                    is_single_slot=is_single_slot,
+                    content_mode=content_mode,
+                )
+                should_share = intent in ("CHAT_AND_POST", "POST")
+            if should_share:
+                lines.extend(svc.build_directive_lines(character))
+            return lines
+        except Exception:
+            _LOGGER.debug(
+                "community_note: prepare lines failed character=%s",
+                character.id,
+                exc_info=True,
+            )
+            return []
+
+    async def _maybe_extract_community_note(
+        self,
+        *,
+        character: "Character",
+        assistant_text: str,
+        attachments: list,
+        content_mode,
+        now: datetime,
+    ) -> tuple[str, list]:
+        """Strip ``<share_note>`` from assistant reply, store KV, attach card (I-55)."""
+        if not assistant_text or "<share_note>" not in assistant_text:
+            return assistant_text, attachments
+        from kokoro_link.application.services.community_note_service import (
+            parse_and_strip_share_note,
+        )
+        svc = getattr(self, "_community_note_service", None)
+        world_mode = svc.world_mode_for(character) if svc is not None else "modern"
+        mode_val = getattr(content_mode, "value", str(content_mode or "normal"))
+        cleaned, note = parse_and_strip_share_note(
+            assistant_text,
+            world_mode=world_mode,
+            content_mode=mode_val,
+            now=now,
+        )
+        updated = list(attachments)
+        if note is not None and svc is not None:
+            try:
+                saved = await svc.persist_note(character.id, note)
+                updated.append(MessageAttachment(
+                    kind="community_note",
+                    url=f"/api/v1/characters/{character.id}/community-notes/{saved.id}",
+                    mime_type="application/json",
+                    caption=saved.title,
+                ))
+            except Exception:
+                _LOGGER.debug(
+                    "community_note: persist failed character=%s",
+                    character.id,
+                    exc_info=True,
+                )
+        return cleaned, updated
 
     async def _load_address_change_lines(
         self,
@@ -11281,6 +11390,7 @@ class StreamFinalizer:
         scene_session: "StorySceneSession | None" = None,
         operator: "OperatorProfile | None" = None,
         stage_nudge: bool = False,
+        force_community_note: bool = False,
         turn_record_id: str | None = None,
     ) -> None:
         self._service = service
@@ -11475,6 +11585,15 @@ class StreamFinalizer:
             attachments = tuple(self._pre_resolved_attachments)
         else:
             attachments = ()
+        now = self._service._resolve_now()
+        assistant_text, extracted_atts = await self._service._maybe_extract_community_note(
+            character=self._character,
+            assistant_text=assistant_text,
+            attachments=list(attachments),
+            content_mode=self._content_mode,
+            now=now,
+        )
+        attachments = tuple(extracted_atts)
         assistant_message = Message(
             role=MessageRole.ASSISTANT,
             content=assistant_text,
@@ -11483,7 +11602,6 @@ class StreamFinalizer:
             content_mode=self._content_mode,
         )
         state_engine = self._service._state_engine
-        now = self._service._resolve_now()
         final_state = state_engine.on_assistant_reply(self._pending_state, assistant_text)
         final_state = final_state.with_active_now(now)
         await self._service._track(

@@ -781,6 +781,10 @@ function handleReplyStyleClick() {
   closeActionMenu()
   replyStyleModalOpen.value = true
 }
+function handleShareCommunityNoteClick() {
+  closeActionMenu()
+  void submitSend({ forceCommunityNote: true })
+}
 const pinModalOpen = ref(false)
 const pinSourceMessageId = ref<string | null>(null)
 const pinDraft = ref('')
@@ -2165,10 +2169,15 @@ async function syncDurableOutbox(): Promise<void> {
 }
 
 async function handleSend() {
+  await submitSend()
+}
+
+async function submitSend(options?: { forceCommunityNote?: boolean }) {
   if (!props.character || sending.value) return
+  const forceCommunityNote = options?.forceCommunityNote === true
   const hasText = inputText.value.trim().length > 0
   const hasImages = stagedAttachments.value.length > 0
-  if (!hasText && !hasImages) return
+  if (!hasText && !hasImages && !forceCommunityNote) return
 
   // Runs before anything is cleared, so the text the player wrote is still
   // in the box when they come back from topping up.
@@ -2177,7 +2186,7 @@ async function handleSend() {
     return
   }
 
-  const userText = inputText.value.trim() || t('chat.input.attachWithImage')
+  const userText = inputText.value.trim() || (forceCommunityNote ? '有沒有什麼好玩的帖子？' : t('chat.input.attachWithImage'))
   const toUpload = stagedAttachments.value.slice()
   uploadError.value = null
   creditsExhausted.value = false
@@ -2221,6 +2230,7 @@ async function handleSend() {
     message: userText,
     attachment_urls: uploadedUrls,
     presence_frame: currentPresenceFrame(uploadedUrls.length > 0),
+    ...(forceCommunityNote ? { force_community_note: true } : {}),
   }
 
   // Switched characters while the bytes were going up: this turn is for a
@@ -3051,6 +3061,16 @@ defineExpose({
               >
                 <span class="action-icon">✎</span>
                 <span class="action-label">{{ t('replyStyle.quickMenuAction') }}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                class="action-item"
+                :disabled="sending"
+                @click="handleShareCommunityNoteClick"
+              >
+                <span class="action-icon">💬</span>
+                <span class="action-label">{{ t('communityNotes.quickMenuAction') }}</span>
               </button>
               <button
                 v-if="conversationId && localMessages.length >= 2"

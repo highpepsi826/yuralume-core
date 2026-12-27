@@ -154,6 +154,7 @@ SECTION_ORDER: Final[tuple[str, ...]] = (
     #    for cache reasons.
     "stage_nudge",
     "latest_user_message",
+    "community_note_directive",
     "author_note_and_preferences",
     "character_voice_anchor",
     "instructions_footer",

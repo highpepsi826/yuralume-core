@@ -18,6 +18,7 @@ import { revealDelaysFor, splitAssistantBubbles } from '@/utils/chatSegments'
 import { clampSeedPrompt, composeMomentSeed } from '@/utils/fusionSeed'
 import { stashStudioSeed } from '@/utils/studioSeedTransfer'
 import { isTTSPlaybackEligible } from '@/utils/ttsAvailability'
+import CommunityNoteCard from '@/components/CommunityNoteCard.vue'
 import { UiImage, UiLightbox } from '@/components/ui'
 import type { LightboxItem } from '@/components/ui'
 import { chatImageLightboxItems } from '@/utils/chatImageLightbox'
@@ -80,8 +81,12 @@ const imageAttachments = computed<MessageAttachment[]>(() =>
   (props.message.attachments ?? []).filter(a => a.kind === 'image'),
 )
 
+const communityNoteAttachments = computed<MessageAttachment[]>(() =>
+  (props.message.attachments ?? []).filter(a => a.kind === 'community_note'),
+)
+
 const otherAttachments = computed<MessageAttachment[]>(() =>
-  (props.message.attachments ?? []).filter(a => a.kind !== 'image'),
+  (props.message.attachments ?? []).filter(a => a.kind !== 'image' && a.kind !== 'community_note'),
 )
 
 // --- Chat pictures: right size, and only while they are worth holding (IV5-C)
@@ -424,8 +429,18 @@ function splitActionSegments(raw: string): ContentSegment[] {
   return segments
 }
 
+function stripShareNoteTags(text: string): string {
+  if (!text.includes('<share_note')) return text
+  const stripped = text
+    .replace(/<share_note\b[^>]*>[\s\S]*?<\/share_note>/gi, '')
+    .replace(/<share_note\b[^>]*>[\s\S]*$/gi, '')
+  return stripped.trimEnd()
+}
+
 const bubbleTexts = computed<string[]>(() => {
-  const raw = props.message.content ?? ''
+  const raw = props.message.role === 'assistant'
+    ? stripShareNoteTags(props.message.content ?? '')
+    : (props.message.content ?? '')
   if (!raw.trim()) return []
   if (props.message.role !== 'assistant') return [raw]
   return splitAssistantBubbles(raw, {
@@ -621,6 +636,16 @@ watch(
         />
         <span v-if="att.caption" class="bubble-image-caption">{{ att.caption }}</span>
       </button>
+    </div>
+
+    <div v-if="communityNoteAttachments.length && allBubblesVisible && characterId" class="bubble-notes">
+      <CommunityNoteCard
+        v-for="att in communityNoteAttachments"
+        :key="att.url"
+        :character-id="characterId"
+        :url="att.url"
+        :caption="att.caption"
+      />
     </div>
 
     <div v-if="otherAttachments.length && allBubblesVisible" class="bubble-files">
@@ -940,6 +965,12 @@ watch(
   font-size: 11px;
   color: var(--color-text-secondary);
   padding: 0 4px;
+}
+
+.bubble-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .bubble-files {
