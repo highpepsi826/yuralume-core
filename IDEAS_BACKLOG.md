@@ -3,7 +3,7 @@
 This file collects brainstormed ideas and development notes for this local
 fork. It is shared by Claude Code, Codex, and Antigravity.
 
-- **Next ID: I-58** (never reuse any active, archived, or retired ID).
+- **Next ID: I-59** (never reuse any active, archived, or retired ID).
 - Completed, merged, and parked items (plus older Change Log entries) are
   archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md` (read-only history).
 
@@ -47,7 +47,7 @@ Rationale" below. This is a working suggestion, not an approval.
 
 | ID | Idea | Area | Status | Priority | Ref | Updated |
 |---|---|---|---|---|---|---|
-| I-07 | Primary/secondary API rotation: fail over to another API on error, optional per feature | Providers | idea | 2 | - | 2026-10-21 |
+| I-07 | Primary/secondary API rotation: fail over to another API on error, optional per feature | Providers | in-progress | 2 | `PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md` | 2026-12-27 |
 | I-02 | TTS integration | Voice | idea | 3 | - | 2026-10-21 |
 | I-03 | Voice messages in Telegram and web chat | Voice / Telegram / Web | idea | 4 | - | 2026-10-21 |
 | I-12 | More detailed player profile fields to improve character interaction | Player profile | idea | 5 | - | 2026-10-21 |
@@ -77,17 +77,14 @@ Rationale" below. This is a working suggestion, not an approval.
 | I-43 | Image generation resilience & retry/fallback for LumeGram (and image providers): transient 5xx/504 timeouts drop feed post images to text-only with no retry | Media / Feed / Providers | idea | - | - | 2026-12-13 |
 | I-45 | Speech diversity, anti-template rhythm rotation, sampling/retry bump, and natural Chinese prose (AI-prose detox) across chat & proactive | Chat / Proactive / Prompt / LLM | in-progress | 2 | `SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md` | 2026-12-19 |
 | I-46 | Studio (short stories, branching drama, story-arc scenes) AI-prose detox, character voice preservation in Critic/Polisher, fiction cadence evidence, and optional style anchor | Studio / Prompt / LLM | in-progress | - | `STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md` | 2026-12-19 |
-| I-47 | NSFW mode optimization: female-oriented proactive pacing without OOC, stage/messaging split, template customization, interference suppression, dedicated sampling, PF-08 summary retry, optional Telegram toggle | NSFW / Prompt / LLM / Messaging | in-progress | - | `NSFW_MODE_OPTIMIZATION_REFERENCE.md` | 2026-12-25 |
-| I-48 | Creator Studio (Fusion Story & Branching Drama) NSFW mode support & single-slot local model rescheduling (hybrid + standalone local-only) | Studio / NSFW / LLM / Scheduling | in-progress | - | `STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md` | 2026-12-26 |
-| I-49 | Unified provider-scoped resource slot gate (P0–P4 cross-process scheduling) and connector/coordinator/worker schedule consolidation for local models | Infrastructure / Scheduling / LLM / Media | in-progress | 1 | `UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md` | 2026-12-25 |
-| I-50 | ChocoChip 1.5 (`mio的生巧克力v1.0`) writing aesthetics fusion across 2×2 matrix (Cloud/Local × SFW/NSFW): separate SFW/NSFW Studio writing styles (2 new SFW presets, 3 PO18 NSFW presets + 3 toggles), auto Cloud/Local tiering, default lightweight SFW stage aesthetics, and Cloud/Local NSFW stage split | Studio / Chat / Prompt / NSFW / Frontend | in-progress | - | `CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md` | 2026-12-26 |
 | I-51 | Memory retrieval & factual reliability upgrade: Chinese bigram lexical + vector RRF hybrid recall with timeout fallback, verbatim-evidence guard on extracted facts, source-hash invalidation on edit/undo, and manual favorite excerpt pinning | Memory / Search / Quality | in-progress | - | `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md` | 2026-12-27 |
 | I-52 | Per-character Author's Note (depth-injected) & lightweight player reply-preference toggles (e.g., no godmoding, more dialogue/less narration, shorter replies, higher proactivity, listen-first) without editing full prompts | Chat / Prompt / UX | in-progress | - | `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md` | 2026-12-27 |
 | I-53 | Last-turn reply regeneration variants (Swipe) with non-destructive preview commit and synced post-turn/memory invalidation | Chat / UX | idea | - | - | 2026-12-26 |
 | I-54 | Cross-provider model parameter compatibility matrix (Claude single-sampler, OpenAI reasoning `max_completion_tokens`, DeepSeek thinking rules, SSE `include_usage` graceful fallback) & auto-continuation on truncated long replies | Providers / LLM / Studio | in-progress | - | `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md` | 2026-12-27 |
-| I-55 | In-chat interactive community note card (Xiaohongshu/forum-style shared post with intent router, threaded NPC comments players can reply to, and discussion transcript feedback into main chat) | Chat / Social / Immersion | idea | - | - | 2026-12-26 |
-| I-56 | Per-line story/reply illustration ("Paintbox") with AI visual prompt extraction, queued batch generation (via `I-49` gate), per-line image version gallery, and optional NovelAI provider | Studio / Media / UX | idea | - | - | 2026-12-26 |
+| I-55 | In-chat interactive community note card (Xiaohongshu/forum-style shared post with intent router, threaded NPC comments players can reply to, and discussion transcript feedback into main chat) | Chat / Social / Immersion | in-progress | - | `IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md` | 2026-12-27 |
+| I-56 | Per-line story/reply illustration ("Paintbox") with AI visual prompt extraction, queued batch generation (via `I-49` gate), per-line image version gallery, and optional NovelAI provider | Studio / Media / UX | in-progress | - | `STUDIO_PAINTBOX_ILLUSTRATION_I56_REFERENCE.md` | 2026-12-27 |
 | I-57 | Dedicated novel-style AIRP gameplay mode (under Creator Studio or a new standalone section): reuse the same Yuralume character across distinct playstyles (companion vs. novel-style AIRP vs. future otome mode `I-14`), with selectable memory isolation/sharing rules; reference `xfish987/mios-room` | Studio / RP / Character / Memory | idea | - | - | 2026-12-26 |
+| I-58 | LumeGram AI netizen/passerby comments under the character's own `FeedPost` entries with optional character replies and interactive player-to-netizen threads (strictly isolated from `feed_comments` & `memory_items`) | LumeGram / Social / Immersion | in-progress | - | `LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md` | 2026-12-27 |
 
 ## Priority Rationale
 
@@ -172,6 +169,7 @@ Group notes:
   - 主 API 掛了，下一個用哪個（優先順序/fallback 鏈）？
   - 不同 API 的功能（例：vision、tool call、上下文長度）是否對得上？
 - 功能需可選擇性開啟。需仔細分析設計。
+- 設計文件（`Status: Draft`，待 owner 確認 `Q1`–`Q4`）：[PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md](PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md)。 (by Antigravity)
 
 ### I-08 增加乙女感（女性向特調）
 
@@ -460,40 +458,13 @@ Group notes:
 - 設計文件（`Status: Draft`）：[STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md](STUDIO_PROSE_AND_FICTION_QUALITY_REFERENCE.md)（待與 owner 討論拍板 §10 `Q1`–`Q5`）。
 - 相關：`docs/atlas/change-map.md` #13、`I-45`（`SPEECH_DIVERSITY_AND_NATURAL_PROSE_REFERENCE.md`）。 (by Antigravity)
 
-### I-47 NSFW mode 全面優化（女性向主動引領 × 不 OOC × 模板化與管線對齊）
-
-- 痛點（2026-12-25 review ＋ owner 反饋）：(1) 角色在 NSFW 情境過於被動，常要女性玩家自行帶節奏、等指導才懂做前戲與愛撫；(2) `intimacy_directive` 寫死「她」與身體反應，與 `presence_frame`/`instructions_footer`「禁虛構玩家反應」及第一人稱 `*...*` 撞車；(3) 同場與 `messaging` 純文字指令互嗆；(4) `state_behavior` 仍印冷淡文字、位置偏前被日常尾端稀釋、`turn_register` 未區分親密語境、與去 AI 腔用詞撞詞；(5) Prompt 硬編碼、缺 NSFW 獨立採樣、`novelty_gate` 與日常干擾段未適配、`PF-08` 摘要靜默失敗、Telegram 無快捷開關；(6) **本地單槽模型瓶頸**：單輪目前發 7–13 次呼叫（多組並發）、實戰上下文達 18k–24k chars（基準 `full_material` 已 13,063 chars）、停圖時仍走阻塞 tool 路徑撞 `read=300s`。
-- 方向：`Q1`–`Q5` 已拍板（Phase 1–3＋4A/4B 全做、強化前戲與身體官能刺激、`novelty_gate` Option A、`/nsfw` 雙通道指令、TTL 維持 30 分鐘）；新增 **Phase 5（`local_friendly` 本地單排程友好化：呼叫壓至 3 次串行含合併摘要、CAS lease 單槽鎖前台優先、上下文瘦身 50–60% 保 KV-cache、停圖解鎖真串流＋可調 `max_tokens`/`request_timeout_seconds`）**。零 DB migration、NORMAL golden 零回歸、`PF-19` 安全。
-- 設計文件（`Status: Implemented & Verified`）：[NSFW_MODE_OPTIMIZATION_REFERENCE.md](NSFW_MODE_OPTIMIZATION_REFERENCE.md)（Phases 1–5 實作與驗證完成，待 deploy 後供 owner 試玩驗收）。
-- 相關：`docs/atlas/domains/nsfw.md`、`NSFW_INTIMACY_DIRECTION_REFERENCE.md`、`PENDING_FIXES.md`（`PF-08`）。 (by Antigravity)
-
-### I-48 創作專區（短篇小說／分歧劇場）NSFW 支援與本地單槽重新排程
-
-- 痛點（2026-12-25 程式碼查證）：8 個創作 LLM 執行器皆未傳 `character` 導致 `active_llm_provider._read_nsfw_target` 恆回 `None`（但分歧劇場生圖有傳，造成文圖路由不一致）；無作品級 NSFW 標記且受全域 30m TTL 影響；短篇 `polish_whole` 單次 6,400–10,000+ 字易超時（全流程 10–42 次呼叫）；分歧劇場 `_OUTLINE_CONCURRENCY=5`、預抓 2 層大綱＋4 張圖搶 VRAM 且每次選擇 3 連擊阻塞；未接入單槽排隊。
-- 已拍板決策（`Q1`–`Q4`）：(1) 短篇小說與分歧劇場一起改；(2) 支援「雲端結構＋本地正文」混合模式，同時保證純本地單槽也能獨立跑通；(3) 短篇本地採直出（1 次規劃＋N 次撰寫，0 輪潤稿）；(4) 分歧劇場保留自動預生圖但一次只生 1 張，且 NSFW 設 `image_profile_id=None` 時嚴格不出圖不 fallback。零 DB migration。
-- 設計文件（`Status: Implemented & Verified`）：[STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md](STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md)（已完成 `F-41` 實作與驗證：611/611 pytest + `frontend npm run build` 通過；零 DB migration，部署驗證後待 owner 實測本地模型 `max_concurrency=1`）。
-- 相關：`docs/atlas/change-map.md` §13、`docs/atlas/invariants.md` §D、`I-46`、`I-47`。 (by Antigravity)
-
-### I-49 統一供應商資源槽排程器與跨進程排程整理
-
-- 痛點（2026-12-25 盤點）：正式機 4 容器皆直接打 LLM／媒體服務，且背後有 6 套互不相通的鎖／上限（`LLMSerialisationGate` 僅接 `persona_dream`、`NsfwLocalExecutionGate` 僅限 NSFW 聊天、`coordinator` `WorldEventScheduler` 繞過 `worker`、`connector` 仍設 `YURALUME_BACKGROUND_BACKEND=embedded`、`post_turn`／`pending_follow_up` 豁免 `DEFAULT_CAPABILITY_CAPS`、`ShadowDryRunWorker` 預設 2 並發且與 `DurableChatWorker` 各自跑）。
-- 設計（零 DB migration）：(1) 在 LLM／Image／Embedder provider 連線新增選填 `max_concurrency`、`resource_pool`、`request_timeout_seconds`（雲端留空零開銷直通，預設各連線獨立計算槽位）；(2) Adapter 出口統一跨進程 `ResourceSlotGate`（重用 `background_runtime_leases` 原子 SQL CAS＋30s 心跳續期＋`P0–P4` `contextvars` 優先權與串流開啟前持鎖），收斂 `NsfwLocalExecutionGate` 與孤兒 `LLMSerialisationGate`；(3) `worker` 對 `P4` 忙線退讓 `+30s`（不扣重試）、`WorldEventScheduler` 掛 `P4`、Coolify `connector` 改 `YURALUME_BACKGROUND_BACKEND=postgres`、`chat_turn_aux` Wave 2 在單槽自動改串行。
-- 設計文件（`Status: Approved`，實作部署中）：[UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md](UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md)（完成後再依實況調整並接上 `I-48`）。
-- 相關：`docs/atlas/invariants.md` §D、`I-47`、`I-48`。 (by Antigravity)
-
-### I-50 女性向美學／PO18 文風融合（`mio的生巧克力v1.0`）與 SFW／NSFW × 雲端／本地分層
-
-- 來源：owner 提供的 SillyTavern 預設 `mio的生巧克力v1.0.mio.json`（ChocoChip 1.5，64 模組）。抽離精華（繁體去醫學化 PO18 動詞名詞詞庫、魚骨寫作法不水時間軸、女性向美型肖像與材質光影、擬聲詞去標題化、可選粗口／內心獨白、防崩人設底線），剔除英文 `Pre-analysis` COT、正則隱藏、Gemini Jailbreak／無視年齡條文、`<Comments>`／`<Theater>`。
-- 已鎖定決策（`D1`–`D3`）：創作專區與聊天兩邊一起做；SFW 聊天 `stage` 預設輕量融入女性向美型與感官細節（`messaging` 位元組不變）；創作專區 NSFW 採選項 1（獨立 3 個 PO18 預設＋3 個獨立勾選開關）。零 DB migration，雲端／本地自動分層。
-- 設計文件（`Status: Implementing`，owner 已核准）：[CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md](CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md)。 (by Antigravity)
-
 ### I-51 記憶檢索與事實可靠性升級（詞法＋向量 RRF、逐字證據校驗與摘錄收藏）
 
 - 來源：參考 `mios-room`（`LongMemory.kt`、`LongMemoryRunner.kt`）。
 - 痛點：Yuralume 目前 `memory/ranker.py` 純靠向量餘弦＋salience/recency/access，在 Embedder 逾時／未索引或精確專有名詞／暗號／數字檢索時容易漏召回；`post_turn` 抽取事實缺少原文逐字校驗；玩家亦無法直接「長按摘錄某段對話收藏並釘選為置頂記憶」。
 - 方向：(1) 加入中文 2-gram TF-IDF 詞法檢索＋向量餘弦 RRF 混合排序與領域同義詞擴充，Embedder 異常或逾時自動降級詞法；(2) 對抽取的高價值事實（承諾／關鍵屬性／偏好）加「逐字證據子字串校驗」防 LLM 幻覺造記憶，並區分 `event`（已發生）／`statement`（自述）／`promise`（約定）／`state`（當時狀態）；(3) 編輯／撤回／重生成訊息時以來源雜湊自動失效關聯衍生記憶；(4) 支援玩家手動選段「收藏摘錄（`pinned` 置頂權重）」。
 - 相關：`docs/atlas/change-map.md` #9、`F-33`、`I-53`。 (by Antigravity)
-- 設計文件（`Status: Draft`，待 owner 確認 §11 `Q1`–`Q5`）：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)。 (by Antigravity)
+- 設計文件（`Status: Deployed & Verified`）：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)（`8515475` / `1b754ee`）。 (by Antigravity)
 
 ### I-52 角色級「作者註（Author's Note）」深度注入與玩家輕量回覆偏好開關
 
@@ -501,7 +472,7 @@ Group notes:
 - 痛點：Yuralume 的 Prompt Studio 面向進階模板覆寫，玩家在日常聊天／同場中若臨時想調手感（如「這幾輪多說話少旁白」「回覆短一點」「不搶話」「加強主動性」「先聽我說」「男角色近景強化」），缺乏一鍵開關或角色級輕量作者註。
 - 方向：在角色設定／聊天快速面板新增可即時勾選的回覆偏好晶片＋簡短自訂「作者註（Author's Note）」，於 volatile 尾端（近歷史深度）注入以避開破壞 `stable_prefix` KV-cache；可與 `I-08` 乙女感選項整合。
 - 相關：`I-08`、`I-28`、`F-24`。 (by Antigravity)
-- 設計文件（`Status: Draft`，待 owner 確認 §11 `Q1`–`Q5`）：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)。 (by Antigravity)
+- 設計文件（`Status: Deployed & Verified`）：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)（`deef864` / `1b754ee`）。 (by Antigravity)
 
 ### I-53 末輪回覆多版本重生成與左右切換（Swipe / Variants）
 
@@ -516,7 +487,7 @@ Group notes:
 - 痛點：不同雲端／中轉／本地模型對採樣與長度參數規則各異（如 Claude 4.x 禁同時傳 `temperature` 與 `top_p`、Opus 4.7/4.8 固定採樣、OpenAI 推理模型須用 `max_completion_tokens` 且拒採樣、DeepSeek 思考模式對 `temperature`/`top_p` 的限制、部分中轉不支援 `stream_options.include_usage` 或送出 `"error": null`）；另創作專區長篇或正統 RP 遇 `finish_reason="length"` 或未閉合區塊時易攔腰截斷。
 - 方向：(1) 在 LLM Adapter 層建立模型家族參數相容矩陣與 `include_usage` 400/422 自動降級、首字前暫時過載單次重試；(2) 新增可選防截斷自動續寫（偵測 `finish_reason=length` 或未閉合 Markdown/標籤，在上下文預算內自動補發最多 1 次無縫續寫並合併為同一回覆，特別造福創作專區與長篇 RP）。
 - 相關：`I-07`、`I-46`、`I-48`、`I-28`。 (by Antigravity)
-- 設計文件（`Status: Draft`，待 owner 確認 §11 `Q1`–`Q5`）：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)。 (by Antigravity)
+- 設計文件（`Status: Deployed & Verified`）：[TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md)（`85adbf5` / `1b754ee`）。 (by Antigravity)
 
 ### I-55 聊中互動社群貼文卡片（共看貼文與樓中樓討論）
 
@@ -524,6 +495,7 @@ Group notes:
 - 痛點：Yuralume 已有 `LumeGram`（角色自己發的動態牆）與 RSS 新聞，但聊天中尚未有「角色順手轉發一篇模擬社群／小紅書趣帖，兩人一起吃瓜看評論區」的互動玩法。
 - 方向：新增輕量意圖分流（`CHAT` / `CHAT_AND_POST` / `POST`，避免一般閒聊亂觸發）與結構化分享貼文卡片（虛構作者、標題、正文、地點、標籤、多層評論）；玩家可直接點進卡片樓層回覆網友，由 AI 以該網友口吻接話，並將貼文與討論紀錄轉為摘要回流主聊天脈絡。需評估與現有 `LumeGram` 及外部通道（Telegram 純文字降級）的呈現銜接。
 - 相關：`I-08`、`I-04`。 (by Antigravity)
+- 設計文件（`Status: Draft`，待 owner 確認 `Q1`–`Q4`）：[IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md](IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md)。 (by Antigravity)
 
 ### I-56 創作專區／長回覆「按行選段配圖」與同位歷史圖庫挑選
 
@@ -531,6 +503,7 @@ Group notes:
 - 痛點：目前創作專區僅整幕單圖、聊天僅 `/pic` 單張即時圖，無法針對長故事或精采 RP 回覆中的「特定幾段／幾行」事後補畫插圖並在同一位置保留多版候選圖切換。
 - 方向：允許玩家在短篇小說、分歧劇場或長回覆中勾選 1 至多行原文，選用「AI 提煉畫面描述」（依 Provider 自動輸出自然語言或英文視覺標籤），透過既有 `I-49` `ResourceSlotGate` 排入背景佇列逐張生圖，錨定於指定段落下方並提供同位置歷史圖庫一鍵替換（原文變更時以雜湊防錯掛）；同時可評估於生圖 Provider 增援 NovelAI（含 `v4_prompt` 與 ZIP 解包）。
 - 相關：`I-11`、`I-16`、`I-48`、`I-49`。 (by Antigravity)
+- 設計文件（`Status: Draft`，待 owner 確認 `Q1`–`Q4`）：[STUDIO_PAINTBOX_ILLUSTRATION_I56_REFERENCE.md](STUDIO_PAINTBOX_ILLUSTRATION_I56_REFERENCE.md)。 (by Antigravity)
 
 ### I-57 獨立「小說式 AIRP 玩法」模式（同角色多玩法切換，參考 `mios-room`）
 
@@ -543,11 +516,21 @@ Group notes:
 - 參考專案：朋友自製開源 Android AIRP App [`xfish987/mios-room`](https://github.com/xfish987/mios-room)（參考其同角色 `book` 閱讀模式 vs `chat` 聊天模式雙會話分流、獨立記憶存檔切換／合併、一則一頁沉浸排版、對白著色、場記卡／情境狀態列、`<w2g>` 行動選項、世界書按需觸發與小說演繹模式）。
 - 相關：`I-28`、`I-14`、`I-11`、`I-13`、`I-51`、`I-52`、`I-53`、`I-56`。 (by Antigravity)
 
+### I-58 LumeGram AI 路人網民留言與樓中樓互動
+
+- 來源：owner 確認與 `I-55`（聊天室轉發第三方趣帖）並存、兩者都要（2026-12-27）。
+- 目標：當角色自己在 LumeGram（`FeedPost`）發動態時，底下有 2–4 則口吻各異的 AI 路人／熟人圍觀留言（可選 0–1 則角色自己簡短回覆路人），玩家也可直接回覆某位路人展開樓中樓對話；異世界角依 `world_awareness_enabled` 自動轉為城鎮熟人／酒館常客。
+- 關鍵隔離：不寫入 `feed_comments`（避免誤觸發 `FeedCommentReplyService` 回覆迴圈與污染 `memory_items`），Phase 1 使用獨立零 migration KV（`feed_netizens:{character_id}`，滾動保留 40 篇），背景自動生成限非計量自架環境 `P4` 且嚴禁帶入任何私密記憶／聊天紀錄。
+- 設計文件（`Status: Draft`，待 owner 確認 `Q1`–`Q4`）：[LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md](LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md)。
+- 相關：`I-55`、`I-08`、`I-49`。 (by Antigravity)
+
 ## Change Log
 
 Earlier Change Log entries (2026-10-21 through 2026-12-13 `I-40 → done`) are
 archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 
+- 2026-12-27 Added `I-58` (`designed`) and drafted [LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md](LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md) for AI netizen/passerby comments under the character's own LumeGram `FeedPost` entries (zero DB migration, strictly isolated from `feed_comments` and `memory_items`), complementing `I-55`; bumped `Next ID: I-59`. (by Antigravity)
+- 2026-12-27 Owner accepted & closed `I-47`, `I-48`, `I-49`, and `I-50` (`done` — archived to `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`; root reference files retained as `Deployed & Verified`). Drafted zero-migration Phase 1 design references for `I-07` ([PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md](PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md)), `I-55` ([IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md](IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md)), and `I-56` ([STUDIO_PAINTBOX_ILLUSTRATION_I56_REFERENCE.md](STUDIO_PAINTBOX_ILLUSTRATION_I56_REFERENCE.md)), moving all three to `designed` awaiting owner approval on `Q1`–`Q4`. (by Antigravity)
 - 2026-12-27 Implemented & verified Tier 1 AIRP enhancements (zero DB migration, owner approved `Q1`–`Q5` = all `A`): `I-54`/`F-43` (`85adbf5`, 144/144 pytest), `I-52`/`F-44` (`deef864`, 4/4 + 22/22 + 109/109 pytest + frontend build), and `I-51`/`F-45` (`8515475`, 9/9 + 19/19 + 6/6 + 109/109 pytest + frontend build, w/ dual-gate NSFW excerpt exclusion); moved `I-51`, `I-52`, `I-54` to `in-progress` pending Coolify 4-role deployment & owner playtest. (by Antigravity)
 - 2026-12-26 Drafted unified zero-migration Phase 1 design reference [TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md](TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md) covering Track A (`I-54`), Track B (`I-52`), and Track C (`I-51`) with decision questions `Q1`–`Q5`; moved `I-51`, `I-52`, `I-54` to `designed` awaiting owner approval. (by Antigravity)
 - 2026-12-26 Added `I-57` (`idea`) for a dedicated novel-style AIRP gameplay mode (under Creator Studio or a standalone section) allowing the same character to be played across multiple modes alongside companion chat and future `I-14` otome mode, noting `xfish987/mios-room` as reference; bumped `Next ID: I-58`. (by Antigravity)
@@ -577,3 +560,4 @@ archived in `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`.
 - 2026-12-19 Updated I-07 (added owner requirement for bounded per-request / first-token timeout before failover) and added I-44 (separate immutable relationship origin from evolving current relationship state); bumped `Next ID: I-45`. (by Antigravity)
 - 2026-12-13 Added I-43 (image generation resilience & LumeGram text-only fallback optimization after production feed post hit transient upstream 504 with no retry; baseline recorded in docs/atlas/change-map.md §8, relates to I-07 and PF-18). (by Antigravity)
 - 2026-12-13 Archived 13 completed/merged/parked items (I-09, I-15, I-18, I-26, I-30, I-31, I-34, I-35, I-36, I-37, I-39, I-40, I-42) and historical Change Log entries (2026-10-21 to 2026-12-13) into `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`; set `Next ID: I-44`. (by Antigravity)
+- 2026-12-27 Archived completed `I-47`, `I-48`, `I-49`, `I-50` into `docs/archive/IDEAS_BACKLOG_ARCHIVE.md`; implemented & verified `I-07` (`51efc07` / `F-46`), `I-58` (`1a2bb90` / `F-47`), `I-55` (`41eda61` / `F-48`), and `I-56` (`784d201` / `F-49`) with all Q1–Q4 locked to Option A and zero DB migration; moved to `in-progress` pending production deploy. (by Antigravity)

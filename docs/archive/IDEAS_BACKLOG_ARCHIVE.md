@@ -6,7 +6,8 @@ items.
 
 - For active ideas and `Next ID`, read `IDEAS_BACKLOG.md`.
 - Never reuse any ID listed here (`I-09`, `I-15`, `I-17`, `I-18`, `I-22`, `I-26`,
-  `I-30`, `I-31`, `I-34`, `I-35`, `I-36`, `I-37`, `I-39`, `I-40`, `I-42`, `I-44`).
+  `I-30`, `I-31`, `I-34`, `I-35`, `I-36`, `I-37`, `I-39`, `I-40`, `I-42`, `I-44`,
+  `I-47`, `I-48`, `I-49`, `I-50`).
 
 ## Archived Items
 
@@ -26,12 +27,44 @@ items.
 | I-40 | Dedicated Telegram/WhatsApp channel for co-presence (同場), separate from regular messaging bot, for stability and native push notifications instead of relying on Web chat | Co-presence / Messaging | done | 3 | `DEDICATED_COPRESENCE_CHANNEL_REFERENCE.md` | 2026-12-13 |
 | I-42 | Fix repetitive sentence structure & cadence ("重覆語感"): characters vary topics/words yet repeat the same syntactic templates and rhythm | Chat / Prompt / Quality | done (via I-35 Phase 2A) | 1 | `LIFELIKENESS_AND_LOGICAL_COHERENCE_REFERENCE.md` | 2026-12-13 |
 | I-44 | Separate immutable relationship origin (e.g. started as online friends) from evolving current relationship state (auto-updated by dream/milestones with manual override) | Relationship / Character | done | 1 | `RELATIONSHIP_EVOLUTION_ORIGIN_SPLIT_REFERENCE.md` | 2026-12-19 |
+| I-47 | NSFW mode optimization: female-oriented proactive pacing without OOC, stage/messaging split, template customization, interference suppression, dedicated sampling, PF-08 summary retry, optional Telegram toggle | NSFW / Prompt / LLM / Messaging | done | - | `NSFW_MODE_OPTIMIZATION_REFERENCE.md` | 2026-12-27 |
+| I-48 | Creator Studio (Fusion Story & Branching Drama) NSFW mode support & single-slot local model rescheduling (hybrid + standalone local-only) | Studio / NSFW / LLM / Scheduling | done | - | `STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md` | 2026-12-27 |
+| I-49 | Unified provider-scoped resource slot gate (P0–P4 cross-process scheduling) and connector/coordinator/worker schedule consolidation for local models | Infrastructure / Scheduling / LLM / Media | done | 1 | `UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md` | 2026-12-27 |
+| I-50 | ChocoChip 1.5 (`mio的生巧克力v1.0`) writing aesthetics fusion across 2×2 matrix (Cloud/Local × SFW/NSFW): separate SFW/NSFW Studio writing styles (2 new SFW presets, 3 PO18 NSFW presets + 3 toggles), auto Cloud/Local tiering, default lightweight SFW stage aesthetics, and Cloud/Local NSFW stage split | Studio / Chat / Prompt / NSFW / Frontend | done | - | `CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md` | 2026-12-27 |
 
 Retired IDs (never included as standalone table rows after merge, never reuse):
 - `I-17` — merged into `I-10` on 2026-10-24.
 - `I-22` — merged into `I-21` on 2026-10-27.
 
 ## Archived Idea Notes
+
+### I-47 NSFW mode 全面優化（女性向主動引領 × 不 OOC × 模板化與管線對齊）
+
+- Status: `done`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 痛點（2026-12-25 review ＋ owner 反饋）：(1) 角色在 NSFW 情境過於被動，常要女性玩家自行帶節奏、等指導才懂做前戲與愛撫；(2) `intimacy_directive` 寫死「她」與身體反應，與 `presence_frame`/`instructions_footer`「禁虛構玩家反應」及第一人稱 `*...*` 撞車；(3) 同場與 `messaging` 純文字指令互嗆；(4) `state_behavior` 仍印冷淡文字、位置偏前被日常尾端稀釋、`turn_register` 未區分親密語境、與去 AI 腔用詞撞詞；(5) Prompt 硬編碼、缺 NSFW 獨立採樣、`novelty_gate` 與日常干擾段未適配、`PF-08` 摘要靜默失敗、Telegram 無快捷開關；(6) **本地單槽模型瓶頸**：單輪目前發 7–13 次呼叫、實戰上下文達 18k–24k chars、停圖時仍走阻塞 tool 路徑撞 `read=300s`。
+- 結論：已完成 Phases 1–5（`F-39`，zero DB migration）並部署驗證（`1d1027b`）；owner 於 2026-12-27 確認結案。
+- 參考：[NSFW_MODE_OPTIMIZATION_REFERENCE.md](../../NSFW_MODE_OPTIMIZATION_REFERENCE.md)。
+
+### I-48 創作專區（短篇小說／分歧劇場）NSFW 支援與本地單槽重新排程
+
+- Status: `done`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 痛點（2026-12-25 程式碼查證）：8 個創作 LLM 執行器皆未傳 `character` 導致 `active_llm_provider._read_nsfw_target` 恆回 `None`（文圖路由不一致）；無作品級 NSFW 標記且受全域 30m TTL 影響；短篇 `polish_whole` 易超時；分歧劇場 `_OUTLINE_CONCURRENCY=5`、預抓 2 層大綱＋4 張圖搶 VRAM 且每次選擇 3 連擊阻塞。
+- 結論：已完成 `F-41`（含 v2.1 全本地路由與包裝鏈透傳修正、v3 五幕 PO18 範本 `a758217`、移除殘留浴室範例 `286d90f`，zero DB migration）；owner 於 2026-12-27 確認結案。
+- 參考：[STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md](../../STUDIO_NSFW_AND_LOCAL_SCHEDULING_REFERENCE.md)。
+
+### I-49 統一供應商資源槽排程器與跨進程排程整理
+
+- Status: `done`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 痛點（2026-12-25 盤點）：正式機 4 容器皆直接打 LLM／媒體服務，且背後有 6 套互不相通的鎖／上限（`LLMSerialisationGate`、`NsfwLocalExecutionGate`、`WorldEventScheduler`、`connector` embedded backend、`post_turn` 豁免、`ShadowDryRunWorker` 並發）。
+- 結論：已完成 `F-40` Phase 1–2（`bf87f7a`、`240e9e5`、`06346ef`、`fcb7f7d`，zero DB migration）並部署驗證；owner 於 2026-12-27 確認結案。
+- 參考：[UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md](../../UNIFIED_PROVIDER_SCHEDULING_AND_LOCAL_GATE_REFERENCE.md)。
+
+### I-50 女性向美學／PO18 文風融合（`mio的生巧克力v1.0`）與 SFW／NSFW × 雲端／本地分層
+
+- Status: `done`（2026-12-27 owner 驗收結案，by Antigravity）。
+- 來源：owner 提供的 SillyTavern 預設 `mio的生巧克力v1.0.mio.json`（ChocoChip 1.5，64 模組），抽離精華並剔除英文 `Pre-analysis` COT、正則隱藏、Jailbreak／無視年齡條文與 `<Comments>`／`<Theater>`。
+- 結論：已完成 `F-42`（`a7b1bf8`，zero DB migration）並部署驗證；owner 於 2026-12-27 確認結案。
+- 參考：[CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md](../../CHOCOCHIP_WRITING_AESTHETICS_AND_STYLE_SPLIT_REFERENCE.md)。
 
 ### I-09 Telegram 上下文記憶
 

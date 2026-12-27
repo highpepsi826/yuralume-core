@@ -1002,3 +1002,71 @@ Phase 1 零 DB migration 升級記憶召回與事實可靠性（`TIER1_AIRP_ENHA
 | frontend / i18n / tests | `frontend/src/utils/api/pinnedExcerpts.ts`、`frontend/src/components/PinnedExcerptsPanel.vue`、`frontend/src/components/MemoryBrowserPanel.vue`、`frontend/src/components/ChatBubble.vue`、`frontend/src/components/ChatPanel.vue`、`frontend/src/i18n/locales/zh-TW.ts`、`frontend/src/i18n/locales/en-US.ts`、`frontend/src/i18n/locales/ja-JP.ts`、`tests/unit/test_memory_hybrid_and_evidence_i51.py` |
 
 **相關 reference：** `TIER1_AIRP_ENHANCEMENTS_I54_I52_I51_REFERENCE.md`
+
+---
+
+### F-46 — 主備 API 自動故障轉移、TTFT 逾時、斷路器與 SFW 圖片備援（I-07）
+
+**類型：** feature / infrastructure / llm / image / admin
+**狀態：** KEEP
+
+零 DB migration 新增主備 API 輪換與故障轉移保護（`PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md`，全案採用選項 A）：（1）`app_runtime_settings` KV 鍵 `provider_failover_policy` 儲存全域與 per-feature LLM 備援鏈、單獨 `nsfw_chain`（空＝絕不 fallback 到正常／雲端模型）與 SFW 圖片備援鏈（含 `I-43` 同 profile 重試 1 次與備援 profile 切換）；（2）新增記憶體斷路器 `ProviderCircuitBreaker`（`N=2` 次連續可重試失敗後熔斷 `60s`、`half_open` 單請求探測）；（3）新增 `FailoverChatModel`（首字前 TTFT 逾時：雲端 `25s`／本地單槽 `90s`，串流開始吐字後不切換）與 `FailoverImageProvider`（僅限 SFW），由 `PreferenceBackedActiveLLMProvider` 與 `PreferenceBackedActiveImageProvider` 自動包裝；（4）提供管理員 API `GET/PUT /api/v1/system/failover-policy`（含即時斷路器快照）與後台元件 `FailoverPolicySetting.vue`（掛於 `ModelsAdminPage.vue`）。
+
+| 層 | 檔案 |
+|---|---|
+| infrastructure | `src/kokoro_link/infrastructure/llm/circuit_breaker.py`、`src/kokoro_link/infrastructure/llm/failover_model.py`、`src/kokoro_link/infrastructure/image/failover_provider.py` |
+| application / api | `src/kokoro_link/application/services/failover_policy_store.py`、`src/kokoro_link/application/services/active_llm_provider.py`、`src/kokoro_link/application/services/active_image_provider.py`、`src/kokoro_link/bootstrap/container.py`、`src/kokoro_link/api/routes/failover_policy.py`、`src/kokoro_link/api/app.py` |
+| frontend / i18n / tests | `frontend/src/utils/api/failoverPolicy.ts`、`frontend/src/components/FailoverPolicySetting.vue`、`frontend/src/pages/admin/ModelsAdminPage.vue`、`frontend/src/i18n/locales/{zh-TW,en-US,ja-JP}.ts`、`tests/unit/test_provider_failover_i07.py` |
+
+**相關 reference：** `PROVIDER_FAILOVER_ROTATION_I07_REFERENCE.md`
+
+---
+
+### F-47 — LumeGram AI 路人／網民圍觀留言與樓中樓互動（I-58）
+
+**類型：** feature / feed / prompt / api / frontend
+**狀態：** KEEP
+
+零 DB migration 為角色自己的 LumeGram 貼文加入可互動 AI 路人圍觀留言，並與真實 `feed_comments`／`memory_items` 嚴格隔離（`LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md`，全案採用選項 A）：（1）KV 鍵 `feed_netizens:{character_id}`（每角滾動保留 40 篇）與 `feed_netizen_settings:{character_id}`（預設關閉）；（2）新增 `feature_key = "feed_netizen_comments"` / `"feed_netizen_reply"` 與模板 `src/kokoro_link/data/prompts/feed/netizen_comments.txt`、`src/kokoro_link/data/prompts/feed/netizen_reply.txt`，依 `world_awareness_enabled` 自動切換現代網民或異世界傳聞語境，自架於貼文發布後 fail-soft 背景生成（0–1 則可選角色回覆）；（3）API 擴充 `src/kokoro_link/api/routes/feed.py` 四支端點並驗證角色擁有權；（4）前端 `FeedNetizenComments.vue` 掛於 `FeedCard.vue`（明顯標註 AI 虛構圍觀），`FeedNetizenSetting.vue` 掛於角色設定區。
+
+| 層 | 檔案 |
+|---|---|
+| prompts | `src/kokoro_link/data/prompts/feed/netizen_comments.txt`、`src/kokoro_link/data/prompts/feed/netizen_reply.txt` |
+| application / api | `src/kokoro_link/application/services/feed_netizen_store.py`、`src/kokoro_link/application/services/feed_netizen_service.py`、`src/kokoro_link/application/services/feed_composer_service.py`、`src/kokoro_link/application/services/feature_keys.py`、`src/kokoro_link/infrastructure/prompts/registry.py`、`src/kokoro_link/api/routes/feed.py`、`src/kokoro_link/bootstrap/container.py` |
+| frontend / i18n / tests | `frontend/src/utils/api/feedNetizens.ts`、`frontend/src/components/FeedNetizenComments.vue`、`frontend/src/components/FeedNetizenSetting.vue`、`frontend/src/components/FeedCard.vue`、`frontend/src/components/CharacterSettingsSection.vue`、`frontend/src/i18n/locales/{zh-TW,en-US,ja-JP}.ts`、`tests/unit/test_feed_netizen_comments_i58.py` |
+
+**相關 reference：** `LUMEGRAM_NPC_NETIZEN_COMMENTS_I58_REFERENCE.md`
+
+---
+
+### F-48 — 聊中互動社群趣帖卡片、LLM 意圖路由與樓中樓回覆（I-55）
+
+**類型：** feature / chat / prompt / api / frontend
+**狀態：** KEEP
+
+零 DB migration 在主聊天中新增虛構社群趣帖分享卡片與樓中樓互動（`IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md`，全案採用選項 A）：（1）KV 鍵 `community_notes:{character_id}`（滾動保留 30 則）與 `community_note_settings:{character_id}`（預設關閉），內容永不寫入 `memory_items`；（2）新增 `feature_key = "community_note_intent"` / `"community_note_reply"`，語意路由純 LLM（絕無關鍵字正則），NSFW 或本地單槽自動跳過並保留 `⋯` 手動觸發（`force_community_note=true`）；（3）新增 volatile prompt 區段 `community_note_directive`（置於 `author_note_and_preferences` 之前，`prompt_golden/` 24/24 位元組不變）；解析與剝離 `<share_note>...</share_note>` 後轉為 `MessageAttachment(kind="community_note")`，聊天氣泡前端同步剝除未閉合串流標籤，Telegram 等外部通道自動純文字降級；（4）回流主聊天互動摘要上限 500 字並明標「虛構社群貼文素材，非角色或玩家經歷」。
+
+| 層 | 檔案 |
+|---|---|
+| prompts | `src/kokoro_link/data/prompts/chat/community_note_directive.txt`、`src/kokoro_link/data/prompts/chat/community_note_reply.txt`、`src/kokoro_link/infrastructure/prompt/sections/{order,context,dialogue}.py`、`src/kokoro_link/infrastructure/prompt/default.py` |
+| application / api | `src/kokoro_link/application/services/community_note_store.py`、`src/kokoro_link/application/services/community_note_service.py`、`src/kokoro_link/application/services/chat_service.py`、`src/kokoro_link/application/services/messaging_dispatcher.py`、`src/kokoro_link/application/dto/chat.py`、`src/kokoro_link/api/routes/community_notes.py`、`src/kokoro_link/api/app.py`、`src/kokoro_link/bootstrap/container.py` |
+| frontend / i18n / tests | `frontend/src/utils/api/communityNotes.ts`、`frontend/src/components/CommunityNoteCard.vue`、`frontend/src/components/CommunityNoteSetting.vue`、`frontend/src/components/CharacterSettingsSection.vue`、`frontend/src/components/ChatBubble.vue`、`frontend/src/components/ChatPanel.vue`、`frontend/src/types/chat.ts`、`frontend/src/i18n/locales/{zh-TW,en-US,ja-JP}.ts`、`tests/unit/test_community_notes_i55.py` |
+
+**相關 reference：** `IN_CHAT_COMMUNITY_NOTE_I55_REFERENCE.md`
+
+---
+
+### F-49 — 創作專區「按行選段配圖」Paintbox 與歷史圖庫（I-56）
+
+**類型：** feature / studio / media / api / frontend
+**狀態：** KEEP
+
+零 DB migration 為短篇小說（Fusion Story）與分歧劇場（Branching Drama）新增段落級插圖佇列與版本畫箱（`STUDIO_PAINTBOX_ILLUSTRATION_I56_REFERENCE.md`，全案採用選項 A，NovelAI 列入 Phase 2）：（1）KV 鍵 `paintbox:{scope}:{target_id}`（`scope` ∈ `{"fusion", "drama"}`），每錨點上限 5 版（支援淘汰最舊非啟用版）、每作品上限 40 張，並以 `excerpt_hash = sha256(normalized)[:12]` 標記原文更新過期徽章；（2）新增 `feature_key = "studio_paintbox_prompt"` 與 `src/kokoro_link/data/prompts/studio/paintbox_prompt.txt`，**NSFW Fail-Closed**：NSFW 作品提煉畫面必帶 `content_tolerance="community"` 與 `character=characters[0]`，生圖遇到 `image_profile_id=None` 或無可用 NSFW profile 時直接拒絕且絕不 fallback；（3）背景佇列強制單作品串行（`concurrency=1`），單張標 `P1_INTERACTIVE_MEDIA`、批次（≥2）標 `P3_STUDIO_BATCH`，支援取消等待中任務與 `ObjectStoragePort` 同步刪檔；（4）`src/kokoro_link/api/routes/paintbox.py` 提供 7 支受保護端點（角色擁有權驗證＋圖片 MIME 白名單與 `nosniff`）；前端 `PaintboxDrawer.vue`／`PaintboxInlineImage.vue` 掛於 `FusionStoryViewer.vue` 與 `BranchingDramaPlayer.vue`。
+
+| 層 | 檔案 |
+|---|---|
+| prompts | `src/kokoro_link/data/prompts/studio/paintbox_prompt.txt` |
+| application / api | `src/kokoro_link/application/services/paintbox_store.py`、`src/kokoro_link/application/services/paintbox_service.py`、`src/kokoro_link/application/services/feature_keys.py`、`src/kokoro_link/infrastructure/prompts/registry.py`、`src/kokoro_link/api/routes/paintbox.py`、`src/kokoro_link/api/app.py`、`src/kokoro_link/bootstrap/container.py` |
+| frontend / i18n / tests | `frontend/src/utils/api/paintbox.ts`、`frontend/src/components/studio/PaintboxDrawer.vue`、`frontend/src/components/studio/PaintboxInlineImage.vue`、`frontend/src/components/fusion-story/FusionStoryViewer.vue`、`frontend/src/components/branching-drama/BranchingDramaPlayer.vue`、`frontend/src/i18n/locales/{zh-TW,en-US,ja-JP}.ts`、`tests/unit/test_studio_paintbox_i56.py` |
+
+**相關 reference：** `STUDIO_PAINTBOX_ILLUSTRATION_I56_REFERENCE.md`

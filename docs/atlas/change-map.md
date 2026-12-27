@@ -60,6 +60,18 @@ sources:
   - src/kokoro_link/infrastructure/prompt/character_reply_style.py
   - src/kokoro_link/api/routes/character_reply_style.py
   - src/kokoro_link/api/routes/pinned_excerpts.py
+  - src/kokoro_link/application/services/failover_policy_store.py
+  - src/kokoro_link/infrastructure/llm/circuit_breaker.py
+  - src/kokoro_link/infrastructure/llm/failover_model.py
+  - src/kokoro_link/infrastructure/image/failover_provider.py
+  - src/kokoro_link/api/routes/failover_policy.py
+  - src/kokoro_link/application/services/feed_netizen_store.py
+  - src/kokoro_link/application/services/feed_netizen_service.py
+  - src/kokoro_link/application/services/community_note_store.py
+  - src/kokoro_link/application/services/community_note_service.py
+  - src/kokoro_link/application/services/paintbox_store.py
+  - src/kokoro_link/application/services/paintbox_service.py
+  - src/kokoro_link/api/routes/paintbox.py
 symbols:
   - src/kokoro_link/application/services/feature_keys.py::FEATURE_GROUP_MEMBERS
   - src/kokoro_link/application/services/active_llm_provider.py::PreferenceBackedActiveLLMProvider
@@ -135,6 +147,18 @@ symbols:
   - src/kokoro_link/infrastructure/memory/ranker.py::rank_lexical_fallback
   - src/kokoro_link/application/services/pinned_memory_store.py::filter_pinned_excerpts_for_tolerance
   - src/kokoro_link/infrastructure/post_turn/llm_processor.py::_verify_hard_fact_evidence
+  - src/kokoro_link/application/services/failover_policy_store.py::FailoverPolicy
+  - src/kokoro_link/infrastructure/llm/circuit_breaker.py::ProviderCircuitBreaker
+  - src/kokoro_link/infrastructure/llm/failover_model.py::FailoverChatModel
+  - src/kokoro_link/infrastructure/image/failover_provider.py::FailoverImageProvider
+  - src/kokoro_link/application/services/feed_netizen_store.py::FeedNetizenSettings
+  - src/kokoro_link/application/services/feed_netizen_service.py::FeedNetizenService
+  - src/kokoro_link/application/services/community_note_store.py::CommunityNote
+  - src/kokoro_link/application/services/community_note_service.py::CommunityNoteService
+  - src/kokoro_link/application/services/community_note_service.py::parse_and_strip_share_note
+  - src/kokoro_link/application/services/paintbox_store.py::PaintboxAnchor
+  - src/kokoro_link/application/services/paintbox_service.py::PaintboxService
+  - src/kokoro_link/api/routes/paintbox.py::enqueue_paintbox_tasks
 ---
 
 # 改動地圖
@@ -220,6 +244,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 
 **跨供應商採樣護欄與 SSE 錯誤重試（`I-54`／`F-43`，查證於 `85adbf5`，2026-12-27，by Antigravity）：** `AnthropicChatModel` 加入單一採樣器夾限與 HTTP `400` 退回記憶集合 `_sampling_unsupported_models`；`OpenAICompatibleChatModel` 保留既有 `_LearnedQuirks`／`_max_tokens_param`，並新增 `OpenAICompatibleStreamError`、`_parse_sse_error`（忽略 `"error": null`）、`generate_with_finish()` 與首字前（`chars == 0`）過載單次退避重試。`GatedChatModel`／`ScriptNormalizingChatModel`／`MeteredChatModel` 皆透傳 `generate_with_finish()`。
 
+**主備 API 自動故障轉移與斷路器（`I-07`／`F-46`，查證於 `51efc07`，2026-12-27，by Antigravity）：** `PreferenceBackedActiveLLMProvider` 與 `PreferenceBackedActiveImageProvider` 讀取 KV `provider_failover_policy`（`failover_policy_store.py::FailoverPolicy`），於需要時分別以 `FailoverChatModel`（首字前 TTFT 逾時 25s 雲端／90s 本地單槽、吐字後不切換、`nsfw_chain` 為空時絕不 fallback）與 `FailoverImageProvider`（僅限 SFW，含重試一次與備援 profile）包裝；共用記憶體斷路器 `ProviderCircuitBreaker`（`N=2` / `60s`）。管理端路由為 `GET/PUT /api/v1/system/failover-policy`。`FEATURE_GROUP_LIGHT_OBSERVERS` 現為 **18** 項（新增 `feed_netizen_comments`、`feed_netizen_reply`、`community_note_intent`、`community_note_reply`、`studio_paintbox_prompt`；查證於 `784d201`，2026-12-27）。
+
 **輔助呼叫的 NSFW 路由隔離（PF-20 已修）：** `register_profile`、`novelty_gate`、
 `prompt_material_digest` 已與 `image_recognition` 對齊，改依本輪 `content_mode`
 （`routing_content_tolerance`）路由並對歷史訊息做 `sanitize_messages_for_tolerance`，
@@ -234,7 +260,7 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 **層：** `infrastructure`（組裝在 `application` 被呼叫）
 
 **檔案：**
-- `infrastructure/prompt/sections/order.py` — `SECTION_ORDER` :38–178，**69 個 section**、`PREFIX_BOUNDARY_SECTION = "presence_frame"`（`I-52`／`F-44` 於 volatile 區 `latest_user_message` 與 `character_voice_anchor` 之間新增 `"author_note_and_preferences"`；查證於 `deef864`，2026-12-27，by Antigravity）
+- `infrastructure/prompt/sections/order.py` — `SECTION_ORDER` :38–178，**70 個 section**、`PREFIX_BOUNDARY_SECTION = "presence_frame"`（`I-52`／`F-44` 新增 `"author_note_and_preferences"`（index 66）；`I-55`／`F-48` 於其前新增 volatile 區段 `"community_note_directive"`（index 65），未開啟時省略並維持 `prompt_golden/` 24/24 位元組不變；查證於 `41eda61`，2026-12-27，by Antigravity）
 - `infrastructure/prompt/sections/registry.py` — `assemble_parts()`、`assemble()`、`default_registry()`、`PromptSectionRegistry.ordered()`
 - `infrastructure/prompt/sections/` — `identity.py`、`dialogue.py`、`state.py`、`schedule.py`、`story.py`、`intimacy.py`、`context.py`、`vision.py`、`health_care.py`、`tools.py`、`text.py`
 - `infrastructure/prompt/default.py` — `build_parts()`、`build()`、`assemble_parts`
@@ -577,6 +603,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 
 **`FeedCandidateCollector._collect_schedule` 共用 `last_active_at` 證據盲區（查證於 7f4a64f，2026-12-19，by Antigravity）：** `PF-22`（區間訊息證據與 `assume_confirmed_shared_occurred`）已於 Phase 1 修正，活動結束後 `ONLY_AFTER` 不再誤降級已驗證共同活動；`PF-26`（活躍 `stage` 期間透過 `_has_recent_stage_activity` 抑制沉默與單人睡眠／日常候選）已於 Phase 2 修正。
 
+**AI 路人／網民圍觀留言隔離（`I-58`／`F-47`，查證於 `1a2bb90`，2026-12-27，by Antigravity）：** `FeedNetizenService` 僅存寫 KV `feed_netizens:{character_id}`（滾動 40 篇）與 `feed_netizen_settings:{character_id}`（預設關閉），與 `feed_comments`／`memory_items` 嚴格隔離；`FeedComposerService._publish` 以 fail-soft hook 觸發，依 `world_awareness_enabled` 自動切換現代網民或異世界傳聞語境。
+
 **必跑測試：** `tests/unit/test_feed_composer_service.py`（55）、
 `test_llm_feed_composer_parse_robustness.py`（9）、`test_llm_feed_composer_video.py`（18）、
 `test_feed_output_quality_gate.py`、`test_feed_routes.py`。
@@ -728,6 +756,8 @@ PG integration suite。
 - **單槽自適應調度與包裝鏈透傳（v2.1）**：`resolve_studio_execution_plan` 依 `is_single_slot or (nsfw and local_friendly)` 判斷（`normal` 作品切到本地單槽亦適用）——短篇小說自動建立改直出（0 輪潤稿）、手動潤飾限 1 輪 `spot_only`；分歧劇場降為 `_OUTLINE_CONCURRENCY=1`、`initial_outline_depth=1`（`initial_node_target` 同步）、`outline_prefetch_depth=1`、開局與推進跳過同步 `_review_and_polish`。`MeteredChatModel` 與 `ScriptNormalizingChatModel` 補齊 `is_single_slot`、`resource_slot_policy`、`with_*_overrides` 透傳；`OpenAICompatibleChatModel` 在 `max_concurrency=1` 且未停用串流時以 `stream_collect_for_generate` 經 SSE 收集 `generate()` 以避開 Cloudflare 100s `524`。
 - **SFW／NSFW 獨立文風與雲端／本地分層（`I-50`／`F-42`，查證於 2026-12-26，by Antigravity）**：`studio_writing_style_store.py` 拆分 `studio_style:default:{uid}`（SFW，新增 `jinjiang_portrait`／`literary_sensual`）與 `studio_style:nsfw_default:{uid}`（NSFW，新增 `po18_intense`／`po18_sweet`／`po18_dark_tension` ＋ `StudioNsfwStyleOptions` 3 開關），API `GET/PUT /api/v1/studio/writing-style?mode=sfw|nsfw`（預設 `sfw`）；`StudioExecutionPlan.model_tier` 自動分流 `cloud`／`local` 渲染深度；聊天 SFW `stage` 預設附 `chat/stage_aesthetic_hint.txt`（`messaging` 位元組不變），聊天 NSFW `stage` 依 `nsfw_local_friendly` 分流 `nsfw_intimacy_stage.txt`／`nsfw_intimacy_stage_local.txt`，故事起幕 `llm_scene_opener.py` 補 2 行輕量美型提示。
 - **雲端／多槽防截斷自動續寫（`I-54`／`F-43`，查證於 `85adbf5`，2026-12-27，by Antigravity）**：`studio_sampling.py` 提供 `auto_continue_on_truncation`（遇 `length`/`max_tokens` 或未閉合 code fence 補發最多 1 次續寫，經 `stitch_continuation` 接合），僅在 `fusion_story_writer.py` 與 `branching_drama_director.py` 散文呼叫開啟，且於 `is_single_slot=True` 或 `nsfw_target.local_friendly=True` 時自動停用。
+
+**按行選段配圖 Paintbox（`I-56`／`F-49`，查證於 `784d201`，2026-12-27，by Antigravity）：** `paintbox_store.py` 採 KV `paintbox:{scope}:{target_id}`（`scope` ∈ `{"fusion","drama"}`，單錨點上限 5 版、單作品上限 40 張，`excerpt_hash` 偵測原文過期）；`paintbox_service.py::PaintboxService` 以 `ModelResolver.generate`（NSFW 作品強帶 `content_tolerance="community"` 與 `character=characters[0]`）提煉提示詞，排入單作品串行佇列（`concurrency=1`，單張 `P1`／批次 `P3`），並對 `image_profile_id=None` 執行 NSFW fail-closed 硬拒絕。路由為 `api/routes/paintbox.py` 7 支受保護端點（角色擁有權驗證＋圖片 MIME 白名單與 `nosniff`），物件存於 `ObjectStoragePort` 並於刪版／淘汰時同步清除。
 
 **不可違反：**
 - `BranchingDrama` 必須維持 `build_persona_only` 隔離聊天記憶（`voice_summary()` 亦僅含人設欄位）。
