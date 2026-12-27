@@ -7526,7 +7526,11 @@ class ChatService:
                 exc_info=True,
             )
             return []
-        is_stage = bool(presence_frame.is_stage) if presence_frame is not None else False
+        is_stage = (
+            getattr(presence_frame, "surface", None) == ChatSurface.WEB_STAGE
+            if presence_frame is not None
+            else False
+        )
         return render_character_reply_style_lines(
             config,
             is_stage=is_stage,

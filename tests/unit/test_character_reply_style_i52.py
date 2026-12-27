@@ -144,3 +144,51 @@ def test_reply_style_api_auth_and_roundtrip():
     # Another user's character is rejected
     r_forbidden = client.get("/api/v1/characters/c2/reply-style")
     assert r_forbidden.status_code in (403, 404)
+
+
+@pytest.mark.asyncio
+async def test_load_reply_style_lines_accepts_real_presence_frames():
+    from types import SimpleNamespace
+
+    from kokoro_link.application.services.chat_service import ChatService
+    from kokoro_link.domain.value_objects.platform import Platform
+    from kokoro_link.domain.value_objects.presence_frame import PresenceFrame
+
+    repo = InMemoryRuntimeSettingsRepository()
+    await write_character_reply_style(
+        repo,
+        "c1",
+        CharacterReplyStyleConfig(
+            author_note="保持溫柔",
+            preferences=("more_dialogue", "no_godmoding"),
+            applies_to_nsfw=False,
+        ),
+    )
+    stub = SimpleNamespace(_runtime_settings_repository=repo)
+
+    web_stage_lines = await ChatService._load_reply_style_lines(
+        stub,
+        "c1",
+        presence_frame=PresenceFrame.web_stage(),
+        content_mode="normal",
+        nsfw_local_friendly=False,
+    )
+    ext_stage_lines = await ChatService._load_reply_style_lines(
+        stub,
+        "c1",
+        presence_frame=PresenceFrame.external_stage(platform=Platform.TELEGRAM),
+        content_mode="normal",
+        nsfw_local_friendly=False,
+    )
+    dm_lines = await ChatService._load_reply_style_lines(
+        stub,
+        "c1",
+        presence_frame=PresenceFrame.web_dm(),
+        content_mode="normal",
+        nsfw_local_friendly=False,
+    )
+
+    assert any("對白" in line for line in web_stage_lines)
+    assert any("對白" in line for line in ext_stage_lines)
+    assert not any("對白" in line for line in dm_lines)
+    assert any("不代寫" in line or "絕不代寫" in line for line in dm_lines)
