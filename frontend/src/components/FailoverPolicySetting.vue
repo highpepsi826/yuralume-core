@@ -7,9 +7,10 @@ import {
   type FailoverBreakerSnapshot,
   type FailoverTargetSpec,
 } from '@/utils/api/failoverPolicy'
-import { UiButton } from '@/components/ui'
+import { listProviderModels } from '@/utils/api/system'
+import { UiButton, UiCombobox } from '@/components/ui'
 
-defineProps<{
+const props = defineProps<{
   providers: string[]
   providersLoaded: boolean
 }>()
@@ -39,6 +40,50 @@ const availableProviders = ref<string[]>([])
 const availableImageProfiles = ref<string[]>([])
 const breakers = ref<FailoverBreakerSnapshot[]>([])
 
+const modelsByProvider = ref<Record<string, string[]>>({})
+const modelsLoadingByProvider = ref<Record<string, boolean>>({})
+const modelsErrorByProvider = ref<Record<string, string>>({})
+
+async function ensureModelsLoaded(
+  providerId: string,
+  options?: { force?: boolean },
+): Promise<void> {
+  const pid = (providerId || '').trim()
+  if (!pid) return
+  if (
+    !options?.force
+    && (modelsLoadingByProvider.value[pid] || pid in modelsByProvider.value)
+  ) {
+    return
+  }
+  modelsLoadingByProvider.value = { ...modelsLoadingByProvider.value, [pid]: true }
+  const nextErrors = { ...modelsErrorByProvider.value }
+  delete nextErrors[pid]
+  modelsErrorByProvider.value = nextErrors
+  try {
+    const models = await listProviderModels(pid)
+    modelsByProvider.value = { ...modelsByProvider.value, [pid]: models }
+  } catch (err) {
+    modelsByProvider.value = {
+      ...modelsByProvider.value,
+      [pid]: modelsByProvider.value[pid] ?? [],
+    }
+    modelsErrorByProvider.value = {
+      ...modelsErrorByProvider.value,
+      [pid]: err instanceof Error && err.message
+        ? err.message
+        : t('failoverPolicy.modelsLoadFailed'),
+    }
+  } finally {
+    modelsLoadingByProvider.value = { ...modelsLoadingByProvider.value, [pid]: false }
+  }
+}
+
+function handleProviderChange(item: FailoverTargetSpec): void {
+  item.model_id = ''
+  void ensureModelsLoaded(item.provider_id)
+}
+
 function applyResponse(res: Awaited<ReturnType<typeof getFailoverPolicy>>) {
   llmEnabled.value = res.llm.enabled
   ttftCloud.value = res.llm.first_token_timeout_seconds
@@ -52,9 +97,22 @@ function applyResponse(res: Awaited<ReturnType<typeof getFailoverPolicy>>) {
   imageRetryOnce.value = res.image.retry_same_once
   imageTimeout.value = res.image.timeout_seconds
   imageGlobalChain.value = [...(res.image.global_chain || [])]
-  availableProviders.value = res.available_providers || []
+  availableProviders.value = (res.available_providers && res.available_providers.length > 0)
+    ? res.available_providers
+    : [...props.providers]
   availableImageProfiles.value = res.available_image_profiles || []
   breakers.value = res.breakers || []
+
+  const pids = Array.from(
+    new Set(
+      [...globalChain.value, ...nsfwChain.value]
+        .map(item => (item.provider_id || '').trim())
+        .filter(Boolean),
+    ),
+  )
+  if (pids.length > 0) {
+    void Promise.allSettled(pids.map(pid => ensureModelsLoaded(pid)))
+  }
 }
 
 async function load() {
@@ -72,8 +130,9 @@ async function load() {
 }
 
 function addTarget(list: FailoverTargetSpec[]) {
-  const first = availableProviders.value[0] || ''
+  const first = availableProviders.value[0] || props.providers[0] || ''
   list.push({ provider_id: first, model_id: '', enabled: true })
+  if (first) void ensureModelsLoaded(first)
 }
 
 function addImageProfile() {
@@ -169,13 +228,38 @@ onMounted(() => {
             <span>{{ t('failoverPolicy.globalChain') }}</span>
             <UiButton size="sm" @click="addTarget(globalChain)">{{ t('failoverPolicy.addTarget') }}</UiButton>
           </div>
-          <div v-for="(item, idx) in globalChain" :key="`g-${idx}`" class="failover-row">
-            <select v-model="item.provider_id">
-              <option v-for="pid in availableProviders" :key="pid" :value="pid">{{ pid }}</option>
-            </select>
-            <input v-model="item.model_id" type="text" :placeholder="t('failoverPolicy.modelPlaceholder')" />
-            <label class="failover-mini"><input v-model="item.enabled" type="checkbox" /></label>
-            <button type="button" class="failover-rm" @click="globalChain.splice(idx, 1)">×</button>
+          <div v-for="(item, idx) in globalChain" :key="`g-${idx}`" class="failover-item">
+            <div class="failover-row">
+              <select v-model="item.provider_id" @change="handleProviderChange(item)">
+                <option v-for="pid in availableProviders" :key="pid" :value="pid">{{ pid }}</option>
+              </select>
+              <div class="failover-model-picker">
+                <UiCombobox
+                  :model-value="item.model_id ?? ''"
+                  :options="modelsByProvider[item.provider_id] ?? []"
+                  :loading="!!modelsLoadingByProvider[item.provider_id]"
+                  :disabled="!item.provider_id"
+                  :placeholder="modelsLoadingByProvider[item.provider_id]
+                    ? t('failoverPolicy.modelsLoading')
+                    : t('failoverPolicy.modelPlaceholder')"
+                  :aria-label="t('failoverPolicy.modelPlaceholder')"
+                  @update:model-value="(val) => { item.model_id = val }"
+                />
+                <button
+                  type="button"
+                  class="failover-refresh"
+                  :disabled="!item.provider_id || !!modelsLoadingByProvider[item.provider_id]"
+                  :title="t('failoverPolicy.refreshModels')"
+                  :aria-label="t('failoverPolicy.refreshModels')"
+                  @click="ensureModelsLoaded(item.provider_id, { force: true })"
+                >↻</button>
+              </div>
+              <label class="failover-mini"><input v-model="item.enabled" type="checkbox" /></label>
+              <button type="button" class="failover-rm" @click="globalChain.splice(idx, 1)">×</button>
+            </div>
+            <p v-if="modelsErrorByProvider[item.provider_id]" class="failover-model-err">
+              {{ modelsErrorByProvider[item.provider_id] }}
+            </p>
           </div>
         </div>
 
@@ -185,13 +269,38 @@ onMounted(() => {
             <UiButton size="sm" @click="addTarget(nsfwChain)">{{ t('failoverPolicy.addTarget') }}</UiButton>
           </div>
           <p class="failover-warn">{{ t('failoverPolicy.nsfwWarning') }}</p>
-          <div v-for="(item, idx) in nsfwChain" :key="`n-${idx}`" class="failover-row">
-            <select v-model="item.provider_id">
-              <option v-for="pid in availableProviders" :key="pid" :value="pid">{{ pid }}</option>
-            </select>
-            <input v-model="item.model_id" type="text" :placeholder="t('failoverPolicy.modelPlaceholder')" />
-            <label class="failover-mini"><input v-model="item.enabled" type="checkbox" /></label>
-            <button type="button" class="failover-rm" @click="nsfwChain.splice(idx, 1)">×</button>
+          <div v-for="(item, idx) in nsfwChain" :key="`n-${idx}`" class="failover-item">
+            <div class="failover-row">
+              <select v-model="item.provider_id" @change="handleProviderChange(item)">
+                <option v-for="pid in availableProviders" :key="pid" :value="pid">{{ pid }}</option>
+              </select>
+              <div class="failover-model-picker">
+                <UiCombobox
+                  :model-value="item.model_id ?? ''"
+                  :options="modelsByProvider[item.provider_id] ?? []"
+                  :loading="!!modelsLoadingByProvider[item.provider_id]"
+                  :disabled="!item.provider_id"
+                  :placeholder="modelsLoadingByProvider[item.provider_id]
+                    ? t('failoverPolicy.modelsLoading')
+                    : t('failoverPolicy.modelPlaceholder')"
+                  :aria-label="t('failoverPolicy.modelPlaceholder')"
+                  @update:model-value="(val) => { item.model_id = val }"
+                />
+                <button
+                  type="button"
+                  class="failover-refresh"
+                  :disabled="!item.provider_id || !!modelsLoadingByProvider[item.provider_id]"
+                  :title="t('failoverPolicy.refreshModels')"
+                  :aria-label="t('failoverPolicy.refreshModels')"
+                  @click="ensureModelsLoaded(item.provider_id, { force: true })"
+                >↻</button>
+              </div>
+              <label class="failover-mini"><input v-model="item.enabled" type="checkbox" /></label>
+              <button type="button" class="failover-rm" @click="nsfwChain.splice(idx, 1)">×</button>
+            </div>
+            <p v-if="modelsErrorByProvider[item.provider_id]" class="failover-model-err">
+              {{ modelsErrorByProvider[item.provider_id] }}
+            </p>
           </div>
         </div>
       </div>
@@ -253,9 +362,19 @@ onMounted(() => {
 }
 .failover-chain { display: flex; flex-direction: column; gap: 6px; }
 .failover-chain__head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+.failover-item { display: flex; flex-direction: column; gap: 4px; }
 .failover-row { display: flex; align-items: center; gap: 8px; }
-.failover-row select { flex: 1; }
-.failover-row input[type="text"] { flex: 1; }
+.failover-row select { flex: 1; min-width: 0; }
+.failover-model-picker { flex: 1.4; display: flex; align-items: center; gap: 4px; min-width: 0; }
+.failover-model-picker > :first-child { flex: 1; min-width: 0; }
+.failover-refresh {
+  flex-shrink: 0; width: 28px; height: 28px; border-radius: 6px;
+  border: 1px solid var(--color-border); background: var(--color-surface);
+  color: var(--color-text-secondary); cursor: pointer; font-size: 13px; line-height: 1;
+}
+.failover-refresh:hover:not(:disabled) { color: var(--color-text); }
+.failover-refresh:disabled { opacity: 0.45; cursor: not-allowed; }
+.failover-model-err { margin: 0; font-size: 11px; color: #f87171; }
 .failover-rm { border: none; background: transparent; color: var(--color-text-muted); cursor: pointer; font-size: 16px; }
 .failover-mini { display: inline-flex; align-items: center; }
 .failover-breakers { font-size: 12px; display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 8px; background: rgba(255,255,255,0.03); }
