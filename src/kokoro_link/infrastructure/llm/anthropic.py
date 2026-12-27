@@ -101,6 +101,7 @@ class AnthropicChatModel(ChatModelPort):
         self._sampling_unsupported_models: set[str] = set()
         self._models_cache: list[str] | None = None
         self._models_cache_at: float = 0.0
+        self._last_list_models_fallback: bool = False
 
     # ---- helpers ------------------------------------------------------
 
@@ -455,6 +456,11 @@ class AnthropicChatModel(ChatModelPort):
                             yield text
                     return
 
+    @property
+    def last_list_models_fallback(self) -> bool:
+        """True when the most recent ``list_models()`` fell back to ``[self._model]``."""
+        return self._last_list_models_fallback
+
     async def list_models(self) -> list[str]:
         """Fetch model IDs via ``GET /v1/models``.
 
@@ -465,6 +471,7 @@ class AnthropicChatModel(ChatModelPort):
             self._models_cache is not None
             and now - self._models_cache_at < _MODEL_LIST_TTL_SECONDS
         ):
+            self._last_list_models_fallback = False
             return list(self._models_cache)
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
@@ -477,12 +484,14 @@ class AnthropicChatModel(ChatModelPort):
                     "Anthropic list_models returned %s; using default",
                     response.status_code,
                 )
+                self._last_list_models_fallback = True
                 return [self._model]
             data = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             _LOGGER.warning(
                 "Anthropic list_models failed: %s; using default", exc,
             )
+            self._last_list_models_fallback = True
             return [self._model]
 
         ids: list[str] = []
@@ -493,9 +502,11 @@ class AnthropicChatModel(ChatModelPort):
             if isinstance(value, str) and value.strip():
                 ids.append(value.strip())
         if not ids:
-            ids = [self._model]
+            self._last_list_models_fallback = True
+            return [self._model]
         if self._model and self._model not in ids:
             ids.insert(0, self._model)
+        self._last_list_models_fallback = False
         self._models_cache = ids
         self._models_cache_at = now
         return list(ids)

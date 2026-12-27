@@ -72,6 +72,7 @@ sources:
   - src/kokoro_link/application/services/paintbox_store.py
   - src/kokoro_link/application/services/paintbox_service.py
   - src/kokoro_link/api/routes/paintbox.py
+  - src/kokoro_link/application/services/preference_validator.py
 symbols:
   - src/kokoro_link/application/services/feature_keys.py::FEATURE_GROUP_MEMBERS
   - src/kokoro_link/application/services/active_llm_provider.py::PreferenceBackedActiveLLMProvider
@@ -159,6 +160,8 @@ symbols:
   - src/kokoro_link/application/services/paintbox_store.py::PaintboxAnchor
   - src/kokoro_link/application/services/paintbox_service.py::PaintboxService
   - src/kokoro_link/api/routes/paintbox.py::enqueue_paintbox_tasks
+  - src/kokoro_link/application/services/preference_validator.py::ModelPreferenceValidator
+  - src/kokoro_link/application/services/preference_validator.py::_model_id_is_valid
 ---
 
 # 改動地圖
@@ -245,6 +248,8 @@ Provider 解析的順序完全相同（`_read_preferred_provider` :591）。
 **跨供應商採樣護欄與 SSE 錯誤重試（`I-54`／`F-43`，查證於 `85adbf5`，2026-12-27，by Antigravity）：** `AnthropicChatModel` 加入單一採樣器夾限與 HTTP `400` 退回記憶集合 `_sampling_unsupported_models`；`OpenAICompatibleChatModel` 保留既有 `_LearnedQuirks`／`_max_tokens_param`，並新增 `OpenAICompatibleStreamError`、`_parse_sse_error`（忽略 `"error": null`）、`generate_with_finish()` 與首字前（`chars == 0`）過載單次退避重試。`GatedChatModel`／`ScriptNormalizingChatModel`／`MeteredChatModel` 皆透傳 `generate_with_finish()`。
 
 **主備 API 自動故障轉移與斷路器（`I-07`／`F-46`，查證於 `51efc07`，2026-12-27，by Antigravity）：** `PreferenceBackedActiveLLMProvider` 與 `PreferenceBackedActiveImageProvider` 讀取 KV `provider_failover_policy`（`failover_policy_store.py::FailoverPolicy`），於需要時分別以 `FailoverChatModel`（首字前 TTFT 逾時 25s 雲端／90s 本地單槽、吐字後不切換、`nsfw_chain` 為空時絕不 fallback）與 `FailoverImageProvider`（僅限 SFW，含重試一次與備援 profile）包裝；共用記憶體斷路器 `ProviderCircuitBreaker`（`N=2` / `60s`）。管理端路由為 `GET/PUT /api/v1/system/failover-policy`。`FEATURE_GROUP_LIGHT_OBSERVERS` 現為 **18** 項（新增 `feed_netizen_comments`、`feed_netizen_reply`、`community_note_intent`、`community_note_reply`、`studio_paintbox_prompt`；查證於 `784d201`，2026-12-27）。
+
+**啟動偏好修復採非破壞保留 `model_id`（方案 B，已修並查證於 2026-12-27，by Antigravity）：** 每個容器啟動時經 `bootstrap/startup_seeds.py::_repair_model_preferences` 執行 `preference_validator.py::ModelPreferenceValidator.repair()`。`OpenAICompatibleChatModel` 與 `AnthropicChatModel` 現皆暴露 `last_list_models_fallback`，於 `list_models()` 因 DNS／網路／HTTP ≥400 或空清單退回 `[self._model]` 時標記為 `True`。`_model_id_is_valid` 會在例外、空串列或 fallback 旗標為真（沿 `.inner_model`／`._inner` 解包）時跳過驗證；且即使供應商回傳非空權威清單卻未含該 `model_id`，只要 `provider_id` 仍已註冊，亦僅記 warning 而**絕不將 `model_id` 清空為 `None`**。已移除的 `provider_id`、未知鍵名與畸形 `reasoning`／`supports_vision` 仍照常修復。
 
 **輔助呼叫的 NSFW 路由隔離（PF-20 已修）：** `register_profile`、`novelty_gate`、
 `prompt_material_digest` 已與 `image_recognition` 對齊，改依本輪 `content_mode`

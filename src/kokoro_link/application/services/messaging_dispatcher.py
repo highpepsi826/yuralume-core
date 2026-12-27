@@ -348,7 +348,7 @@ class MessagingDispatcher:
             return
 
         outbound_text = reply.assistant_message.content
-        note_service = getattr(self._chat_service, "_community_note_service", None)
+        note_service = getattr(self._chat, "_community_note_service", None)
         if note_service is not None and reply.assistant_message.attachments:
             from kokoro_link.application.services.community_note_service import (
                 format_note_plain_text,
@@ -357,11 +357,14 @@ class MessagingDispatcher:
                 if getattr(att, "kind", None) == "community_note" and getattr(att, "url", ""):
                     note_id = att.url.rstrip("/").rsplit("/", 1)[-1]
                     try:
-                        note = await note_service.get_note(binding.character_id, note_id)
+                        note = await note_service.get_note(account.character_id, note_id)
                         if note is not None:
                             outbound_text = f"{outbound_text}\n\n{format_note_plain_text(note)}".strip()
                     except Exception:
-                        pass
+                        _LOGGER.debug(
+                            "community_note plain-text degrade failed character=%s note=%s",
+                            account.character_id, note_id, exc_info=True,
+                        )
 
         await self._deliver_outbound(
             adapter=adapter,
@@ -716,6 +719,8 @@ class MessagingDispatcher:
         result: list[OutboundAttachment] = []
         public_base_url = await self._resolve_public_base_url()
         for att in attachments:
+            if getattr(att, "kind", None) == "community_note":
+                continue
             url = att.url
             if url.startswith("/"):
                 if not public_base_url:

@@ -9,15 +9,18 @@ resolve via :class:`PreferenceBackedActiveLLMProvider` only fall back on
 unknown *provider_id*; an unknown *model_id* slips through and the
 provider explodes on first use.
 
-This module runs once at lifespan startup and rewrites invalid entries:
+This module runs once at lifespan startup and repairs stale entries
+non-destructively (Option B):
 
 - Unknown ``provider_id`` → reset entry to env default (and drop the
   stale ``model_id``).
-- Unknown ``model_id`` (provider lists models and ours isn't in the
-  list) → clear just ``model_id``, leave ``provider_id`` alone so the
-  provider's own default kicks in.
-- Providers that return an empty ``list_models()`` are treated as
-  "doesn't enumerate" and their entries are left untouched.
+- Unknown ``model_id`` while ``provider_id`` is still registered → log a
+  warning only and **preserve** the operator's ``model_id``. Transient
+  DNS/HTTP failures during ``list_models()`` or incomplete relay
+  ``/models`` lists must never wipe saved operator choices.
+- Providers that return an empty ``list_models()`` or fell back to
+  ``[default_model]`` (``last_list_models_fallback=True``) are treated as
+  "did not enumerate authoritatively" and skipped without warning.
 
 Priority order (feature_models > active_model > env) is unchanged — we
 only repair what was already broken.
@@ -105,13 +108,9 @@ class ModelPreferenceValidator:
         if await _model_id_is_valid(provider, model_id):
             return
         _LOGGER.warning(
-            "active_model pref points at unknown model %r on provider %r; "
-            "clearing model_id (provider will use its own default)",
+            "active_model pref model %r not in provider %r's live model list; "
+            "preserving operator model_id",
             model_id, provider_id,
-        )
-        await self._preferences.set(
-            _ACTIVE_MODEL_KEY,
-            _active_model_value(provider_id, None, vision, reasoning),
         )
 
     # ---- feature_models ----------------------------------------------
@@ -217,12 +216,10 @@ class ModelPreferenceValidator:
                     provider, model_id,
                 ):
                     _LOGGER.warning(
-                        "%s[%s] points at unknown model %r on "
-                        "provider %r; clearing model_id",
+                        "%s[%s] model %r not in provider %r's live model list; "
+                        "preserving operator model_id",
                         entry_label, key, model_id, provider_id,
                     )
-                    model_id = None
-                    changed = True
 
             repaired_entry: dict[str, Any] = {
                 "provider_id": provider_id,
@@ -258,12 +255,24 @@ class ModelPreferenceValidator:
         return self._default_provider_id
 
 
-async def _model_id_is_valid(provider: ChatModelPort, model_id: str) -> bool:
-    """``True`` iff the provider enumerates models and ours is in the list.
+def _provider_list_models_was_fallback(provider: Any) -> bool:
+    cur = provider
+    for _ in range(8):
+        if bool(getattr(cur, "last_list_models_fallback", False)):
+            return True
+        nxt = getattr(cur, "inner_model", None) or getattr(cur, "_inner", None)
+        if nxt is None or nxt is cur:
+            break
+        cur = nxt
+    return False
 
-    Providers that return an empty list ("don't enumerate") get a free
-    pass — we can't tell whether the id is valid, so we leave it alone
-    rather than wiping operator intent.
+
+async def _model_id_is_valid(provider: ChatModelPort, model_id: str) -> bool:
+    """``True`` iff ``list_models()`` could not authoritatively refute ``model_id``.
+
+    Skips validation when the call raises, returns an empty list, or flags
+    ``last_list_models_fallback=True`` (e.g. DNS/HTTP error fallback to
+    ``[default_model]``).
     """
     try:
         models = await provider.list_models()
@@ -272,6 +281,8 @@ async def _model_id_is_valid(provider: ChatModelPort, model_id: str) -> bool:
             "provider %r raised while listing models; skipping validation",
             provider.provider_id,
         )
+        return True
+    if _provider_list_models_was_fallback(provider):
         return True
     if not models:
         return True

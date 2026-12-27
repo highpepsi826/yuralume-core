@@ -325,6 +325,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
         self._stream_collect_for_generate = bool(stream_collect_for_generate)
         self._models_cache: list[str] | None = None
         self._models_cache_at: float = 0.0
+        self._last_list_models_fallback: bool = False
         self._non_chat_model_overrides: set[str] = set()
         # Signal-driven lessons the upstream teaches us at runtime
         # (dropped params, stream-verification block, system-role
@@ -2052,6 +2053,11 @@ class OpenAICompatibleChatModel(ChatModelPort):
         if isinstance(fallback, str) and fallback:
             yield fallback
 
+    @property
+    def last_list_models_fallback(self) -> bool:
+        """True when the most recent ``list_models()`` fell back to ``[self._model]``."""
+        return self._last_list_models_fallback
+
     async def list_models(self) -> list[str]:
         """Fetch available model IDs via ``GET /v1/models``.
 
@@ -2064,6 +2070,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
             self._models_cache is not None
             and now - self._models_cache_at < _MODEL_LIST_TTL_SECONDS
         ):
+            self._last_list_models_fallback = False
             return list(self._models_cache)
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
@@ -2076,6 +2083,7 @@ class OpenAICompatibleChatModel(ChatModelPort):
                     "LLM %s list_models returned %s; falling back to default",
                     self.provider_id, response.status_code,
                 )
+                self._last_list_models_fallback = True
                 return [self._model]
             data = response.json()
         except (httpx.HTTPError, ValueError) as exc:
@@ -2083,12 +2091,18 @@ class OpenAICompatibleChatModel(ChatModelPort):
                 "LLM %s list_models failed: %s; falling back to default",
                 self.provider_id, exc,
             )
+            self._last_list_models_fallback = True
             return [self._model]
 
-        ids = _parse_model_ids(data) or [self._model]
+        parsed = _parse_model_ids(data)
+        if not parsed:
+            self._last_list_models_fallback = True
+            return [self._model]
+        ids = parsed
         if self._model:
             ids = [model_id for model_id in ids if model_id != self._model]
             ids.insert(0, self._model)
+        self._last_list_models_fallback = False
         self._models_cache = ids
         self._models_cache_at = now
         return list(ids)

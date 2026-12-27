@@ -117,15 +117,40 @@ async def test_repair_resets_to_registered_provider_when_default_is_gone() -> No
 
 
 @pytest.mark.asyncio
-async def test_repair_clears_only_model_id_when_provider_still_valid() -> None:
+async def test_repair_preserves_model_id_when_provider_still_valid() -> None:
+    """Option B: even when list_models() omits model_id, preserve operator pick."""
     validator, prefs = _wire()
     await prefs.set("active_model", {
         "provider_id": "lmstudio", "model_id": "model-i-unloaded",
     })
     await validator.repair()
     assert await prefs.get("active_model") == {
-        "provider_id": "lmstudio", "model_id": None,
+        "provider_id": "lmstudio", "model_id": "model-i-unloaded",
     }
+
+
+@pytest.mark.asyncio
+async def test_repair_skips_warning_when_list_models_fell_back(caplog: pytest.LogCaptureFixture) -> None:
+    registry = InMemoryChatModelRegistry(default_provider_id="custom")
+    stub = _StubModel("custom", models=["default-model"])
+    stub.last_list_models_fallback = True
+    registry.register(stub)
+    prefs = InMemoryPreferencesRepository()
+    await prefs.set("feature_model_groups", {
+        "core_structured_memory": {
+            "provider_id": "custom", "model_id": "deepseek-v4.1-flash",
+        },
+    })
+    validator = ModelPreferenceValidator(
+        registry=registry, preferences=prefs, default_provider_id="custom",
+    )
+    await validator.repair()
+    assert await prefs.get("feature_model_groups") == {
+        "core_structured_memory": {
+            "provider_id": "custom", "model_id": "deepseek-v4.1-flash",
+        },
+    }
+    assert "not in provider" not in caplog.text
 
 
 @pytest.mark.asyncio
@@ -165,7 +190,7 @@ async def test_repair_drops_feature_override_when_provider_gone() -> None:
 
 
 @pytest.mark.asyncio
-async def test_repair_clears_feature_model_id_when_only_model_gone() -> None:
+async def test_repair_preserves_feature_model_id_when_provider_still_valid() -> None:
     validator, prefs = _wire()
     await prefs.set("feature_models", {
         FEATURE_POST_TURN: {
@@ -175,7 +200,7 @@ async def test_repair_clears_feature_model_id_when_only_model_gone() -> None:
     await validator.repair()
     assert await prefs.get("feature_models") == {
         FEATURE_POST_TURN: {
-            "provider_id": "anthropic", "model_id": None,
+            "provider_id": "anthropic", "model_id": "claude-opus-99",
         },
     }
 
@@ -219,7 +244,7 @@ async def test_repair_drops_group_override_when_provider_gone() -> None:
 
 
 @pytest.mark.asyncio
-async def test_repair_clears_group_model_id_when_only_model_gone() -> None:
+async def test_repair_preserves_group_model_id_when_provider_still_valid() -> None:
     validator, prefs = _wire()
     await prefs.set("feature_model_groups", {
         "core_structured_memory": {
@@ -231,7 +256,7 @@ async def test_repair_clears_group_model_id_when_only_model_gone() -> None:
 
     assert await prefs.get("feature_model_groups") == {
         "core_structured_memory": {
-            "provider_id": "anthropic", "model_id": None,
+            "provider_id": "anthropic", "model_id": "claude-opus-99",
         },
     }
 
@@ -298,7 +323,7 @@ async def test_repair_keeps_reasoning_when_model_id_cleared() -> None:
     result = await prefs.get("feature_models")
     assert result[FEATURE_POST_TURN] == {
         "provider_id": "anthropic",
-        "model_id": None,
+        "model_id": "claude-opus-99",
         "reasoning": {"disable_reasoning": True},
     }
 
@@ -438,7 +463,7 @@ async def test_repair_preserves_vision_on_active_model_when_model_cleared() -> N
 
     assert await prefs.get("active_model") == {
         "provider_id": "lmstudio",
-        "model_id": None,
+        "model_id": "model-i-unloaded",
         "supports_vision": False,
     }
 
@@ -458,7 +483,7 @@ async def test_repair_preserves_reasoning_on_active_model_when_model_cleared() -
 
     assert await prefs.get("active_model") == {
         "provider_id": "lmstudio",
-        "model_id": None,
+        "model_id": "model-i-unloaded",
         "reasoning": {"reasoning_effort": "high"},
     }
 

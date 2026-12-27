@@ -172,3 +172,60 @@ def test_community_notes_api_auth_and_roundtrip():
     assert client.get("/api/v1/characters/other/community-notes/settings").status_code == 404
     assert client.put("/api/v1/characters/c1/community-notes/settings", json={"enabled": True}).status_code == 200
     assert client.get("/api/v1/characters/c1/community-notes/settings").json()["enabled"] is True
+
+
+@pytest.mark.asyncio
+async def test_messaging_dispatcher_degrades_community_note_to_plain_text(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from kokoro_link.domain.value_objects.platform import Platform
+    from tests.unit._messaging_harness import (
+        build_messaging_harness,
+        create_character,
+        create_telegram_account,
+        make_inbound,
+    )
+
+    kv = _FakeKV()
+    note_svc = CommunityNoteService(active_llm=None, runtime_settings_repository=kv)
+    harness = build_messaging_harness()
+    character = await create_character(harness)
+    account = await create_telegram_account(harness, character_id=character.id)
+    saved = await note_svc.persist_note(
+        character.id,
+        CommunityNote(id="cn_tg1", author="小貓", title="今日有趣分享", body="路由器好暖！"),
+    )
+    setattr(harness.chat_service, "_community_note_service", note_svc)
+
+    note_att = SimpleNamespace(
+        kind="community_note",
+        url=f"/api/v1/characters/{character.id}/community-notes/{saved.id}",
+        mime_type="application/json",
+        caption=saved.title,
+    )
+
+    async def fake_send_message(_request):
+        return SimpleNamespace(
+            assistant_message=SimpleNamespace(
+                content="你看這篇！",
+                attachments=[note_att],
+            ),
+        )
+
+    monkeypatch.setattr(harness.chat_service, "send_message", fake_send_message)
+
+    await harness.dispatcher.handle_inbound(
+        make_inbound(
+            platform=Platform.TELEGRAM,
+            account_id=account.id,
+            chat_ref="tg-note-1",
+            text="分享一下",
+        ),
+    )
+
+    assert len(harness.telegram_adapter.sent) >= 1
+    combined_text = "\n".join(m.text for m in harness.telegram_adapter.sent)
+    assert "你看這篇！" in combined_text
+    assert "今日有趣分享" in combined_text
+    all_atts = [a for m in harness.telegram_adapter.sent for a in (m.attachments or ())]
+    assert not any(getattr(a, "kind", None) == "community_note" for a in all_atts)
